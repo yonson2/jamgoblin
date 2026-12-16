@@ -803,6 +803,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 *   **Type / Scope**: Project documentation.
 *   **Proposed Changes**:
     - What Jam Goblin is, and that it is in Milestone 1 (seed data only).
+    - A link to the official homepage, https://jamgoblin.dev, and to the repository, https://github.com/yonson2/jamgoblin.
     - **Requirements:**
       - Rust (from `rust-toolchain.toml`), `just`, `cargo-deny` and `cargo-llvm-cov`;
       - for art work only: Python 3.11+ with Pillow, Blender 5.3 or later, Git LFS, the `gh` CLI, and the keys `OPENROUTER_API_KEY` and `FAL_KEY` (see `.env.example`).
