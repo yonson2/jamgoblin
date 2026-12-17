@@ -1,0 +1,9 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Character concept art of Pec, a small friendly goblin mascot for a game-making app. Full body, centred, plain light grey background. No text, no logo, no watermark. Body: a big head (about 40% of the total height) on a short, stout body with short arms and legs. Teal-mint skin. Long floppy ears; the tip of one ear is dipped in glowing berry-magenta jam. Big round eyes and a wide friendly grin with one tiny snaggle tooth. No claws, rounded shapes, gender-neutral look. Outfit: a cream canvas apron with small jam smudges and a front pocket holding a pencil, a small paintbrush and a tiny wrench. Prop: a glass jar of glowing berry-magenta jam with a cloth lid tied with twine; tiny game items float inside the jam: a pixel heart, a star and a little game controller. Personality: an eager, organised little studio boss, excited and a bit chaotic but confident. Style: chunky toon 3D render, bold cel shading with 2 to 3 tones, thick dark outline, simple chunky shapes, soft studio light. Avoid: green skin, gold, weapons, menacing teeth, claws. Pose: three-quarter view, the jar resting on one hip, giving a confident thumbs up.",
+  "cost": "0.0540",
+  "created": "2026-12-16T18:47:56Z",
+  "task": null,
+  "sources": []
+}

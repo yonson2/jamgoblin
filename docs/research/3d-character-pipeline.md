@@ -28,6 +28,33 @@ The wrench passed through the bib when Pec leaned forward. The pocket followed t
 
 Both images show the imported GLB. To repeat the test from the rest pose, bend the spine 12 degrees forward and turn the chest 10 degrees. Check the wrench head, the pencil and the brush against the bib. Test larger movements separately.
 
+## Which agent built the current model
+
+The owner built the current model in a separate run with **GPT-6.3 Astra at high effort**:
+- about 1 hour 44 minutes of work;
+- about 806,000 new tokens.
+
+The money cost was not recorded. Astra did not start from zero. It had Round D sheet 1, the earlier rig, the
+eye textures and parts of the earlier meshes.
+
+| Route | Agent | Agent time | Result |
+| --- | --- | --- | --- |
+| Scripted v2, 3 rounds and 2 reviews | Fable 5.2, high effort | about 3.3 h | 4/10 in the independent review |
+| Cleaned scan | Fable 5.2, high effort | about 7.5 h | 5/10 in the independent review |
+| Current model | GPT-6.3 Astra, high effort | about 1.7 h | Accepted by the owner. Face rig, 52 bones, 8 s idle loop |
+
+- **The owner judged Astra better at 3D modelling.** It produced the accepted model in a quarter of the time
+  of the cleaned scan, and it went further: a face rig and an idle loop.
+- **This is one data point, not a controlled test.** The runs had different inputs: Astra started from the
+  earlier drafts. The result had no independent review on the same checklist.
+- **For step 6c:** the design doc plans to compare Claude Code (Opus 5.5) and Codex (GPT-6.3 Astra) on the
+  Blender scripts. This run is the first evidence for Astra. The owner decides at step 6c whether to run the
+  full comparison or pick Astra directly.
+- **For the product's agent roles:** Blender modelling and rigging is a separate role from coding. Pick its
+  model by a test on a real character, not by a general coding benchmark.
+- **Triangle count:** the GLB has 143,936 triangles, about 2.5 times the 60k budget of the earlier builds.
+  This is fine for offline sprite renders. A real-time game asset needs a lighter export.
+
 ## For the next goblin
 
 1. Start with Pec's body and rig. Set the new character's proportions against one approved sheet. Check front, both sides, back and three-quarter views before adding clothing.

@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Character model sheet for 3D modelling of Pec, the goblin in the reference image. Full body, front view, centred, symmetrical A-pose: arms straight and angled down about 45 degrees away from the body, hands open with fingers together, palms facing the body, legs straight and slightly apart, feet flat. Friendly calm expression. No jar and nothing in the hands; the pencil, brush and wrench stay in the apron pocket. Plain light grey background, even flat lighting, no cast shadow, no text, no labels. Keep the same character design, colours, thick dark outline and chunky toon cel-shaded style as the reference. Design changes: make the ears longer and more pointed, drooping down at the tips like a goblin's, and ONLY ONE ear tip dipped in glowing berry-magenta jam: the character's left ear (on the right side of the image). The other ear tip is clean teal skin with no jam; make the nose smaller; make the grin a little narrower, still showing the one tiny snaggle tooth. ",
+  "cost": "0.0620",
+  "created": "2026-12-16T18:52:41Z",
+  "task": null,
+  "sources": [
+    "art-src/brand/pec/round-a/gpt26-c.png"
+  ]
+}

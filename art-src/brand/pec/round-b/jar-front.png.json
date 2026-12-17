@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Prop sheet for 3D modelling: only the glass jar of glowing berry-magenta jam from the reference image, with no character and no hands. Front view, straight on, centred, upright. Cloth lid tied with twine; a tiny pixel heart, a star and a little game controller float inside the jam. Plain light grey background, even flat lighting, no cast shadow, no text. Keep the same colours, thick dark outline and chunky toon cel-shaded style as the reference.",
+  "cost": "0.0614",
+  "created": "2026-12-16T18:51:43Z",
+  "task": null,
+  "sources": [
+    "art-src/brand/pec/round-a/gpt26-c.png"
+  ]
+}

@@ -1596,10 +1596,10 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - Hands use IK onto fixed prop targets: keyboard, brush, desk.
         - Small noise keeps the motion alive.
         - Each loop has 12 distinct frames, 0 to 11. The pose that would come after frame 11 equals frame 0, and it is not rendered, so the loop closes with no repeated pose.
-      - **`shader.py`:** applies the stylised look from `style.md`, built from EEVEE light nodes (Blender 5.3) for toon shading, with an inverted-hull outline.
+      - **`shader.py`:** applies the look from `style.md`: the soft clay-and-vinyl style of the Pec model (Cycles, the Pec material set, no outline).
       - **`render.py`:** renders each loop with these settings:
         - a fixed orthographic sprite camera;
-        - one shared key light;
+        - the shared 4-light rig from `style.md`;
         - transparent film;
         - 384 × 384 frames, 12 per loop;
         - output to `tools/art/out/render/<character>/<state>/`. Only `install_sprites.py` writes the app's assets.
