@@ -200,7 +200,8 @@ fn capture(app: &Path, run: &Run, tools: [&Path; 2], folder: &Path) -> Result<Ve
         // The service the app starts leaves soon after the app quits.
         .env("JAMGOBLIN_IDLE_EXIT_SECS", "1")
         .env("GPUI_KIT_DRIVER", "stdin")
-        .env("GPUI_KIT_DRIVER_SIZE", "1200x800")
+        // Fits the CI runners' screens (macOS 1024x653, Windows 1024x720), so local and CI shots match.
+        .env("GPUI_KIT_DRIVER_SIZE", "1000x640")
         .env("JAMGOBLIN_AUDIO", "none")
         .env("TZ", "UTC")
         .stdin(Stdio::piped())
@@ -246,7 +247,7 @@ fn visit(driver: &mut Driver, run: &Run, folder: &Path) -> Result<Vec<String>> {
                 "wait 500".to_owned(),
                 "frame 3".to_owned(),
                 // The driver keeps the pointer inside the window. This corner is empty padding.
-                "move 1198 798".to_owned(),
+                "move 2 2".to_owned(),
                 "frame 3".to_owned(),
                 format!("screenshot {}", quote(&png)),
             ]);

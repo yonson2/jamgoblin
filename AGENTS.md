@@ -85,7 +85,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Inside quotes, a backslash escapes the next character.
 - `jg-shots` uses the stdin transport, because the socket transport is Unix only.
 - `screenshot` calls `render_to_image` on the real window. GPUI 0.3 implements it on macOS (Metal) and Windows (D3D11), not on Linux X11 or Wayland windows. So CI takes shots on macOS and Windows only. On Linux the driver answers `render_to_image not implemented for this platform`.
-- On the Windows CI runner, a 1200x800 request gives a 1024x720 screenshot. The window is probably limited by the runner's screen size.
+- The CI runners limit the window to their screen: a 1200x800 request gives 1024x720 on Windows and 1024x653 on macOS. So `jg-shots` uses 1000x640 everywhere, and local and CI shots have the same size.
 - Headless test windows (`#[gpui_kit::test]`, `current_headless_renderer`) render to images on macOS (Metal) and Linux (wgpu), not on Windows.
 
 ## Linux
