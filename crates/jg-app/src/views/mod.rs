@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod chat;
 pub mod department;
+pub mod first_run;
 pub mod nav;
 pub mod needs_you;
 pub mod rights;

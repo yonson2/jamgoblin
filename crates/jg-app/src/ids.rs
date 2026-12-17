@@ -10,6 +10,9 @@ pub const REDUCE_MOTION: &str = "reduce-motion";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
+pub const FIRST_RUN: &str = "first-run";
+pub const MAKE_NEW_GAME: &str = "make-new-game";
+pub const NEEDS_CLAUDE_CODE: &str = "needs-claude-code";
 
 /// One chat message, counted from 0.
 pub fn message(index: usize) -> String {

@@ -77,8 +77,9 @@ pub fn run(config: AppConfig) {
             let state = cx.new(|cx| {
                 let mut state = AppState::new(clock, settings, source)
                     .with_client(client, folders.config.clone());
-                if let Some(path) = open {
-                    state.open(path, cx);
+                match open {
+                    Some(path) => state.open(path, cx),
+                    None => state.first_run = true,
                 }
                 state
             });

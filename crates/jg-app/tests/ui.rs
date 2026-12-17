@@ -186,6 +186,31 @@ fn open(cx: &mut TestAppContext, name: &str) -> (AnyWindowHandle, Entity<AppStat
         state.set_project(model, cx);
         state
     });
+    (root_window(cx, &state), state)
+}
+
+/// A window with no project, as the app starts with no `--open` and no recent project.
+fn open_first_run(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        jg_app::theme::init(cx);
+    });
+    let source = Rc::new(FixtureSource {
+        root: fixture("studio-busy"),
+    });
+    let state = cx.new(|_| {
+        let mut state = AppState::new(
+            AnimationClock::pinned(PINNED_MS),
+            AppSettings::default(),
+            source,
+        );
+        state.first_run = true;
+        state
+    });
+    (root_window(cx, &state), state)
+}
+
+fn root_window(cx: &mut TestAppContext, state: &Entity<AppState>) -> AnyWindowHandle {
     let root_state = state.clone();
     let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
         let root = cx.new(|cx| RootView::new(root_state, Audio::new(AudioMode::Disabled), cx));
@@ -194,7 +219,7 @@ fn open(cx: &mut TestAppContext, name: &str) -> (AnyWindowHandle, Entity<AppStat
     let window: AnyWindowHandle = window.into();
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .unwrap();
-    (window, state)
+    window
 }
 
 fn screen(cx: &mut TestAppContext, state: &Entity<AppState>) -> Screen {
@@ -497,6 +522,15 @@ fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
         assert_eq!(approve.description(), Some(jg_app::words::NEEDS_AGENTS));
     })
     .unwrap();
+
+    let (window, _) = open_first_run(cx);
+    cx.update_window(window, |_, window, _| {
+        let make = window.find(ids::MAKE_NEW_GAME);
+        assert_eq!(make.label(), Some(jg_app::words::MAKE_NEW_GAME));
+        assert_eq!(make.disabled(), Some(true));
+        assert_eq!(make.description(), Some(jg_app::words::NEEDS_AGENTS));
+    })
+    .unwrap();
 }
 
 // 4e: needs you.
@@ -704,4 +738,51 @@ fn reduce_motion_is_saved(cx: &mut TestAppContext) {
     .unwrap();
     assert!(cx.update(|cx| state.read(cx).settings.reduce_motion));
     assert!(AppSettings::load(config.path()).reduce_motion);
+}
+
+// 4j: first run.
+
+fn runtime_status(cx: &mut TestAppContext, state: &Entity<AppState>, installed: bool) {
+    let push = jg_protocol::PushEvent::RuntimeStatus {
+        runtime: "claude-code".to_owned(),
+        installed,
+        version: installed.then(|| "2.1.0".to_owned()),
+    };
+    cx.update(|cx| {
+        state.update(cx, |state, cx| {
+            state.on_event(
+                jg_app::service_client::ClientEvent::Push(Box::new(push)),
+                cx,
+            );
+        });
+    });
+}
+
+#[gpui_kit::test]
+fn first_run_shows_the_welcome_and_the_tool_check(cx: &mut TestAppContext) {
+    let (window, state) = open_first_run(cx);
+    runtime_status(cx, &state, true);
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    assert_eq!(
+        label(cx, window, ids::tool("claude-code")).as_deref(),
+        Some("Claude Code: Installed 2.1.0")
+    );
+    cx.update_window(window, |_, window, _| {
+        assert!(window.try_find(ids::NEEDS_CLAUDE_CODE).is_none());
+        assert!(window.try_find(ids::nav("studio")).is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn first_run_says_when_claude_code_is_missing(cx: &mut TestAppContext) {
+    let (window, state) = open_first_run(cx);
+    runtime_status(cx, &state, false);
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    assert_eq!(
+        label(cx, window, ids::NEEDS_CLAUDE_CODE.to_owned()).as_deref(),
+        Some(jg_app::words::NEEDS_CLAUDE_CODE)
+    );
 }

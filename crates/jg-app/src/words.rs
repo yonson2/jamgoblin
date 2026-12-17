@@ -132,6 +132,12 @@ pub const MOTION: &str = "Motion";
 pub const REDUCE_MOTION: &str = "Reduce motion";
 pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
 
+// First run.
+pub const WELCOME: &str = "Welcome to Jam Goblin";
+pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studio makes the art, sound, story and code, and asks you when it needs a decision.";
+pub const MAKE_NEW_GAME: &str = "Make a new game";
+pub const NEEDS_CLAUDE_CODE: &str = "Jam Goblin needs Claude Code to make games. Install it, then open Jam Goblin again.";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

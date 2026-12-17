@@ -15,6 +15,7 @@ use crate::views::Screen;
 use crate::views::assets::AssetsView;
 use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
+use crate::views::first_run::FirstRunView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
 use crate::views::rights::RightsView;
@@ -149,6 +150,15 @@ impl Render for RootView {
             });
         }
         let Some(project) = state.project.clone() else {
+            if state.first_run {
+                let mut main = div().size_full().flex().flex_col();
+                if let Some(notice) = state.notice.clone() {
+                    main = main.child(banner(notice, &theme));
+                }
+                return root.child(main.child(div().flex_1().min_h_0().child(FirstRunView {
+                    state: self.state.clone(),
+                })));
+            }
             let text = match state.connection {
                 Connection::Reconnecting => words::RECONNECTING,
                 _ => words::CONNECTING,

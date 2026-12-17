@@ -42,6 +42,8 @@ pub struct AppState {
     pub tools: ToolsModel,
     pub notice: Option<String>,
     pub error: Option<ErrorScreen>,
+    /// No project to open: the window shows the first-run screen.
+    pub first_run: bool,
     pub clock: AnimationClock,
     pub settings: AppSettings,
     /// Where `settings` is saved. `None` in tests.
@@ -61,6 +63,7 @@ impl AppState {
             tools: ToolsModel::default(),
             notice: None,
             error: None,
+            first_run: false,
             clock,
             settings,
             config_folder: None,
@@ -218,6 +221,7 @@ impl AppState {
             self.error = Some(ErrorScreen::NewerFormat);
         } else {
             self.notice = Some(format!("{}: {reason}", words::OPEN_FAILED));
+            self.first_run = self.project.is_none();
         }
         cx.notify();
     }
