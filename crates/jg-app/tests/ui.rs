@@ -591,3 +591,42 @@ fn the_board_puts_each_task_in_its_column(cx: &mut TestAppContext) {
         }
     }
 }
+
+// 4g: assets and audio.
+
+#[gpui_kit::test]
+fn the_assets_show_every_file_with_its_badge(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "export-blocked");
+    show(cx, window, &state, Screen::Assets);
+    let model = project("export-blocked");
+    assert_eq!(model.snapshot.assets.len(), 10);
+    for asset in &model.snapshot.assets {
+        assert_eq!(
+            label(cx, window, ids::asset(&asset.media)),
+            Some(format!("{}: {}", asset.media, badge_word(asset.badge)))
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn playing_a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "export-blocked");
+    show(cx, window, &state, Screen::Assets);
+    let sound = RelPath::new("game/audio/jump.wav");
+    assert_eq!(label(cx, window, ids::sound_status(&sound)), None);
+    cx.update_window(window, |_, window, cx| {
+        let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1000.)));
+        let tile = RelPath::new("game/sprites/hero.png");
+        window.scroll(SharedString::from(ids::asset(&tile)), down, cx);
+        window.render_frame(cx);
+        window.click(SharedString::from(ids::play(&sound)), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    assert_eq!(
+        label(cx, window, ids::sound_status(&sound)).as_deref(),
+        Some(jg_app::words::NO_AUDIO_DEVICE)
+    );
+}

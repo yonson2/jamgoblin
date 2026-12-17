@@ -12,6 +12,7 @@ use crate::models::project::ProjectModel;
 use crate::models::{AppState, Connection, ErrorScreen};
 use crate::studio::StudioView;
 use crate::views::Screen;
+use crate::views::assets::AssetsView;
 use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
@@ -25,6 +26,7 @@ pub struct RootView {
     studio: Option<Entity<StudioView>>,
     chat: Option<Entity<ChatView>>,
     tasks: Option<Entity<TasksView>>,
+    assets: Option<Entity<AssetsView>>,
 }
 
 impl RootView {
@@ -36,6 +38,7 @@ impl RootView {
             studio: None,
             chat: None,
             tasks: None,
+            assets: None,
         }
     }
 
@@ -56,6 +59,12 @@ impl RootView {
         if screen != Screen::Tasks {
             self.tasks = None;
         }
+        if screen != Screen::Assets
+            && let Some(assets) = self.assets.take()
+        {
+            assets.update(cx, |assets, _| assets.release(window));
+            self.audio.stop();
+        }
         match screen {
             Screen::Studio => {
                 let state = self.state.clone();
@@ -75,6 +84,13 @@ impl RootView {
                 let state = self.state.clone();
                 self.tasks
                     .get_or_insert_with(|| cx.new(|cx| TasksView::new(state, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            Screen::Assets => {
+                let (state, audio) = (self.state.clone(), self.audio.clone());
+                self.assets
+                    .get_or_insert_with(|| cx.new(|cx| AssetsView::new(state, audio, cx)))
                     .clone()
                     .into_any_element()
             }

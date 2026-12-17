@@ -96,6 +96,15 @@ pub const NO_FINDINGS: &str = "Second opinion: no findings";
 pub const HAS_FINDINGS: &str = "Second opinion: findings";
 pub const REVIEW_BLOCKED: &str = "Second opinion: blocked";
 
+// Assets and audio.
+pub const IMAGES: &str = "Images";
+pub const SOUNDS: &str = "Sounds";
+pub const PLAY: &str = "Play";
+pub const PAUSE: &str = "Pause";
+pub const AUDIO_READY: &str = "Audio ready";
+pub const NO_AUDIO_DEVICE: &str = "No audio device";
+pub const CANNOT_PLAY: &str = "This sound cannot be played";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

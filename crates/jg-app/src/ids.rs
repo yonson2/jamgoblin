@@ -63,3 +63,12 @@ pub fn approve(id: TaskId) -> String {
 pub fn column(name: &str) -> String {
     format!("column-{name}")
 }
+
+pub fn play(path: &RelPath) -> String {
+    format!("play-{path}")
+}
+
+/// The line under a sound: its progress, or why it cannot play.
+pub fn sound_status(path: &RelPath) -> String {
+    format!("sound-status-{path}")
+}

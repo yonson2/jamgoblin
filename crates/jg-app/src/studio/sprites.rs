@@ -110,8 +110,12 @@ impl Manifest {
 
 /// Decodes one built-in PNG into GPUI's BGRA image.
 pub fn decode(path: &str) -> Option<Arc<RenderImage>> {
-    let file = Studio::get(path)?;
-    let mut rgba = image::load_from_memory_with_format(&file.data, image::ImageFormat::Png)
+    decode_png(&Studio::get(path)?.data)
+}
+
+/// PNG bytes to an image GPUI can draw (BGRA).
+pub fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
+    let mut rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
     for pixel in rgba.pixels_mut() {
