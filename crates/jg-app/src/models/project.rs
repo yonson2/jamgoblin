@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use jg_protocol::jg_domain::asset::{AssetEntry, export_blockers};
+use jg_protocol::jg_domain::asset::{AssetEntry, Badge, export_blockers};
 use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{DateTime, Entry, ProjectId, RunId};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
@@ -191,12 +191,47 @@ impl ProjectModel {
         decisions.chain(checks).chain(blocked).collect()
     }
 
+    pub fn task_column(&self, task: &Task) -> Column {
+        board_column(task, &self.snapshot.tasks, &self.snapshot.decisions)
+    }
+
     pub fn column(&self, column: Column) -> Vec<&Task> {
         self.tasks()
             .filter(|task| {
                 board_column(task, &self.snapshot.tasks, &self.snapshot.decisions) == column
             })
             .collect()
+    }
+
+    pub fn department_tasks(&self, department: Department) -> impl Iterator<Item = &Task> {
+        self.tasks()
+            .filter(move |task| task.department == department)
+    }
+
+    /// The files of a department: those whose sidecar names one of its tasks, else images for
+    /// Art and sounds for Audio.
+    pub fn department_assets(&self, department: Department) -> impl Iterator<Item = &AssetEntry> {
+        self.snapshot
+            .assets
+            .iter()
+            .filter(move |asset| self.asset_department(asset) == Some(department))
+    }
+
+    fn asset_department(&self, asset: &AssetEntry) -> Option<Department> {
+        let task = asset
+            .sidecar
+            .as_ref()
+            .and_then(Entry::ok)
+            .and_then(|sidecar| sidecar.task)
+            .and_then(|id| self.tasks().find(|task| task.id == id));
+        if let Some(task) = task {
+            return Some(task.department);
+        }
+        match media_kind(asset.media.as_str()) {
+            Some(MediaKind::Image) => Some(Department::Art),
+            Some(MediaKind::Sound) => Some(Department::Audio),
+            None => None,
+        }
     }
 
     pub fn department_runs(&self, department: Department) -> impl Iterator<Item = &RunModel> {
@@ -279,6 +314,50 @@ impl ProjectModel {
             let _ = write!(line, " +{more} {}", words::MORE);
         }
         DepartmentStatus { character, line }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    Sound,
+}
+
+pub fn media_kind(path: &str) -> Option<MediaKind> {
+    let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    match extension.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" => Some(MediaKind::Image),
+        "wav" | "ogg" | "mp3" | "flac" => Some(MediaKind::Sound),
+        _ => None,
+    }
+}
+
+/// The word for a run state, as on the status lines.
+pub fn run_state_word(state: RunState) -> &'static str {
+    match state {
+        RunState::Working => words::WORKING,
+        RunState::Waiting => words::NEEDS_YOU,
+        RunState::Paused => words::PAUSED,
+        RunState::Done => words::DONE,
+        RunState::Failed => words::STOPPED,
+        RunState::Cancelled => words::CANCELLED,
+    }
+}
+
+pub fn column_word(column: Column) -> &'static str {
+    match column {
+        Column::Ready => words::READY,
+        Column::Blocked => words::BLOCKED,
+        Column::Active => words::ACTIVE,
+        Column::Done => words::DONE,
+    }
+}
+
+pub fn badge_word(badge: Badge) -> &'static str {
+    match badge {
+        Badge::Sellable => words::SELLABLE,
+        Badge::Unknown => words::RIGHTS_NOT_CONFIRMED,
+        Badge::Placeholder => words::PLACEHOLDER,
     }
 }
 

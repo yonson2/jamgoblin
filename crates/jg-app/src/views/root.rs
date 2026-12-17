@@ -8,9 +8,11 @@ use gpui_kit::{
 };
 
 use crate::audio::Audio;
+use crate::models::project::ProjectModel;
 use crate::models::{AppState, Connection, ErrorScreen};
 use crate::studio::StudioView;
 use crate::views::Screen;
+use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
 use crate::words;
 
@@ -30,7 +32,12 @@ impl RootView {
         }
     }
 
-    fn screen(&mut self, screen: Screen, cx: &mut Context<Self>) -> AnyElement {
+    fn screen(
+        &mut self,
+        screen: Screen,
+        project: &Entity<ProjectModel>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if screen != Screen::Studio {
             // The studio decodes its frames only while it is shown.
             self.studio = None;
@@ -43,6 +50,12 @@ impl RootView {
                     .clone()
                     .into_any_element()
             }
+            Screen::Department(department) => DepartmentView {
+                project: project.clone(),
+                department,
+                offset: self.state.read(cx).clock.offset(),
+            }
+            .into_any_element(),
             other => div()
                 .p_6()
                 .text_xl()
@@ -110,7 +123,7 @@ impl Render for RootView {
         if let Some(notice) = notice {
             main = main.child(banner(notice, &theme));
         }
-        let content = self.screen(screen, cx);
+        let content = self.screen(screen, &project, cx);
         root.child(Nav {
             state: self.state.clone(),
             current: screen,

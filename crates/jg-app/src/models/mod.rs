@@ -79,13 +79,33 @@ impl AppState {
 
     pub fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.screen = screen;
+        self.load_for_screen(cx);
         cx.notify();
+    }
+
+    /// Reads the logs the current screen shows and the snapshot does not hold.
+    fn load_for_screen(&self, cx: &mut Context<Self>) {
+        let Some(project) = &self.project else {
+            return;
+        };
+        if let Screen::Department(department) = self.screen {
+            let runs: Vec<RunId> = project
+                .read(cx)
+                .department_runs(department)
+                .filter(|run| run.history.is_none())
+                .map(|run| run.summary.run.clone())
+                .collect();
+            for run in runs {
+                self.load_run_history(run, cx);
+            }
+        }
     }
 
     /// For tests and screens that start from a loaded project.
     pub fn set_project(&mut self, project: ProjectModel, cx: &mut Context<Self>) {
         self.connection = Connection::Connected;
         self.project = Some(cx.new(|_| project));
+        self.load_for_screen(cx);
         cx.notify();
     }
 
@@ -110,11 +130,13 @@ impl AppState {
                         model.apply_snapshot(*snapshot);
                         cx.notify();
                     });
+                    self.load_for_screen(cx);
                 }
                 _ if self.opening.as_ref() == Some(&project) => {
                     self.opening = None;
                     self.project =
                         Some(cx.new(|_| ProjectModel::from_snapshot(project, *snapshot)));
+                    self.load_for_screen(cx);
                 }
                 _ => {}
             },

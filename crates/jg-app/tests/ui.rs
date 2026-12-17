@@ -11,13 +11,16 @@ use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
 use jg_app::ids;
 use jg_app::models::AppState;
-use jg_app::models::project::{CharacterState, DEPARTMENTS, DepartmentStatus, ProjectModel};
+use jg_app::models::project::{
+    CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, ProjectModel, badge_word,
+    column_word, media_kind,
+};
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
 use jg_app::views::Screen;
 use jg_app::views::root::RootView;
-use jg_protocol::jg_domain::common::{ProjectId, RelPath};
-use jg_protocol::jg_domain::event::EventLine;
+use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
+use jg_protocol::jg_domain::event::{EventLine, parse_line};
 use jg_protocol::jg_domain::snapshot::{LogRef, replay_start};
 use jg_protocol::jg_domain::task::Department;
 use time::UtcOffset;
@@ -308,4 +311,112 @@ fn every_department_has_a_status() {
     for department in DEPARTMENTS {
         assert_ne!(status(&model, department).line, "");
     }
+}
+
+// 4c: the department screen.
+
+fn show(cx: &mut TestAppContext, window: AnyWindowHandle, state: &Entity<AppState>, to: Screen) {
+    cx.update(|cx| state.update(cx, |state, cx| state.show(to, cx)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+}
+
+fn label(cx: &mut TestAppContext, window: AnyWindowHandle, id: String) -> Option<String> {
+    cx.update_window(window, |_, window, _| {
+        window
+            .try_find(SharedString::from(id))
+            .and_then(|found| found.label().map(str::to_owned))
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_department_shows_its_tasks_runs_and_history(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Department(Department::Art));
+    let model = project("studio-busy");
+    let mut art_tasks = 0;
+    for task in model.tasks() {
+        let found = label(cx, window, ids::task(task.id));
+        if task.department == Department::Art {
+            art_tasks += 1;
+            let column = column_word(model.task_column(task));
+            assert_eq!(found, Some(format!("{}: {column}", task.title)));
+        } else {
+            assert_eq!(found, None, "{} is not an Art task", task.title);
+        }
+    }
+    assert!(art_tasks > 0);
+    let run = "r-art".parse::<RunId>().unwrap();
+    assert_eq!(
+        label(cx, window, ids::run(&run)).as_deref(),
+        Some("Knight sprite: Working")
+    );
+    assert_eq!(
+        label(cx, window, "department-status".into()).as_deref(),
+        Some("Working: Knight sprite")
+    );
+
+    // Opening the department read the run's history.
+    let history = cx.update(|cx| {
+        let project = state.read(cx).project.clone().unwrap();
+        project.read(cx).run(&run).unwrap().history.clone()
+    });
+    assert!(history.is_some_and(|said| !said.is_empty()));
+}
+
+#[gpui_kit::test]
+fn streamed_text_shows_in_the_run(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Department(Department::Art));
+    let run = "r-art".parse::<RunId>().unwrap();
+    let delta = parse_line(
+        &RelPath::new("test.jsonl"),
+        1,
+        r#"{"v":0,"ts":"2026-12-16T10:05:00Z","run":"r-art","seq":99,"kind":"text_delta","text":"Rendering the knight"}"#,
+    )
+    .unwrap();
+    let text = cx.update(|cx| {
+        let project = state.read(cx).project.clone().unwrap();
+        let log = project
+            .read(cx)
+            .run(&run)
+            .unwrap()
+            .summary
+            .cursor
+            .log
+            .clone();
+        project.update(cx, |model, cx| {
+            model.apply_run_event(&log, None, &delta);
+            cx.notify();
+        });
+        project.read(cx).run(&run).unwrap().markdown()
+    });
+    assert!(text.ends_with("Rendering the knight"));
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_department_lists_its_files_with_badges(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "export-blocked");
+    show(cx, window, &state, Screen::Department(Department::Art));
+    let model = project("export-blocked");
+    let images = model
+        .snapshot
+        .assets
+        .iter()
+        .filter(|asset| media_kind(asset.media.as_str()) == Some(MediaKind::Image));
+    let mut seen = 0;
+    for asset in images {
+        seen += 1;
+        assert_eq!(
+            label(cx, window, ids::asset(&asset.media)),
+            Some(format!("{}: {}", asset.media, badge_word(asset.badge)))
+        );
+    }
+    assert_eq!(seen, 6, "3 in game/ and their 3 sources");
+    let sound = RelPath::new("game/audio/jump.wav");
+    assert_eq!(label(cx, window, ids::asset(&sound)), None);
 }

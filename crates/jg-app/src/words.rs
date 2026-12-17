@@ -46,6 +46,22 @@ pub const STORY: &str = "Story";
 pub const CODE: &str = "Code";
 pub const SECOND_OPINION: &str = "Second opinion";
 
+// Board columns.
+pub const READY: &str = "Ready";
+pub const BLOCKED: &str = "Blocked";
+pub const ACTIVE: &str = "Active";
+
+// Usage-rights badges (design file 19).
+pub const SELLABLE: &str = "Sellable";
+pub const RIGHTS_NOT_CONFIRMED: &str = "Rights not confirmed";
+pub const PLACEHOLDER: &str = "Placeholder: not for sale";
+
+// Department screen.
+pub const RUNS: &str = "Runs";
+pub const NO_TASKS: &str = "No tasks yet";
+pub const NO_RUNS: &str = "No runs yet";
+pub const NO_ASSETS: &str = "No files yet";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 
