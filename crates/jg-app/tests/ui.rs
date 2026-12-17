@@ -5,13 +5,16 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AppContext as _, TestAppContext, px, size};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, SharedString, TestAppContext, px, size};
 use jg_app::app_settings::AppSettings;
 use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
+use jg_app::ids;
 use jg_app::models::AppState;
 use jg_app::models::project::{CharacterState, DEPARTMENTS, DepartmentStatus, ProjectModel};
 use jg_app::service_client::{DataSource, LocalFuture};
+use jg_app::studio::character::Character;
+use jg_app::views::Screen;
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath};
 use jg_protocol::jg_domain::event::EventLine;
@@ -161,36 +164,142 @@ fn a_pinned_clock_stands_still_and_shows_utc() {
     assert_eq!(clock.offset(), UtcOffset::UTC);
 }
 
+/// A window showing `name`, with a fixture data source and a pinned clock.
+fn open(cx: &mut TestAppContext, name: &str) -> (AnyWindowHandle, Entity<AppState>) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        jg_app::theme::init(cx);
+    });
+    let source = Rc::new(FixtureSource {
+        root: fixture(name),
+    });
+    let model = project(name);
+    let state = cx.new(|cx| {
+        let mut state = AppState::new(
+            AnimationClock::pinned(PINNED_MS),
+            AppSettings::default(),
+            source,
+        );
+        state.set_project(model, cx);
+        state
+    });
+    let root_state = state.clone();
+    let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
+        let root = cx.new(|cx| RootView::new(root_state, Audio::new(AudioMode::Disabled), cx));
+        gpui_kit::base::Root::new(root, window, cx)
+    });
+    let window: AnyWindowHandle = window.into();
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    (window, state)
+}
+
+fn screen(cx: &mut TestAppContext, state: &Entity<AppState>) -> Screen {
+    cx.update(|cx| state.read(cx).screen)
+}
+
 #[gpui_kit::test]
 fn every_fixture_renders(cx: &mut TestAppContext) {
-    cx.update(gpui_kit::init);
     for name in [
         "new-project",
         "decision-waiting",
         "studio-busy",
         "check-failed",
         "export-blocked",
+        "rate-limited",
     ] {
-        let source = Rc::new(FixtureSource {
-            root: fixture(name),
-        });
-        let model = project(name);
-        let state = cx.new(|cx| {
-            let mut state = AppState::new(
-                AnimationClock::pinned(PINNED_MS),
-                AppSettings::default(),
-                source,
-            );
-            state.set_project(model, cx);
-            state
-        });
-        let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
-            let root = cx.new(|cx| RootView::new(state, Audio::new(AudioMode::Disabled), cx));
-            gpui_kit::base::Root::new(root, window, cx)
-        });
-        cx.update_window(window.into(), |_, window, cx| window.render_frame(cx))
-            .unwrap();
+        open(cx, name);
     }
+}
+
+// 4b: navigation and the studio.
+
+#[gpui_kit::test]
+fn the_sidebar_opens_every_screen(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    for target in Screen::NAV.into_iter().rev() {
+        cx.update_window(window, |_, window, cx| {
+            window.click(SharedString::from(ids::nav(&target.id())), cx);
+        })
+        .unwrap();
+        assert_eq!(screen(cx, &state), target);
+    }
+}
+
+#[gpui_kit::test]
+fn the_needs_you_count_matches_the_model(cx: &mut TestAppContext) {
+    for name in ["decision-waiting", "check-failed", "export-blocked"] {
+        let (window, _) = open(cx, name);
+        let expected = project(name).needs_you().len().to_string();
+        cx.update_window(window, |_, window, _| {
+            assert_eq!(
+                window.find(ids::NEEDS_YOU_COUNT).label(),
+                Some(expected.as_str())
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn the_studio_shows_each_status_line(cx: &mut TestAppContext) {
+    for name in ["studio-busy", "rate-limited", "decision-waiting"] {
+        let (window, _) = open(cx, name);
+        let model = project(name);
+        cx.update_window(window, |_, window, _| {
+            for department in DEPARTMENTS {
+                let expected = status(&model, department).line;
+                assert_eq!(
+                    window
+                        .find(SharedString::from(ids::status(department)))
+                        .label(),
+                    Some(expected.as_str())
+                );
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn a_studio_spot_opens_its_department(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    cx.update_window(window, |_, window, cx| {
+        window.click(SharedString::from(ids::spot(Department::Art)), cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
+}
+
+#[test]
+fn a_pinned_clock_switches_the_loop_at_once() {
+    let loops = |_| (12, 12);
+    let mut pinned = Character::new(CharacterState::Idle);
+    pinned.step(CharacterState::Idle, PINNED_MS, loops, true, false);
+    let shown = pinned.step(CharacterState::Working, PINNED_MS, loops, true, false);
+    assert_eq!(shown.state, CharacterState::Working);
+
+    // A running clock finishes the loop first: 12 frames at 12 fps is one loop per second.
+    let mut running = Character::new(CharacterState::Idle);
+    running.step(CharacterState::Idle, 1_000, loops, false, false);
+    assert_eq!(
+        running
+            .step(CharacterState::Working, 1_500, loops, false, false)
+            .state,
+        CharacterState::Idle
+    );
+    assert_eq!(
+        running
+            .step(CharacterState::Working, 2_000, loops, false, false)
+            .state,
+        CharacterState::Working
+    );
+
+    // Reduce motion: frame 0, and the switch is immediate.
+    let mut still = Character::new(CharacterState::Idle);
+    still.step(CharacterState::Idle, 1_000, loops, false, true);
+    let shown = still.step(CharacterState::Done, 1_500, loops, false, true);
+    assert_eq!((shown.state, shown.frame), (CharacterState::Done, 0));
 }
 
 #[test]

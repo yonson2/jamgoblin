@@ -2,10 +2,14 @@
 //! everything comes from `jamgoblind` through `ServiceClient`.
 
 pub mod app_settings;
+pub mod assets;
 pub mod audio;
 pub mod clock;
+pub mod ids;
 pub mod models;
 pub mod service_client;
+pub mod studio;
+pub mod theme;
 pub mod views;
 pub mod words;
 
@@ -41,6 +45,7 @@ pub fn run(config: AppConfig) {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            theme::init(cx);
             let folders = Folders::new(config.home.clone());
             let socket = match &config.socket {
                 Some(name) if cfg!(windows) => SocketName::Pipe(name.clone()),

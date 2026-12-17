@@ -29,6 +29,23 @@ pub const CHAT_WITH_YOU: &str = "Chat with you";
 pub const NO_REASON: &str = "no reason given";
 pub const UTC: &str = "UTC";
 
+// Screens (the sidebar).
+pub const STUDIO: &str = "Studio";
+pub const CHAT: &str = "Chat";
+pub const NEEDS_YOU_SCREEN: &str = "Needs you";
+pub const TASKS: &str = "Tasks";
+pub const ASSETS: &str = "Assets";
+pub const USAGE_RIGHTS: &str = "Usage rights";
+pub const SETTINGS: &str = "Settings";
+
+// Departments. Qa is the second-opinion desk.
+pub const PRODUCER: &str = "Producer";
+pub const ART: &str = "Art";
+pub const AUDIO: &str = "Audio";
+pub const STORY: &str = "Story";
+pub const CODE: &str = "Code";
+pub const SECOND_OPINION: &str = "Second opinion";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

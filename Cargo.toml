@@ -22,6 +22,7 @@ base64 = "0.23"
 clap = { version = "4.6", features = ["derive"] }
 directories = "6.0"
 gpui-kit = "=1.0.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
 interprocess = { version = "2.4", features = ["tokio"] }
 jg-domain = { path = "crates/jg-domain" }
 jg-protocol = { path = "crates/jg-protocol" }
@@ -29,6 +30,7 @@ jg-store = { path = "crates/jg-store" }
 notify = "9.0"
 notify-debouncer-full = "0.8"
 rodio = "0.23"
+rust-embed = "8.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"

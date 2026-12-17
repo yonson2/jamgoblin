@@ -1,65 +1,132 @@
-//! The window root: the current screen, the banners and the error screens.
+//! The window root: the sidebar, the current screen, the banners and the error screens.
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::label::Label;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    Styled as _, Window, div,
 };
 
 use crate::audio::Audio;
 use crate::models::{AppState, Connection, ErrorScreen};
+use crate::studio::StudioView;
+use crate::views::Screen;
+use crate::views::nav::Nav;
 use crate::words;
 
 pub struct RootView {
     pub state: Entity<AppState>,
     pub audio: Audio,
+    studio: Option<Entity<StudioView>>,
 }
 
 impl RootView {
     pub fn new(state: Entity<AppState>, audio: Audio, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
-        Self { state, audio }
+        Self {
+            state,
+            audio,
+            studio: None,
+        }
     }
+
+    fn screen(&mut self, screen: Screen, cx: &mut Context<Self>) -> AnyElement {
+        if screen != Screen::Studio {
+            // The studio decodes its frames only while it is shown.
+            self.studio = None;
+        }
+        match screen {
+            Screen::Studio => {
+                let state = self.state.clone();
+                self.studio
+                    .get_or_insert_with(|| cx.new(|cx| StudioView::new(state, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            other => div()
+                .p_6()
+                .text_xl()
+                .child(other.title())
+                .into_any_element(),
+        }
+    }
+}
+
+fn message_screen(text: &'static str, action: &'static str) -> AnyElement {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .items_center()
+        .justify_center()
+        .child(div().max_w_96().text_center().child(text))
+        .child(Button::new("error-action").primary().label(action))
+        .into_any_element()
 }
 
 impl Render for RootView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.state.read(cx);
-        let body = if let Some(error) = state.error {
-            let (text, action) = match error {
-                ErrorScreen::DamagedInstall => (words::DAMAGED_INSTALL, words::REINSTALL),
-                ErrorScreen::NewerFormat => (words::NEWER_FORMAT, words::UPDATE),
-            };
-            div()
-                .flex()
-                .flex_col()
-                .gap_4()
-                .items_center()
-                .child(Label::new(text))
-                .child(Button::new("error-action").label(action))
-        } else if let Some(project) = &state.project {
-            let project = project.read(cx);
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(Label::new(project.title().to_owned()))
-                .child(Label::new(format!(
-                    "{}: {}",
-                    words::NEEDS_YOU,
-                    project.needs_you().len()
-                )))
-        } else {
-            div().child(Label::new(match state.connection {
-                Connection::Reconnecting => words::RECONNECTING,
-                _ => words::CONNECTING,
-            }))
-        };
-        div()
+        let theme = cx.theme().clone();
+        let root = div()
             .size_full()
             .flex()
-            .items_center()
-            .justify_center()
-            .child(body)
+            .bg(theme.background)
+            .text_color(theme.foreground);
+        let state = self.state.read(cx);
+        if let Some(error) = state.error {
+            return root.child(match error {
+                ErrorScreen::DamagedInstall => {
+                    message_screen(words::DAMAGED_INSTALL, words::REINSTALL)
+                }
+                ErrorScreen::NewerFormat => message_screen(words::NEWER_FORMAT, words::UPDATE),
+            });
+        }
+        let Some(project) = state.project.clone() else {
+            let text = match state.connection {
+                Connection::Reconnecting => words::RECONNECTING,
+                _ => words::CONNECTING,
+            };
+            return root.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(text),
+            );
+        };
+        let screen = state.screen;
+        let reconnecting = state.connection == Connection::Reconnecting;
+        let notice = state.notice.clone();
+        let (title, needs_you) = {
+            let project = project.read(cx);
+            (project.title().to_owned(), project.needs_you().len())
+        };
+        let mut main = div().flex_1().h_full().flex().flex_col().min_w_0();
+        if reconnecting {
+            main = main.child(banner(words::RECONNECTING.to_owned(), &theme));
+        }
+        if let Some(notice) = notice {
+            main = main.child(banner(notice, &theme));
+        }
+        let content = self.screen(screen, cx);
+        root.child(Nav {
+            state: self.state.clone(),
+            current: screen,
+            needs_you,
+            title: title.into(),
+        })
+        .child(main.child(div().flex_1().min_h_0().child(content)))
     }
+}
+
+fn banner(text: String, theme: &gpui_kit::component::theme::Theme) -> impl IntoElement {
+    div()
+        .w_full()
+        .px_4()
+        .py_2()
+        .bg(theme.warning)
+        .text_color(theme.warning_foreground)
+        .child(text)
 }

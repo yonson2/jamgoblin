@@ -60,6 +60,7 @@ fn capture(app: &Path, home: &Path, fake_claude: &Path, png: &Path) -> Result<()
 
     let path = PathBuf::from(png);
     for command in [
+        "appearance light".to_string(),
         "frame 3".to_string(),
         "wait 1500".to_string(),
         "frame 3".to_string(),

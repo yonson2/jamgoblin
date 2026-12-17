@@ -1,0 +1,175 @@
+//! The studio art: `assets/studio/manifest.toml` and the frames it lists, decoded only when shown.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui_kit::{RenderImage, Window};
+use serde::Deserialize;
+
+use crate::assets::Studio;
+use crate::models::project::CharacterState;
+
+pub const MANIFEST: &str = "manifest.toml";
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Manifest {
+    pub decoded_budget_mib: u64,
+    pub room: Room,
+    pub character: Vec<CharacterSpec>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Room {
+    pub layers: Vec<Layer>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Layer {
+    pub file: String,
+    pub width: u16,
+    pub height: u16,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct CharacterSpec {
+    /// A department.
+    pub id: String,
+    /// Points.
+    pub display_size: f32,
+    /// The centre of the feet, in room pixels.
+    pub anchor: [f32; 2],
+    #[serde(rename = "loop")]
+    pub loops: Vec<LoopSpec>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct LoopSpec {
+    pub state: String,
+    pub frames: u32,
+    pub fps: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl LoopSpec {
+    pub fn decoded_bytes(&self) -> u64 {
+        u64::from(self.frames) * u64::from(self.width) * u64::from(self.height) * 4
+    }
+}
+
+impl CharacterSpec {
+    pub fn loop_spec(&self, state: CharacterState) -> Option<&LoopSpec> {
+        self.loops.iter().find(|spec| spec.state == state.as_str())
+    }
+}
+
+impl Manifest {
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(text)
+    }
+
+    /// The built-in manifest.
+    ///
+    /// # Panics
+    ///
+    /// If the built-in manifest is missing or broken, which `tests/sprite_budget.rs` rules out.
+    pub fn load() -> Self {
+        let file = Studio::get(MANIFEST).expect("assets/studio/manifest.toml is built in");
+        Self::parse(&String::from_utf8_lossy(&file.data)).expect("the studio manifest is valid")
+    }
+
+    pub fn character(&self, id: &str) -> Option<&CharacterSpec> {
+        self.character.iter().find(|spec| spec.id == id)
+    }
+
+    /// Design file 41: the current loop of every character (the largest, as the worst case),
+    /// plus one next loop (the largest of all), plus the room layers.
+    pub fn worst_case_bytes(&self) -> u64 {
+        let largest = |spec: &CharacterSpec| {
+            spec.loops
+                .iter()
+                .map(LoopSpec::decoded_bytes)
+                .max()
+                .unwrap_or(0)
+        };
+        let current: u64 = self.character.iter().map(largest).sum();
+        let next = self.character.iter().map(largest).max().unwrap_or(0);
+        let room: u64 = self
+            .room
+            .layers
+            .iter()
+            .map(|layer| u64::from(layer.width) * u64::from(layer.height) * 4)
+            .sum();
+        current + next + room
+    }
+
+    pub fn budget_bytes(&self) -> u64 {
+        self.decoded_budget_mib * 1024 * 1024
+    }
+}
+
+/// Decodes one built-in PNG into GPUI's BGRA image.
+pub fn decode(path: &str) -> Option<Arc<RenderImage>> {
+    let file = Studio::get(path)?;
+    let mut rgba = image::load_from_memory_with_format(&file.data, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    for pixel in rgba.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
+}
+
+/// Keeps the decoded frames of the loops in use, and frees a loop when it is released.
+pub struct SpriteStore {
+    pub manifest: Manifest,
+    loops: HashMap<(String, CharacterState), Vec<Arc<RenderImage>>>,
+    room: Vec<Arc<RenderImage>>,
+}
+
+impl SpriteStore {
+    pub fn new(manifest: Manifest) -> Self {
+        let room = manifest
+            .room
+            .layers
+            .iter()
+            .filter_map(|layer| decode(&layer.file))
+            .collect();
+        Self {
+            manifest,
+            loops: HashMap::new(),
+            room,
+        }
+    }
+
+    pub fn room(&self) -> &[Arc<RenderImage>] {
+        &self.room
+    }
+
+    /// The frames of one loop, decoded on first use. Empty if the manifest has no such loop.
+    pub fn frames(&mut self, character: &str, state: CharacterState) -> &[Arc<RenderImage>] {
+        let frames = self
+            .manifest
+            .character(character)
+            .and_then(|spec| spec.loop_spec(state))
+            .map_or(0, |spec| spec.frames);
+        self.loops
+            .entry((character.to_owned(), state))
+            .or_insert_with(|| {
+                (0..frames)
+                    .filter_map(|index| {
+                        decode(&format!("{character}/{}/{index:02}.png", state.as_str()))
+                    })
+                    .collect()
+            })
+    }
+
+    /// Frees a loop's decoded frames, in GPUI's atlas too.
+    pub fn release(&mut self, character: &str, state: CharacterState, window: &mut Window) {
+        if let Some(frames) = self.loops.remove(&(character.to_owned(), state)) {
+            for frame in frames {
+                let _ = window.drop_image(frame);
+            }
+        }
+    }
+}

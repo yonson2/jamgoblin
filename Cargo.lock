@@ -3981,10 +3981,12 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "gpui-kit",
+ "image",
  "interprocess",
  "jg-protocol",
  "jg-store",
  "rodio",
+ "rust-embed",
  "serde",
  "tempfile",
  "time",

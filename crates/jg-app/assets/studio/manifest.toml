@@ -1,0 +1,203 @@
+# Written by tools/art/placeholder.py. Schema: design file 44.
+decoded_budget_mib = 64
+
+[room]
+layers = [{ file = "room/background.png", width = 1024, height = 768 }]
+
+[[character]]
+id = "producer"
+display_size = 192
+anchor = [512, 600]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character]]
+id = "art"
+display_size = 192
+anchor = [190, 430]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character]]
+id = "audio"
+display_size = 192
+anchor = [834, 430]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character]]
+id = "story"
+display_size = 192
+anchor = [190, 700]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character]]
+id = "code"
+display_size = 192
+anchor = [834, 700]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character]]
+id = "qa"
+display_size = 192
+anchor = [512, 320]
+
+[[character.loop]]
+state = "idle"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "working"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "waiting"
+frames = 2
+fps = 2
+width = 384
+height = 384
+
+[[character.loop]]
+state = "done"
+frames = 2
+fps = 2
+width = 384
+height = 384

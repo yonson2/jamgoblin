@@ -17,6 +17,7 @@ use crate::clock::AnimationClock;
 use crate::models::project::ProjectModel;
 use crate::models::tools::ToolsModel;
 use crate::service_client::{ClientEvent, DataSource, Failure, ServiceClient, reply_body};
+use crate::views::Screen;
 use crate::words;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub enum ErrorScreen {
 }
 
 pub struct AppState {
+    pub screen: Screen,
     pub connection: Connection,
     pub project: Option<Entity<ProjectModel>>,
     pub tools: ToolsModel,
@@ -53,6 +55,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
         Self {
+            screen: Screen::default(),
             connection: Connection::Connecting,
             project: None,
             tools: ToolsModel::default(),
@@ -72,6 +75,11 @@ impl AppState {
         self.client = Some(client);
         self.config_folder = Some(config_folder);
         self
+    }
+
+    pub fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        self.screen = screen;
+        cx.notify();
     }
 
     /// For tests and screens that start from a loaded project.

@@ -1,0 +1,40 @@
+//! The decoded studio art must fit `decoded_budget_mib` in the worst case (design file 41).
+
+use jg_app::studio::sprites::Manifest;
+
+#[test]
+fn the_worst_case_fits_the_budget() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/assets/studio/manifest.toml"
+    ))
+    .unwrap();
+    let manifest = Manifest::parse(&text).unwrap();
+    let worst = manifest.worst_case_bytes();
+    assert!(
+        worst <= manifest.budget_bytes(),
+        "the studio art needs {} KiB decoded, above the {} MiB budget",
+        worst / 1024,
+        manifest.decoded_budget_mib
+    );
+}
+
+#[test]
+fn every_character_has_every_state() {
+    let manifest = Manifest::load();
+    assert_eq!(manifest.character.len(), 6);
+    for character in &manifest.character {
+        for state in jg_app::models::project::CharacterState::ALL {
+            let spec = character
+                .loop_spec(state)
+                .unwrap_or_else(|| panic!("{} has no {state:?} loop", character.id));
+            for index in 0..spec.frames {
+                let path = format!("{}/{}/{index:02}.png", character.id, state.as_str());
+                assert!(
+                    jg_app::studio::sprites::decode(&path).is_some(),
+                    "{path} is missing"
+                );
+            }
+        }
+    }
+}
