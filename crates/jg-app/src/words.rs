@@ -121,6 +121,17 @@ pub const UNKNOWN: &str = "Unknown";
 pub const NONE: &str = "None";
 pub const NO_GAME_FILES: &str = "The game has no media files yet";
 
+// Settings and tools.
+pub const CONNECTED_TOOLS: &str = "Connected tools";
+pub const CLAUDE_CODE: &str = "Claude Code";
+pub const INSTALLED: &str = "Installed";
+pub const INSTALLED_VERSION_UNKNOWN: &str = "Installed, version unknown";
+pub const NOT_INSTALLED: &str = "Not installed";
+pub const CHECKING: &str = "Checking…";
+pub const MOTION: &str = "Motion";
+pub const REDUCE_MOTION: &str = "Reduce motion";
+pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

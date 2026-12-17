@@ -655,3 +655,53 @@ fn usage_rights_list_the_game_files_and_the_summary(cx: &mut TestAppContext) {
         }
     }
 }
+
+// 4i: settings.
+
+#[gpui_kit::test]
+fn settings_show_the_claude_code_status(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Settings);
+    let id = ids::tool("claude-code");
+    assert_eq!(
+        label(cx, window, id.clone()).as_deref(),
+        Some("Claude Code: Checking…")
+    );
+    for (installed, version, expected) in [
+        (true, Some("2.1.0"), "Claude Code: Installed 2.1.0"),
+        (true, None, "Claude Code: Installed, version unknown"),
+        (false, None, "Claude Code: Not installed"),
+    ] {
+        let push = jg_protocol::PushEvent::RuntimeStatus {
+            runtime: "claude-code".to_owned(),
+            installed,
+            version: version.map(str::to_owned),
+        };
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.on_event(
+                    jg_app::service_client::ClientEvent::Push(Box::new(push)),
+                    cx,
+                );
+            });
+        });
+        cx.update_window(window, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        assert_eq!(label(cx, window, id.clone()).as_deref(), Some(expected));
+    }
+}
+
+#[gpui_kit::test]
+fn reduce_motion_is_saved(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    let config = tempfile::tempdir().unwrap();
+    let folder = config.path().to_owned();
+    cx.update(|cx| state.update(cx, |state, _| state.config_folder = Some(folder)));
+    show(cx, window, &state, Screen::Settings);
+    cx.update_window(window, |_, window, cx| {
+        window.click(ids::REDUCE_MOTION, cx);
+    })
+    .unwrap();
+    assert!(cx.update(|cx| state.read(cx).settings.reduce_motion));
+    assert!(AppSettings::load(config.path()).reduce_motion);
+}

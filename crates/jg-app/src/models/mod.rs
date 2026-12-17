@@ -83,6 +83,12 @@ impl AppState {
         cx.notify();
     }
 
+    pub fn set_reduce_motion(&mut self, value: bool, cx: &mut Context<Self>) {
+        self.settings.reduce_motion = value;
+        self.save_settings();
+        cx.notify();
+    }
+
     /// Reads the logs the current screen shows and the snapshot does not hold.
     fn load_for_screen(&self, cx: &mut Context<Self>) {
         let Some(project) = &self.project else {

@@ -7,6 +7,7 @@ pub mod nav;
 pub mod needs_you;
 pub mod rights;
 pub mod root;
+pub mod settings;
 pub mod tasks;
 
 use jg_protocol::jg_domain::task::Department;

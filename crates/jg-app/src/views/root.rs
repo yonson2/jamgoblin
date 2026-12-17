@@ -18,6 +18,7 @@ use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
 use crate::views::rights::RightsView;
+use crate::views::settings::SettingsView;
 use crate::views::tasks::TasksView;
 use crate::words;
 
@@ -109,11 +110,10 @@ impl RootView {
                 offset: self.state.read(cx).clock.offset(),
             }
             .into_any_element(),
-            other @ Screen::Settings => div()
-                .p_6()
-                .text_xl()
-                .child(other.title())
-                .into_any_element(),
+            Screen::Settings => SettingsView {
+                state: self.state.clone(),
+            }
+            .into_any_element(),
         }
     }
 }

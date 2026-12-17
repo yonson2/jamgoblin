@@ -2,6 +2,11 @@
 
 use jg_protocol::PushEvent;
 
+use crate::words;
+
+/// The runtimes the app knows, with their names.
+pub const KNOWN: [(&str, &str); 1] = [("claude-code", words::CLAUDE_CODE)];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolStatus {
     pub runtime: String,
@@ -37,5 +42,19 @@ impl ToolsModel {
 
     pub fn get(&self, runtime: &str) -> Option<&ToolStatus> {
         self.tools.iter().find(|tool| tool.runtime == runtime)
+    }
+
+    /// "Installed 2.1.0", "Installed, version unknown", "Not installed", or "Checking…" before
+    /// the service reports.
+    pub fn status_text(&self, runtime: &str) -> String {
+        match self.get(runtime) {
+            None => words::CHECKING.to_owned(),
+            Some(tool) if !tool.installed => words::NOT_INSTALLED.to_owned(),
+            Some(ToolStatus {
+                version: Some(version),
+                ..
+            }) => format!("{} {version}", words::INSTALLED),
+            Some(_) => words::INSTALLED_VERSION_UNKNOWN.to_owned(),
+        }
     }
 }

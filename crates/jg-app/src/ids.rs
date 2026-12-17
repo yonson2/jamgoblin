@@ -6,6 +6,7 @@ use jg_protocol::jg_domain::task::Department;
 pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
 pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
 pub const RIGHTS_SUMMARY: &str = "rights-summary";
+pub const REDUCE_MOTION: &str = "reduce-motion";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
@@ -76,4 +77,8 @@ pub fn sound_status(path: &RelPath) -> String {
 
 pub fn rights(path: &RelPath) -> String {
     format!("rights-{path}")
+}
+
+pub fn tool(runtime: &str) -> String {
+    format!("tool-{runtime}")
 }
