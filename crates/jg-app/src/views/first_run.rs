@@ -63,16 +63,22 @@ impl RenderOnce for FirstRunView {
                     .child(words::NEEDS_CLAUDE_CODE),
             );
         }
-        div().size_full().flex().items_center().justify_center().p_6().child(
-            column.child(
-                div().flex().child(
-                    Button::new(ids::MAKE_NEW_GAME)
-                        .primary()
-                        .label(words::MAKE_NEW_GAME)
-                        .tooltip(words::NEEDS_AGENTS)
-                        .disabled(true),
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .p_6()
+            .child(
+                column.child(
+                    div().flex().child(
+                        Button::new(ids::MAKE_NEW_GAME)
+                            .primary()
+                            .label(words::MAKE_NEW_GAME)
+                            .tooltip(words::NEEDS_AGENTS)
+                            .disabled(true),
+                    ),
                 ),
-            ),
-        )
+            )
     }
 }
