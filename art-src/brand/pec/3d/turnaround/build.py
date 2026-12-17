@@ -100,9 +100,11 @@ def lineup():
 
 
 def export():
+    rig.data.pose_position = 'REST'
+    bpy.context.view_layer.update()
     bpy.ops.object.select_all(action='DESELECT')
     rig.select_set(True)
-    detailed = {'Body', 'Head', 'Ear.L', 'Ear.R', 'Locks', 'Pocket', 'Brows'}
+    detailed = {'Body', 'Head', 'Ear.L', 'Ear.R', 'Locks', 'Pocket', 'Brows', 'Tooth', 'Tongue'}
     for obj in meshes:
         obj.select_set(True)
         part = obj.name.removeprefix('Pec_')
@@ -111,14 +113,26 @@ def export():
             sub.levels = 2 if part in detailed else 1
             if part in ('Hem', 'SkirtThread', 'PocketThread'):
                 sub.show_viewport = False
+        # Applying modifiers in the exporter would discard the eyelid shape keys.
+        bpy.context.view_layer.objects.active = obj
+        for mod in list(obj.modifiers):
+            if mod.type != 'ARMATURE' and mod.show_viewport:
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+    rig.data.pose_position = 'POSE'
+    bpy.context.view_layer.objects.active = rig
+    scene.frame_set(scene.frame_start)
     for key in ('Canvas', 'Thread', 'Mint'):
         nodes = bpy.data.materials[key].node_tree.nodes
         for node in list(nodes):
             if node.type == 'BUMP':
                 nodes.remove(node)
     path = str(HERE / 'pec.glb')
+    scene.name = rig.animation_data.action.name
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True,
-                              export_apply=True, export_skins=True, export_animations=False)
+                              export_apply=False, export_skins=True, export_animations=True,
+                              export_animation_mode='SCENE', export_anim_scene_split_object=False,
+                              export_frame_range=True, export_anim_slide_to_zero=True,
+                              export_force_sampling=True, export_morph=True)
 
     expected = {obj.name for obj in meshes}
     bones = set(rig.data.bones.keys())
@@ -126,10 +140,29 @@ def export():
         bpy.data.objects.remove(obj, do_unlink=True)
     bpy.data.orphans_purge(do_recursive=True)
     bpy.ops.import_scene.gltf(filepath=path)
-    loaded = [scene.objects[name] for name in expected]
     imported = scene.objects['Pec_Rig']
+    # Blender adds empty parents for animated meshes with shape keys.
+    loaded = [obj for obj in scene.objects if obj.type == 'MESH' and obj.find_armature() == imported]
+    assert {obj.name.removesuffix('.001') for obj in loaded} == expected
     assert set(imported.data.bones.keys()) == bones
-    assert all(obj.find_armature() == imported and obj.data.uv_layers for obj in loaded)
+    assert all(obj.data.uv_layers for obj in loaded)
+    lids = [obj.data.shape_keys for obj in loaded if obj.name.startswith('Pec_Lids.')]
+    assert len(lids) == 2 and imported.animation_data.action.name == scene.name
+    scene.frame_set(0)
+    mouth = [imported.pose.bones[name] for name in ('jaw', 'tongue', 'smile.L', 'smile.R')]
+    start = {bone.name: bone.matrix_basis.copy() for bone in mouth}
+    blink = False
+    for frame in range(1, scene.frame_end - scene.frame_start):
+        scene.frame_set(frame)
+        blink |= all(keys.key_blocks['Closed'].value > .99 for keys in lids)
+        for bone in mouth:
+            if bone.name in start and bone.matrix_basis != start[bone.name]:
+                del start[bone.name]
+    assert blink, 'The exported eyelids never fully close together'
+    assert not start, f'No motion on {list(start)}'
+    scene.frame_set(0)
+    assert all(keys.key_blocks['Closed'].value == 0 for keys in lids)
+    imported.data.pose_position = 'REST'
     print('Export verified', len(loaded), 'meshes', sum(len(o.data.polygons) for o in loaded), 'triangles')
     shoot('glb', 32)
 
@@ -141,6 +174,12 @@ for obj in meshes:
     for v in obj.data.vertices:
         assert abs(sum(g.weight for g in v.groups if g.group in weighted) - 1) < .001, obj.name
 
+# Keep the original turnaround in the rest pose while exporting the full idle.
+idle = rig.animation_data.action
+rig.animation_data.action = None
+for side in ('L', 'R'):
+    rig.pose.bones['pupil.' + side]['Blink'] = 0.0
+rig.update_tag()
 lineup()
 scene.render.resolution_x = scene.render.resolution_y = 1280
 for name, yaw in [('quarter', 32), ('front', 0), ('left', 90), ('back', 180), ('right', -90)]:
@@ -148,4 +187,5 @@ for name, yaw in [('quarter', 32), ('front', 0), ('left', 90), ('back', 180), ('
     shoot(name, yaw)
 
 side_pose(False)
+rig.animation_data.action = idle
 export()
