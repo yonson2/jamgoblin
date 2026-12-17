@@ -39,8 +39,8 @@ jobs:
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: xvfb-run -a just check
 
-  # Windows is not in this matrix: GPUI has no offscreen renderer on Windows, so the driver cannot take
-  # screenshots there (GPUI Kit 1.0 driver docs).
+  # Linux is not in this matrix: the driver screenshots a real window with render_to_image, and GPUI 0.3
+  # implements that for macOS (Metal) and Windows (D3D11) only, not for X11 or Wayland windows.
   shots:
     strategy:
       fail-fast: false
@@ -48,27 +48,17 @@ jobs:
         include:
           - os: macos-15
             name: macos
-          - os: ubuntu-24.04
-            name: linux
+          - os: windows-2025
+            name: windows
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Linux packages
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
           tool: just
-      - name: just shots
-        if: runner.os != 'Linux'
-        run: just shots
-      - name: just shots (xvfb, lavapipe)
-        if: runner.os == 'Linux'
-        env:
-          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
-        run: xvfb-run -a just shots
+      - run: just shots
       - uses: actions/upload-artifact@v4
         with:
           name: shots-${{ matrix.name }}

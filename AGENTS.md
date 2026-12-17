@@ -61,8 +61,9 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 - Selectors: `id:`, `label:`, `role:`, with `within=` and `nth=`.
 - There is no "wait for idle" command. Use `frame N`.
 - Inside quotes, a backslash escapes the next character.
-- `jg-shots` uses the stdin transport, so it works on all 3 systems.
-- Screenshots need the GPUI offscreen renderer: Metal on macOS, WGPU on Linux. Windows has none, so CI takes shots on macOS and Linux only.
+- `jg-shots` uses the stdin transport, because the socket transport is Unix only.
+- `screenshot` calls `render_to_image` on the real window. GPUI 0.3 implements it on macOS (Metal) and Windows (D3D11), not on Linux X11 or Wayland windows. So CI takes shots on macOS and Windows only. On Linux the driver answers `render_to_image not implemented for this platform`.
+- Headless test windows (`#[gpui_kit::test]`, `current_headless_renderer`) render to images on macOS (Metal) and Linux (wgpu), not on Windows.
 
 ## Linux
 
