@@ -1,0 +1,12 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Professional 3D character turnaround of Pec, the goblin in the reference images, rendered as a clean stylised 3D toon render (soft clay-like toon shading, like a modern animated-film character model sheet) with ABSOLUTELY NO outlines: no black or dark contour lines, no ink lines, no line art anywhere; every edge is defined only by colour and soft shading. Four full-body views of the same character side by side in one row, left to right: 1) front view, 2) side profile view of the character's LEFT side (the jam-dipped ear is nearest the viewer; the character faces the left edge of the image), 3) back view, 4) side profile view of the character's RIGHT side (the clean ear is nearest the viewer; the character faces the right edge of the image). Strict orthographic views with no perspective, all four exactly the same height and scale, feet on one shared ground level, head tops level, even spacing, no overlap. Same symmetric A-pose in every view: arms straight, angled down about 45 degrees, chunky mitten hands with a separate thumb. Show true 3D volume: a round, deep head; long ears with real thickness, a cupped inner bowl, drooping down and back; a rounded belly; the apron is thick canvas with soft folds and a deep front pocket holding a pencil, a paintbrush and a small wrench; in the back view the apron straps cross on the back and a bow is tied at the back of the waist; no tail. Only the character's left ear tip is dipped in glossy berry-magenta jam. No jar, nothing in the hands. Same design, proportions and colours as the reference: teal-mint skin, cream canvas apron, brown buttons, magenta jam smudges, big dark eyes, one small snaggle tooth. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels.",
+  "cost": "0.0531",
+  "created": "2026-12-16T23:12:56Z",
+  "task": null,
+  "sources": [
+    "art-src/brand/pec/round-c/turnaround-1.png",
+    "art-src/brand/pec/round-b/pec-apose-front-v2.png"
+  ]
+}
