@@ -36,6 +36,10 @@ fn fake_claude() -> PathBuf {
     })
 }
 
+fn fake_codex() -> PathBuf {
+    fixture("_bin").join(if cfg!(windows) { "codex.cmd" } else { "codex" })
+}
+
 struct Service {
     child: Child,
     socket: SocketName,
@@ -53,7 +57,8 @@ fn command(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_jamgoblind"));
     command
         .env("JAMGOBLIN_HOME", home)
-        .env("JAMGOBLIN_CLAUDE_PATH", fake_claude());
+        .env("JAMGOBLIN_CLAUDE_PATH", fake_claude())
+        .env("JAMGOBLIN_CODEX_PATH", fake_codex());
     command
 }
 
@@ -205,7 +210,7 @@ fn is_rejected(result: &ReplyResult) -> bool {
 }
 
 #[tokio::test]
-async fn handshake_sends_welcome_then_the_fake_claude_version() {
+async fn handshake_sends_welcome_then_the_fake_tool_versions() {
     let service = start().await;
     let mut client = Client::connect(&service, PROTOCOL_VERSION).await;
     assert_eq!(
@@ -223,12 +228,22 @@ async fn handshake_sends_welcome_then_the_fake_claude_version() {
             version: Some("2.1.0".to_owned()),
         }
     );
+    assert_eq!(
+        client.push().await,
+        PushEvent::RuntimeStatus {
+            runtime: "codex".to_owned(),
+            installed: true,
+            version: Some("0.178.0".to_owned()),
+        }
+    );
 }
 
 #[tokio::test]
-async fn claude_path_none_means_not_installed() {
+async fn tool_path_none_means_not_installed() {
     let service = start_with(|command| {
-        command.env("JAMGOBLIN_CLAUDE_PATH", "none");
+        command
+            .env("JAMGOBLIN_CLAUDE_PATH", "none")
+            .env("JAMGOBLIN_CODEX_PATH", "none");
     })
     .await;
     let mut client = Client::connect(&service, PROTOCOL_VERSION).await;
@@ -240,6 +255,14 @@ async fn claude_path_none_means_not_installed() {
         client.push().await,
         PushEvent::RuntimeStatus {
             runtime: "claude-code".to_owned(),
+            installed: false,
+            version: None,
+        }
+    );
+    assert_eq!(
+        client.push().await,
+        PushEvent::RuntimeStatus {
+            runtime: "codex".to_owned(),
             installed: false,
             version: None,
         }

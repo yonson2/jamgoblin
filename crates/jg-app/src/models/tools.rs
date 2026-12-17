@@ -4,8 +4,11 @@ use jg_protocol::PushEvent;
 
 use crate::words;
 
-/// The runtimes the app knows, with their names.
-pub const KNOWN: [(&str, &str); 1] = [("claude-code", words::CLAUDE_CODE)];
+/// The runtimes the service checks, with their names.
+pub const KNOWN: [(&str, &str); 2] = [("claude-code", words::CLAUDE_CODE), ("codex", words::CODEX)];
+
+/// The path through API keys or `OpenRouter`. It has no check yet.
+pub const API_KEYS: &str = "api-keys";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolStatus {
@@ -42,6 +45,13 @@ impl ToolsModel {
 
     pub fn get(&self, runtime: &str) -> Option<&ToolStatus> {
         self.tools.iter().find(|tool| tool.runtime == runtime)
+    }
+
+    /// True when the service has reported every known runtime and none is installed.
+    pub fn none_found(&self) -> bool {
+        KNOWN
+            .iter()
+            .all(|(runtime, _)| self.get(runtime).is_some_and(|tool| !tool.installed))
     }
 
     /// "Installed 2.1.0", "Installed, version unknown", "Not installed", or "Checking…" before

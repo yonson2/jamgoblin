@@ -36,7 +36,8 @@ struct Args {
 /// What the service shares with every session.
 pub struct Service {
     pub projects: Projects,
-    pub runtime_status: PushEvent,
+    /// One `RuntimeStatus` per agent tool, sent to each client after `Welcome`.
+    pub runtime_status: Vec<PushEvent>,
     clients: state::Sender<usize>,
 }
 
@@ -60,6 +61,7 @@ struct Config {
     socket: SocketName,
     replay: Option<f64>,
     claude_path: Option<OsString>,
+    codex_path: Option<OsString>,
     idle_exit: Duration,
 }
 
@@ -67,6 +69,7 @@ fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     let home = std::env::var_os("JAMGOBLIN_HOME").map(PathBuf::from);
     let claude_path = std::env::var_os("JAMGOBLIN_CLAUDE_PATH");
+    let codex_path = std::env::var_os("JAMGOBLIN_CODEX_PATH");
     let idle_secs = std::env::var("JAMGOBLIN_IDLE_EXIT_SECS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -88,6 +91,7 @@ fn main() -> anyhow::Result<()> {
         socket,
         replay: args.replay,
         claude_path,
+        codex_path,
         idle_exit: Duration::from_secs(idle_secs),
     };
     tokio::runtime::Builder::new_multi_thread()
@@ -117,8 +121,11 @@ async fn run(config: Config) -> anyhow::Result<()> {
         socket::bind(&config.socket).with_context(|| format!("cannot bind {}", config.socket))?;
     tracing::info!(socket = %config.socket, build = BUILD, replay = ?config.replay, "service started");
 
-    let runtime_status = runtime::check(config.claude_path).await;
-    tracing::info!(?runtime_status, "Claude Code check");
+    let runtime_status = vec![
+        runtime::check(&runtime::CLAUDE_CODE, config.claude_path).await,
+        runtime::check(&runtime::CODEX, config.codex_path).await,
+    ];
+    tracing::info!(?runtime_status, "agent tool check");
     let (clients, idle) = state::channel(0);
     let service = Arc::new(Service {
         projects: Projects::new(config.replay),

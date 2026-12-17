@@ -78,13 +78,16 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
         protocol_version: PROTOCOL_VERSION,
         service_build: BUILD.to_owned(),
     };
-    let status = ServiceMessage::Push(service.runtime_status.clone());
     let mut session = Session {
         service,
         out,
         forwarders: HashMap::new(),
     };
-    if session.out.send(welcome).await.is_ok() && session.out.send(status).await.is_ok() {
+    let mut greeted = session.out.send(welcome).await.is_ok();
+    for status in session.service.runtime_status.clone() {
+        greeted = greeted && session.out.send(ServiceMessage::Push(status)).await.is_ok();
+    }
+    if greeted {
         loop {
             match read_frame(&mut reader).await {
                 Ok(Some(ClientMessage::Command { id, body })) => {

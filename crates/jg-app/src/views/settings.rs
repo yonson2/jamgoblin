@@ -10,16 +10,17 @@ use gpui_kit::{
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::tools::{KNOWN, ToolsModel};
+use crate::models::tools::{API_KEYS, KNOWN, ToolsModel};
 use crate::words;
 
-/// One line per known tool. First run shows the same list.
+/// One line per agent tool, then the API-key path. First run shows the same list.
 pub fn tool_list(tools: &ToolsModel, cx: &App) -> Vec<AnyElement> {
     let theme = cx.theme();
     KNOWN
         .iter()
-        .map(|(runtime, name)| {
-            let status = tools.status_text(runtime);
+        .map(|(runtime, name)| (*runtime, *name, tools.status_text(runtime)))
+        .chain([(API_KEYS, words::API_KEYS, words::LATER_VERSION.to_owned())])
+        .map(|(runtime, name, status)| {
             div()
                 .id(SharedString::from(ids::tool(runtime)))
                 .role(Role::ListItem)
@@ -30,7 +31,7 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> Vec<AnyElement> {
                 .py_2()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(*name)
+                .child(name)
                 .child(div().text_color(theme.muted_foreground).child(status))
                 .into_any_element()
         })

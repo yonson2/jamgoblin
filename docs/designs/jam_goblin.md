@@ -657,7 +657,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - the format v0 types;
     - the fixture tools and the fixture repositories;
     - the round-trip and fixture tests.
-3.  **`jg-protocol` and `jg-service`:** read-only, with replay mode and the Claude Code version check, plus the protocol tests.
+3.  **`jg-protocol` and `jg-service`:** read-only, with replay mode and the Claude Code version check, plus the protocol tests. (Step 4j added the Codex check: the first-run screen must not suggest that one vendor is required.)
 4.  **`jg-app`, one sub-step per part.** Each sub-step adds its own case to `tests/ui.rs`. All parts use the placeholder art.
     - 4a. service client, models and clock;
     - 4b. `tools/art/placeholder.py`, the placeholder frames and `manifest.toml` (files 44 and 49), the sprite budget test, then navigation and the studio;
@@ -1129,7 +1129,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     | `check-failed` | a task with a broken header; a task with a missing dependency; an image in `art-src/` with no sidecar; a rights record that does not parse | Failed checks in plain words |
     | `export-blocked` | 5 media files in `game/`, each with sources in `art-src/` or `audio-src/`: 2 sellable; 1 free-plan Suno track (`commercial = "no"`); 1 with `commercial = "unknown"`; 1 changed after it was stamped (hash mismatch) | Three blockers, each with a reason |
     | `rate-limited` | 2 runs whose logs end with `rate_limited { until }` and `state: paused` | "Paused until 14:00 UTC" |
-    | `cli-missing` | a normal project with 3 tasks | Settings when Claude Code is not found (the screenshot runner sets `JAMGOBLIN_CLAUDE_PATH=none`) |
+    | `cli-missing` | a normal project with 3 tasks | Settings when no agent tool is found (the screenshot runner sets `JAMGOBLIN_CLAUDE_PATH=none` and `JAMGOBLIN_CODEX_PATH=none`) |
 
     - **Canonical layout.** Every Rust writer and both Python tools write this layout, and every valid fixture file uses it:
       - **Markdown with a header:** the line `+++`, then one field per line as `key = value` in the order of the struct, then `+++`, then the body as it is. Strings use double quotes, and ids are strings (`"0005"`). Dates and times are bare TOML values. Lists are inline. A field with no value is left out. Decision options come last, as `[[options]]` tables with `label` and `description`.
@@ -1166,7 +1166,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **`make_media.py <fixture>`:**
       - writes the media listed in the script: flat shapes for images, and synthetic tones for audio;
       - writes each file's sidecar and rights record as `script.toml` says, with content hashes from `hashlib.sha256`.
-    - **`fixtures/_bin/claude` and `claude.cmd`:** fake programs that print `2.1.0 (Claude Code)` and exit 0. `claude` is a POSIX shell script, committed with mode 100755. Tests and the screenshot runner pass the absolute path, built from `CARGO_MANIFEST_DIR/../../fixtures/_bin/`, with `claude.cmd` on Windows. The output format matches a real `claude --version` (2.1.348, checked in step 3).
+    - **`fixtures/_bin/claude` and `claude.cmd`:** fake programs that print `2.1.0 (Claude Code)` and exit 0. `claude` is a POSIX shell script, committed with mode 100755. Tests and the screenshot runner pass the absolute path, built from `CARGO_MANIFEST_DIR/../../fixtures/_bin/`, with `claude.cmd` on Windows. The output format matches a real `claude --version` (2.1.348, checked in step 3). `fixtures/_bin/codex` and `codex.cmd` print `codex-cli 0.178.0`, the format of a real `codex --version` (checked in step 4j), and are passed the same way.
 
 #### 27. `./crates/jg-protocol/Cargo.toml`, `./crates/jg-protocol/src/lib.rs`, `./crates/jg-protocol/src/frame.rs` and `./crates/jg-protocol/src/paths.rs` (Create)
 
@@ -1223,7 +1223,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **Arguments (clap):**
       - `--socket <name>`: the default is `paths::service_socket(&folders, jg_protocol::BUILD)`;
       - `--replay <speed>`: replay mode, off by default.
-    - **Environment:** `main` reads `JAMGOBLIN_HOME`, `JAMGOBLIN_CLAUDE_PATH` and `JAMGOBLIN_IDLE_EXIT_SECS` once, and passes the values down.
+    - **Environment:** `main` reads `JAMGOBLIN_HOME`, `JAMGOBLIN_CLAUDE_PATH`, `JAMGOBLIN_CODEX_PATH` and `JAMGOBLIN_IDLE_EXIT_SECS` once, and passes the values down.
     - **Logs:** `tracing` writes to `<folders.logs>/jamgoblind.log`, rotated daily, and never to stdout.
     - **Shutdown:** it exits cleanly on SIGTERM and SIGINT, or on Ctrl-Close on Windows.
     - **Live or stale socket:** at start, the service tries to connect to its socket name.
@@ -1282,7 +1282,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 #### 34. `./crates/jg-service/src/runtime.rs` (Create)
 
-*   **Type / Scope**: Rust module, the Claude Code check.
+*   **Type / Scope**: Rust module, the agent tool checks (Claude Code, and from step 4j Codex).
 *   **Proposed Changes**:
     - **Where it looks for `claude`:**
       - if `JAMGOBLIN_CLAUDE_PATH` is set, it is the full path of the program file, and the service looks nowhere else. The value `none` means "not installed";
@@ -1291,8 +1291,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       Checked in step 3 against the Claude Code setup docs (2026-12-17): the native installer puts `claude` in `~/.local/bin` (macOS, Linux) and `%USERPROFILE%\.local\bin\claude.exe` (Windows). `~/.claude/local` is a legacy npm install. The docs give no path for Homebrew, WinGet or npm on Windows, so `/opt/homebrew/bin`, `/usr/local/bin` and `%APPDATA%\npm` are those tools' default folders.
 
       This search exists because an app started from the Finder or the Dock does not inherit the shell's `PATH`.
-    - **The check:** it runs `claude --version` with a 2 s timeout, and takes the first version-like token of the output.
-    - **What it sends:** `RuntimeStatus { runtime: "claude-code", installed, version }`.
+    - **Where it looks for `codex` (step 4j):** `JAMGOBLIN_CODEX_PATH` in the same way; otherwise on `PATH`, then **macOS and Linux:** `~/.local/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; **Windows:** `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` and `%APPDATA%\npm`. Checked against the Codex install scripts (2026-12-17): `install.sh` uses `~/.local/bin`, and `install.ps1` uses `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
+    - **The check:** it runs `claude --version` and `codex --version` with a 2 s timeout each, and takes the first version-like token of the output.
+    - **What it sends:** `RuntimeStatus { runtime, installed, version }` for `claude-code`, then for `codex`.
       - The check runs once at start. The result is sent on every connection, right after `Welcome` (file 31).
       - If the program is found but the output cannot be read, `version` is `None`, and Settings shows "Installed, version unknown".
 
@@ -1310,9 +1311,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - a `ReplayRestart` is followed by the replay snapshot.
     - **Blobs:** `ReadBlob` returns a fixture image in chunks whose joined bytes equal the file.
     - **Read-only:** `Decide` returns `Rejected`.
-    - **Claude Code check:**
-      - with `JAMGOBLIN_CLAUDE_PATH` set to the fake program (file 26), the service sends `RuntimeStatus { installed: true, version: "2.1.0" }` right after `Welcome`, with no `Subscribe`;
-      - with `none`, it sends `installed: false`.
+    - **Agent tool checks:**
+      - with `JAMGOBLIN_CLAUDE_PATH` and `JAMGOBLIN_CODEX_PATH` set to the fake programs (file 26), the service sends `RuntimeStatus` for `claude-code` (version `2.1.0`), then for `codex` (version `0.178.0`), right after `Welcome`, with no `Subscribe`;
+      - with `none`, it sends `installed: false` for each.
     - **Single instance:** a second service instance on the same socket name exits with code 0.
     - **Idle exit:** with `JAMGOBLIN_IDLE_EXIT_SECS=1`, a service with no clients exits within 3 s.
 
@@ -1458,11 +1459,12 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - a table of every media file in `game/`, with its sources, plan, commercial status, evidence and badge;
       - the summary "Ready to sell", or "Blocked: N files".
     - **`settings.rs`:**
-      - the connected-tools list from `RuntimeStatus`: Claude Code shows "Installed 2.1.0", "Installed, version unknown" or "Not installed";
+      - the connected-tools list from `RuntimeStatus`: Claude Code and Codex each show "Installed 2.1.0", "Installed, version unknown" or "Not installed". A last row, "API key or OpenRouter", shows "Coming in a later version" (R2);
       - the "Reduce motion" switch, which writes the app settings.
     - **`first_run.rs`:**
       - it shows when the app starts with no `--open` and no recent project;
-      - it holds the welcome text, the tool-check list (from `RuntimeStatus`), and the "Make a new game" button;
+      - it holds the welcome text, the tool-check list (the same list as Settings), and the "Make a new game" button;
+      - when the service reports that neither Claude Code nor Codex is installed, it says that Jam Goblin needs one of them, and that API keys and OpenRouter come in a later version. It never names one vendor as required;
       - the button is disabled in M1, with the same tooltip as the other M1 actions.
     - **Disabled in M1:** Decide, Approve, Send and "Make a new game". These are listed in `words.rs` and checked in `ui.rs`.
 
@@ -1520,7 +1522,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **Setup for each run:**
       - set `JAMGOBLIN_HOME` to a new temporary folder;
       - set `JAMGOBLIN_PIN_CLOCK_MS=60000`, `TZ=UTC` and `JAMGOBLIN_AUDIO=none`;
-      - set `JAMGOBLIN_CLAUDE_PATH` to the absolute path of `fixtures/_bin/claude` (`claude.cmd` on Windows), or to `none` for `cli-missing`;
+      - set `JAMGOBLIN_CLAUDE_PATH` and `JAMGOBLIN_CODEX_PATH` to the absolute paths of `fixtures/_bin/claude` and `codex` (`.cmd` on Windows), or both to `none` for `cli-missing` and `first-run-cli-missing`;
       - start `jamgoblind` with no replay;
       - start the debug `jamgoblin` with `GPUI_KIT_DRIVER=socket:<driver socket>` and `--open fixtures/<fixture>`;
       - move the pointer outside the window before each capture.

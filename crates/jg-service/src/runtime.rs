@@ -1,4 +1,4 @@
-//! The Claude Code check: finds `claude`, and reads its version.
+//! The agent tool checks: finds `claude` and `codex`, and reads their versions.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -8,64 +8,89 @@ use std::time::Duration;
 use jg_protocol::PushEvent;
 use tokio::process::Command;
 
-const RUNTIME: &str = "claude-code";
 const TIMEOUT: Duration = Duration::from_secs(2);
 
-#[cfg(windows)]
-const NAMES: &[&str] = &["claude.exe", "claude.cmd"];
-#[cfg(not(windows))]
-const NAMES: &[&str] = &["claude"];
+/// One agent CLI: its runtime id, its program names, and its install folders as
+/// (environment variable, folder inside it).
+pub struct Runtime {
+    pub id: &'static str,
+    names: &'static [&'static str],
+    folders: &'static [(&'static str, &'static str)],
+}
 
-/// `setting` is `JAMGOBLIN_CLAUDE_PATH`: the program file, or `none`. If unset, the service searches.
-pub async fn check(setting: Option<OsString>) -> PushEvent {
+/// From the Claude Code setup docs (checked 2026-12-17): the native installer uses `~/.local/bin`.
+/// `~/.claude/local` is a legacy npm install.
+#[cfg(not(windows))]
+pub const CLAUDE_CODE: Runtime = Runtime {
+    id: "claude-code",
+    names: &["claude"],
+    folders: &[
+        ("HOME", ".local/bin"),
+        ("HOME", ".claude/local"),
+        ("HOME", ".npm-global/bin"),
+    ],
+};
+#[cfg(windows)]
+pub const CLAUDE_CODE: Runtime = Runtime {
+    id: "claude-code",
+    names: &["claude.exe", "claude.cmd"],
+    folders: &[("USERPROFILE", r".local\bin"), ("APPDATA", "npm")],
+};
+
+/// From the Codex install scripts (checked 2026-12-17): `install.sh` uses `~/.local/bin`, and
+/// `install.ps1` uses `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
+#[cfg(not(windows))]
+pub const CODEX: Runtime = Runtime {
+    id: "codex",
+    names: &["codex"],
+    folders: &[("HOME", ".local/bin"), ("HOME", ".npm-global/bin")],
+};
+#[cfg(windows)]
+pub const CODEX: Runtime = Runtime {
+    id: "codex",
+    names: &["codex.exe", "codex.cmd"],
+    folders: &[
+        ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"),
+        ("APPDATA", "npm"),
+    ],
+};
+
+/// The npm and Homebrew folders are the tools' defaults.
+#[cfg(not(windows))]
+const SHARED_FOLDERS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
+#[cfg(windows)]
+const SHARED_FOLDERS: &[&str] = &[];
+
+/// `setting` is `JAMGOBLIN_CLAUDE_PATH` or `JAMGOBLIN_CODEX_PATH`: the program file, or `none`.
+/// If unset, the service searches.
+pub async fn check(runtime: &Runtime, setting: Option<OsString>) -> PushEvent {
     let program = match setting {
         Some(value) if value == "none" => None,
         Some(path) => Some(PathBuf::from(path)).filter(|path| path.is_file()),
-        None => find(),
+        None => find(runtime),
     };
     let version = match &program {
         Some(program) => version(program).await,
         None => None,
     };
     PushEvent::RuntimeStatus {
-        runtime: RUNTIME.to_owned(),
+        runtime: runtime.id.to_owned(),
         installed: program.is_some(),
         version,
     }
 }
 
 /// `PATH` first, then the install folders. An app started from the Finder or the Dock has no shell `PATH`.
-fn find() -> Option<PathBuf> {
+fn find(runtime: &Runtime) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
+    let installs = runtime.folders.iter().filter_map(|(variable, folder)| {
+        std::env::var_os(variable).map(|base| PathBuf::from(base).join(folder))
+    });
     std::env::split_paths(&path)
-        .chain(install_folders())
-        .flat_map(|folder| NAMES.iter().map(move |name| folder.join(name)))
+        .chain(installs)
+        .chain(SHARED_FOLDERS.iter().map(PathBuf::from))
+        .flat_map(|folder| runtime.names.iter().map(move |name| folder.join(name)))
         .find(|program| program.is_file())
-}
-
-/// From the Claude Code setup docs (checked 2026-12-17): the native installer uses `~/.local/bin`.
-/// `~/.claude/local` is a legacy npm install. The npm and Homebrew folders are the tools' defaults.
-#[cfg(not(windows))]
-fn install_folders() -> Vec<PathBuf> {
-    let mut folders = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        folders
-            .extend([".local/bin", ".claude/local", ".npm-global/bin"].map(|dir| home.join(dir)));
-    }
-    folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    folders
-}
-
-#[cfg(windows)]
-fn install_folders() -> Vec<PathBuf> {
-    let mut folders = Vec::new();
-    if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
-        folders.push(profile.join(r".local\bin"));
-    }
-    if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
-        folders.push(app_data.join("npm"));
-    }
-    folders
 }
 
 /// Runs `<program> --version`. `None` if it fails, times out or prints no version.
@@ -80,7 +105,7 @@ async fn version(program: &Path) -> Option<String> {
     parse_version(&String::from_utf8_lossy(&output.stdout))
 }
 
-/// The first token like `2.1.348` in `2.1.348 (Claude Code)`.
+/// The first token like `2.1.348` in `2.1.348 (Claude Code)` or `0.178.0` in `codex-cli 0.178.0`.
 fn parse_version(output: &str) -> Option<String> {
     output
         .split_whitespace()
@@ -107,6 +132,10 @@ mod tests {
         assert_eq!(
             parse_version("claude 2.0.1-beta\n").as_deref(),
             Some("2.0.1-beta")
+        );
+        assert_eq!(
+            parse_version("codex-cli 0.178.0\n").as_deref(),
+            Some("0.178.0")
         );
         assert_eq!(parse_version("no version here"), None);
         assert_eq!(parse_version(""), None);

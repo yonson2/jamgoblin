@@ -124,6 +124,9 @@ pub const NO_GAME_FILES: &str = "The game has no media files yet";
 // Settings and tools.
 pub const CONNECTED_TOOLS: &str = "Connected tools";
 pub const CLAUDE_CODE: &str = "Claude Code";
+pub const CODEX: &str = "Codex";
+pub const API_KEYS: &str = "API key or OpenRouter";
+pub const LATER_VERSION: &str = "Coming in a later version";
 pub const INSTALLED: &str = "Installed";
 pub const INSTALLED_VERSION_UNKNOWN: &str = "Installed, version unknown";
 pub const NOT_INSTALLED: &str = "Not installed";
@@ -136,8 +139,7 @@ pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
 pub const WELCOME: &str = "Welcome to Jam Goblin";
 pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studio makes the art, sound, story and code, and asks you when it needs a decision.";
 pub const MAKE_NEW_GAME: &str = "Make a new game";
-pub const NEEDS_CLAUDE_CODE: &str =
-    "Jam Goblin needs Claude Code to make games. Install it, then open Jam Goblin again.";
+pub const NEEDS_AGENT_TOOL: &str = "To make games, Jam Goblin needs Claude Code or Codex. Install one, then open Jam Goblin again. API keys and OpenRouter come in a later version.";
 
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";

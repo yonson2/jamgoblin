@@ -22,7 +22,7 @@ impl RenderOnce for FirstRunView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let tools = &self.state.read(cx).tools;
-        let missing = tools.get("claude-code").is_some_and(|tool| !tool.installed);
+        let missing = tools.none_found();
         let list = tool_list(tools, cx);
         let mut column = div()
             .id(ids::FIRST_RUN)
@@ -52,15 +52,15 @@ impl RenderOnce for FirstRunView {
         if missing {
             column = column.child(
                 div()
-                    .id(ids::NEEDS_CLAUDE_CODE)
+                    .id(ids::NEEDS_AGENT_TOOL)
                     .role(Role::Alert)
                     .test_support()
-                    .aria_label(words::NEEDS_CLAUDE_CODE)
+                    .aria_label(words::NEEDS_AGENT_TOOL)
                     .py_1()
                     .pl_3()
                     .border_l_4()
                     .border_color(theme.danger)
-                    .child(words::NEEDS_CLAUDE_CODE),
+                    .child(words::NEEDS_AGENT_TOOL),
             );
         }
         div()

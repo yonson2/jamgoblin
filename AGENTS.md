@@ -52,6 +52,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Environment, read once in `main`:
   - `JAMGOBLIN_HOME`: puts every folder (`run`, `config`, `logs`, `data`, `versions`) inside this folder. Tests use a temporary one.
   - `JAMGOBLIN_CLAUDE_PATH`: the `claude` program file, or `none`. Tests use `fixtures/_bin/claude` (`claude.cmd` on Windows).
+  - `JAMGOBLIN_CODEX_PATH`: the `codex` program file, or `none`. Tests use `fixtures/_bin/codex` (`codex.cmd` on Windows).
   - `JAMGOBLIN_IDLE_EXIT_SECS`: idle exit after this many seconds with no client (default 60).
 - Logs go to `<logs>/jamgoblind.log`, never to stdout.
 - Socket: a Unix socket in a 0700 folder, or on Windows a named pipe whose SDDL `D:P(A;;GA;;;OW)` lets only its owner open it.

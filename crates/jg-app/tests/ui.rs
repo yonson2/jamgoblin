@@ -693,9 +693,17 @@ fn usage_rights_list_the_game_files_and_the_summary(cx: &mut TestAppContext) {
 // 4i: settings.
 
 #[gpui_kit::test]
-fn settings_show_the_claude_code_status(cx: &mut TestAppContext) {
+fn settings_show_the_agent_tool_status(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
     show(cx, window, &state, Screen::Settings);
+    assert_eq!(
+        label(cx, window, ids::tool("codex")).as_deref(),
+        Some("Codex: Checking…")
+    );
+    assert_eq!(
+        label(cx, window, ids::tool("api-keys")).as_deref(),
+        Some("API key or OpenRouter: Coming in a later version")
+    );
     let id = ids::tool("claude-code");
     assert_eq!(
         label(cx, window, id.clone()).as_deref(),
@@ -742,11 +750,16 @@ fn reduce_motion_is_saved(cx: &mut TestAppContext) {
 
 // 4j: first run.
 
-fn runtime_status(cx: &mut TestAppContext, state: &Entity<AppState>, installed: bool) {
+fn runtime_status(
+    cx: &mut TestAppContext,
+    state: &Entity<AppState>,
+    runtime: &str,
+    version: Option<&str>,
+) {
     let push = jg_protocol::PushEvent::RuntimeStatus {
-        runtime: "claude-code".to_owned(),
-        installed,
-        version: installed.then(|| "2.1.0".to_owned()),
+        runtime: runtime.to_owned(),
+        installed: version.is_some(),
+        version: version.map(str::to_owned),
     };
     cx.update(|cx| {
         state.update(cx, |state, cx| {
@@ -761,28 +774,41 @@ fn runtime_status(cx: &mut TestAppContext, state: &Entity<AppState>, installed: 
 #[gpui_kit::test]
 fn first_run_shows_the_welcome_and_the_tool_check(cx: &mut TestAppContext) {
     let (window, state) = open_first_run(cx);
-    runtime_status(cx, &state, true);
+    runtime_status(cx, &state, "claude-code", None);
+    runtime_status(cx, &state, "codex", Some("0.178.0"));
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .unwrap();
-    assert_eq!(
-        label(cx, window, ids::tool("claude-code")).as_deref(),
-        Some("Claude Code: Installed 2.1.0")
-    );
+    for (id, expected) in [
+        ("claude-code", "Claude Code: Not installed"),
+        ("codex", "Codex: Installed 0.178.0"),
+        (
+            "api-keys",
+            "API key or OpenRouter: Coming in a later version",
+        ),
+    ] {
+        assert_eq!(label(cx, window, ids::tool(id)).as_deref(), Some(expected));
+    }
     cx.update_window(window, |_, window, _| {
-        assert!(window.try_find(ids::NEEDS_CLAUDE_CODE).is_none());
+        // One agent tool is enough.
+        assert!(window.try_find(ids::NEEDS_AGENT_TOOL).is_none());
         assert!(window.try_find(ids::nav("studio")).is_none());
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn first_run_says_when_claude_code_is_missing(cx: &mut TestAppContext) {
+fn first_run_says_when_no_agent_tool_is_found(cx: &mut TestAppContext) {
     let (window, state) = open_first_run(cx);
-    runtime_status(cx, &state, false);
+    runtime_status(cx, &state, "claude-code", None);
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    // Codex is still being checked.
+    assert_eq!(label(cx, window, ids::NEEDS_AGENT_TOOL.to_owned()), None);
+    runtime_status(cx, &state, "codex", None);
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .unwrap();
     assert_eq!(
-        label(cx, window, ids::NEEDS_CLAUDE_CODE.to_owned()).as_deref(),
-        Some(jg_app::words::NEEDS_CLAUDE_CODE)
+        label(cx, window, ids::NEEDS_AGENT_TOOL.to_owned()).as_deref(),
+        Some(jg_app::words::NEEDS_AGENT_TOOL)
     );
 }

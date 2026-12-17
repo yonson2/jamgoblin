@@ -36,11 +36,11 @@ const CHANNEL_TOLERANCE: u8 = 8;
 /// An image has changed when more than 1 in this many of its pixels differ (0.1%).
 const CHANGED_ONE_IN: usize = 1000;
 
-/// One app start: an optional project, whether Claude Code is found, and the screens to capture.
+/// One app start: an optional project, whether the agent tools are found, and the screens to capture.
 struct Run {
     folder: String,
     open: Option<PathBuf>,
-    claude_found: bool,
+    tools_found: bool,
     screens: Vec<(String, Vec<String>)>,
 }
 
@@ -58,11 +58,11 @@ fn main() -> Result<()> {
             app.display()
         );
     }
-    let fake_claude = root.join("fixtures/_bin").join(if cfg!(windows) {
-        "claude.cmd"
-    } else {
-        "claude"
-    });
+    let fake = |name: &str| {
+        let suffix = if cfg!(windows) { ".cmd" } else { "" };
+        root.join("fixtures/_bin").join(format!("{name}{suffix}"))
+    };
+    let (fake_claude, fake_codex) = (fake("claude"), fake("codex"));
     let runs = runs(&root, only.as_deref())?;
     let out = root.join("shots").join(OS);
     let mut cleared = Vec::new();
@@ -75,12 +75,12 @@ fn main() -> Result<()> {
             std::fs::create_dir_all(&folder)?;
             cleared.push(folder.clone());
         }
-        let claude = if run.claude_found {
-            fake_claude.clone()
+        let tools = if run.tools_found {
+            [fake_claude.as_path(), fake_codex.as_path()]
         } else {
-            PathBuf::from("none")
+            [Path::new("none"); 2]
         };
-        match capture(&app, run, &claude, &folder) {
+        match capture(&app, run, tools, &folder) {
             Ok(done) => shots.extend(done.into_iter().map(|screen| (run.folder.clone(), screen))),
             Err(error) => failures.push(format!("{error:#}")),
         }
@@ -129,17 +129,17 @@ fn runs(root: &Path, only: Option<&str>) -> Result<Vec<Run>> {
         .filter(|name| only.is_none_or(|only| only == name))
         .map(|name| Run {
             open: Some(root.join("fixtures").join(&name)),
-            claude_found: name != "cli-missing",
+            tools_found: name != "cli-missing",
             screens: project_screens(),
             folder: name,
         })
         .collect();
     if only.is_none_or(|only| only == FIRST_RUN) {
-        for (screen, claude_found) in [(FIRST_RUN, true), ("first-run-cli-missing", false)] {
+        for (screen, tools_found) in [(FIRST_RUN, true), ("first-run-cli-missing", false)] {
             runs.push(Run {
                 folder: FIRST_RUN.to_owned(),
                 open: None,
-                claude_found,
+                tools_found,
                 screens: vec![(screen.to_owned(), Vec::new())],
             });
         }
@@ -183,7 +183,8 @@ impl Driver {
 }
 
 /// Captures every screen of `run` and returns the screen ids saved.
-fn capture(app: &Path, run: &Run, claude: &Path, folder: &Path) -> Result<Vec<String>> {
+/// `tools` holds the Claude Code and Codex program paths, or `none`.
+fn capture(app: &Path, run: &Run, tools: [&Path; 2], folder: &Path) -> Result<Vec<String>> {
     // A fresh home: the app keeps its settings there, and the service its socket and logs.
     let home = std::env::temp_dir().join(format!(
         "jamgoblin-shots-{}-{}",
@@ -193,7 +194,8 @@ fn capture(app: &Path, run: &Run, claude: &Path, folder: &Path) -> Result<Vec<St
     let mut command = Command::new(app);
     command
         .env("JAMGOBLIN_HOME", &home)
-        .env("JAMGOBLIN_CLAUDE_PATH", claude)
+        .env("JAMGOBLIN_CLAUDE_PATH", tools[0])
+        .env("JAMGOBLIN_CODEX_PATH", tools[1])
         .env("JAMGOBLIN_PIN_CLOCK_MS", "60000")
         // The service the app starts leaves soon after the app quits.
         .env("JAMGOBLIN_IDLE_EXIT_SECS", "1")
