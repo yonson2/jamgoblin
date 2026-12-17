@@ -1,7 +1,13 @@
 [workspace]
 resolver = "3"
-# Step 3 adds jg-protocol and jg-service.
-members = ["crates/jg-app", "crates/jg-domain", "crates/jg-shots", "crates/jg-store"]
+members = [
+    "crates/jg-app",
+    "crates/jg-domain",
+    "crates/jg-protocol",
+    "crates/jg-service",
+    "crates/jg-shots",
+    "crates/jg-store",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,17 +18,30 @@ repository = "https://github.com/yonson2/jamgoblin"
 [workspace.dependencies]
 # Each step adds the dependencies it uses (design doc, file 1), so none is unused.
 anyhow = "1.0"
+base64 = "0.23"
+clap = { version = "4.6", features = ["derive"] }
+directories = "6.0"
 gpui-kit = "=1.0.0"
+interprocess = { version = "2.4", features = ["tokio"] }
 jg-domain = { path = "crates/jg-domain" }
+jg-protocol = { path = "crates/jg-protocol" }
+jg-store = { path = "crates/jg-store" }
+notify = "9.0"
+notify-debouncer-full = "0.8"
 rodio = "0.23"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2.0"
-time = { version = "0.3", features = ["macros", "serde-well-known"] }
+time = { version = "0.3", features = ["macros", "serde-human-readable", "serde-well-known"] }
+tokio = "1.54"
 toml = "1.2"
 toml_edit = "0.25"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = "0.3"
+widestring = "1.2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

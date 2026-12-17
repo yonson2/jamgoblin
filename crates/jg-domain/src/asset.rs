@@ -61,7 +61,7 @@ word_enum!(StampedBy {
 });
 
 /// One usage-rights record: `.jamgoblin/rights/<content_hash>.toml`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RightsRecord {
     pub path: RelPath,
     pub content_hash: ContentHash,
@@ -71,6 +71,7 @@ pub struct RightsRecord {
     pub evidence: String,
     pub terms_url: Option<String>,
     pub stamped_by: StampedBy,
+    #[serde(with = "time::serde::rfc3339")]
     pub stamped_at: DateTime,
 }
 
@@ -120,14 +121,14 @@ pub fn write_rights(record: &RightsRecord) -> String {
 }
 
 /// Worst last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Badge {
     Sellable,
     Unknown,
     Placeholder,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlockerReason {
     NoRecord,
     StaleRecord,
@@ -136,7 +137,7 @@ pub enum BlockerReason {
     SourceBlocked(RelPath),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssetEntry {
     pub media: RelPath,
     pub content_hash: ContentHash,

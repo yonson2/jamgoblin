@@ -1,6 +1,6 @@
 //! `jamgoblin.toml`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::SCHEMA_VERSION;
 use crate::check::CheckFailure;
@@ -19,7 +19,7 @@ word_enum!(Target {
     Android = "android",
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
     pub schema_version: u32,
     pub process_pack_version: String,

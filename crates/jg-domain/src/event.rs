@@ -107,7 +107,7 @@ const KNOWN_KINDS: &[&str] = &[
     "unknown",
 ];
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EventLine {
     pub v: u32,
     #[serde(with = "time::serde::rfc3339")]

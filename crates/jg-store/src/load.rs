@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use jg_domain::asset::{assets, parse_rights, parse_sidecar};
 use jg_domain::check::CheckFailure;
-use jg_domain::common::{ContentHash, Entry, ProjectData, RelPath, is_media, parse_date};
+use jg_domain::common::{
+    ContentHash, Entry, ProjectData, RelPath, format_date, is_media, parse_date,
+};
 use jg_domain::decision::parse_decision;
 use jg_domain::event::EventLine;
 use jg_domain::project::{needed_schema, parse_project_config};
@@ -122,6 +124,44 @@ pub fn read_chunk(
     offset: u64,
     len: u64,
 ) -> Result<Vec<u8>, StoreError> {
+    let mut file = File::open(resolve(root, rel_path)?)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.take(len).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The size and content hash of a file in the project. Refuses a path outside the project root.
+pub fn blob_info(root: &Path, rel_path: &RelPath) -> Result<(u64, ContentHash), StoreError> {
+    let bytes = fs::read(resolve(root, rel_path)?)?;
+    Ok((bytes.len() as u64, ContentHash::of(&bytes)))
+}
+
+/// The length of `2026-12-16T10-42-07Z`, the start time at the front of a run log name.
+const START_LEN: usize = 20;
+
+/// The file of a run log or a chat log, if it exists.
+pub fn log_path(root: &Path, log: &LogRef) -> Option<PathBuf> {
+    let path = match log {
+        LogRef::Chat(day) => root
+            .join(".jamgoblin/chat")
+            .join(format!("{}.jsonl", format_date(*day))),
+        LogRef::Run(run) => {
+            let suffix = format!("-{run}.jsonl");
+            let found = walk_ext(root, ".jamgoblin/runs", "jsonl")
+                .ok()?
+                .into_iter()
+                .find(|path| {
+                    let name = path.file_name();
+                    name.len() == START_LEN + suffix.len() && name.ends_with(&suffix)
+                })?;
+            root.join(found.as_str())
+        }
+    };
+    path.is_file().then_some(path)
+}
+
+fn resolve(root: &Path, rel_path: &RelPath) -> Result<PathBuf, StoreError> {
     let relative = Path::new(rel_path.as_str());
     if relative
         .components()
@@ -137,11 +177,7 @@ pub fn read_chunk(
     if !full.starts_with(root.canonicalize()?) {
         return Err(StoreError::OutsideRoot);
     }
-    let mut file = File::open(full)?;
-    file.seek(SeekFrom::Start(offset))?;
-    let mut bytes = Vec::new();
-    file.take(len).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    Ok(full)
 }
 
 fn summarize(

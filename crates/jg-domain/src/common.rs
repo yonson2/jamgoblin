@@ -238,7 +238,8 @@ impl fmt::Display for ContentHash {
 }
 
 /// The first 16 hex characters of the SHA-256 hash of the canonical project path.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct ProjectId(String);
 
 impl ProjectId {
@@ -324,7 +325,7 @@ impl FromStr for Cost {
 string_serde!(Cost);
 
 /// One file and its parse result. A broken file is kept and shown as broken.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry<T> {
     pub path: RelPath,
     pub parsed: Result<T, CheckFailure>,
@@ -358,7 +359,8 @@ pub fn is_media(path: &RelPath) -> bool {
         .is_some_and(|ext| MEDIA_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-pub(crate) fn format_date(date: Date) -> String {
+/// Writes a date like `2026-12-16`.
+pub fn format_date(date: Date) -> String {
     date.format(format_description!("[year]-[month]-[day]"))
         .unwrap_or_default()
 }

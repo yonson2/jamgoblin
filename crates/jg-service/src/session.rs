@@ -1,0 +1,202 @@
+//! One connection: the handshake, then commands in and replies and push events out.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use interprocess::local_socket::tokio::Stream;
+use jg_domain::common::ProjectId;
+use jg_protocol::frame::{read_frame, write_frame};
+use jg_protocol::{
+    BUILD, ClientMessage, CommandBody, PROTOCOL_VERSION, PushEvent, ReplyBody, ReplyResult,
+    ServiceMessage,
+};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
+
+use crate::Service;
+use crate::projects::{LoadedProject, rejected};
+
+const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
+const OUTBOX: usize = 256;
+
+struct Session {
+    service: Arc<Service>,
+    out: mpsc::Sender<ServiceMessage>,
+    forwarders: HashMap<ProjectId, JoinHandle<()>>,
+}
+
+pub async fn serve(stream: Stream, service: Arc<Service>) {
+    let _client = service.client();
+    // `&Stream` reads and writes, so the writer task shares the stream.
+    let stream = Arc::new(stream);
+    let mut reader = &*stream;
+
+    match tokio::time::timeout(HELLO_TIMEOUT, read_frame(&mut reader)).await {
+        Ok(Ok(Some(ClientMessage::Hello {
+            protocol_version,
+            client_build,
+        }))) => {
+            if protocol_version != PROTOCOL_VERSION {
+                tracing::info!(protocol_version, client_build, "protocol version mismatch");
+                let mismatch = ServiceMessage::VersionMismatch {
+                    expected: PROTOCOL_VERSION,
+                };
+                let _ = write_frame(&mut reader, &mismatch).await;
+                return;
+            }
+            tracing::info!(client_build, "client connected");
+        }
+        Ok(Ok(Some(ClientMessage::Command { .. }))) => {
+            tracing::warn!("a command before Hello; closing");
+            return;
+        }
+        Ok(Ok(None)) => return,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "bad Hello; closing");
+            return;
+        }
+        Err(_) => {
+            tracing::warn!("no Hello within 2 s; closing");
+            return;
+        }
+    }
+
+    let (out, mut outbox) = mpsc::channel::<ServiceMessage>(OUTBOX);
+    let writer_stream = Arc::clone(&stream);
+    let writer_task = tokio::spawn(async move {
+        let mut writer = &*writer_stream;
+        while let Some(message) = outbox.recv().await {
+            if let Err(error) = write_frame(&mut writer, &message).await {
+                tracing::info!(%error, "write failed; closing");
+                break;
+            }
+        }
+    });
+    let welcome = ServiceMessage::Welcome {
+        protocol_version: PROTOCOL_VERSION,
+        service_build: BUILD.to_owned(),
+    };
+    let status = ServiceMessage::Push(service.runtime_status.clone());
+    let mut session = Session {
+        service,
+        out,
+        forwarders: HashMap::new(),
+    };
+    if session.out.send(welcome).await.is_ok() && session.out.send(status).await.is_ok() {
+        loop {
+            match read_frame(&mut reader).await {
+                Ok(Some(ClientMessage::Command { id, body })) => {
+                    let result = session.handle(body).await;
+                    let reply = ServiceMessage::Reply { id, result };
+                    if session.out.send(reply).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(Some(ClientMessage::Hello { .. })) => tracing::warn!("a second Hello; ignored"),
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::warn!(%error, "bad frame; closing");
+                    break;
+                }
+            }
+        }
+    }
+    for forwarder in session.forwarders.values() {
+        forwarder.abort();
+    }
+    writer_task.abort();
+    tracing::info!("client disconnected");
+}
+
+impl Session {
+    async fn handle(&mut self, body: CommandBody) -> ReplyResult {
+        match body {
+            CommandBody::OpenProject { path } => self.service.projects.open(path).await,
+            CommandBody::Subscribe { project } => match self.project(&project) {
+                Ok(loaded) => self.subscribe(loaded).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::Unsubscribe { project } => {
+                if let Some(forwarder) = self.forwarders.remove(&project) {
+                    forwarder.abort();
+                }
+                ReplyResult::Ok(ReplyBody::Done)
+            }
+            CommandBody::ReadLog {
+                project,
+                log,
+                from,
+                max,
+            } => match self.project(&project) {
+                Ok(loaded) => loaded.read_log(log, from, max).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::ReadBlob {
+                project,
+                path,
+                offset,
+                len,
+            } => match self.project(&project) {
+                Ok(loaded) => loaded.read_blob(path, offset, len).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::Decide { .. }
+            | CommandBody::SendChat { .. }
+            | CommandBody::Approve { .. } => rejected("read-only in Milestone 1"),
+        }
+    }
+
+    fn project(&self, id: &ProjectId) -> Result<Arc<LoadedProject>, ReplyResult> {
+        self.service
+            .projects
+            .get(id)
+            .ok_or_else(|| rejected("the project is not open"))
+    }
+
+    /// Subscribes to the broadcast first, so no change is lost between the snapshot and the events.
+    async fn subscribe(&mut self, project: Arc<LoadedProject>) -> ReplyResult {
+        if self.forwarders.contains_key(&project.id) {
+            return ReplyResult::Ok(ReplyBody::Done);
+        }
+        let events = project.events.subscribe();
+        if self
+            .out
+            .send(ServiceMessage::Push(project.client_snapshot()))
+            .await
+            .is_err()
+        {
+            return rejected("the connection is closed");
+        }
+        project.start_replay();
+        let forwarder = tokio::spawn(forward(Arc::clone(&project), events, self.out.clone()));
+        self.forwarders.insert(project.id.clone(), forwarder);
+        ReplyResult::Ok(ReplyBody::Done)
+    }
+}
+
+/// Sends a project's events to one client. After `Lagged`, a fresh snapshot replaces the lost events.
+async fn forward(
+    project: Arc<LoadedProject>,
+    mut events: broadcast::Receiver<PushEvent>,
+    out: mpsc::Sender<ServiceMessage>,
+) {
+    loop {
+        let event = match events.recv().await {
+            Ok(event) => event,
+            Err(RecvError::Lagged(missed)) => {
+                tracing::warn!(
+                    missed,
+                    project = project.id.as_str(),
+                    "client lagged; sending a snapshot"
+                );
+                project.client_snapshot()
+            }
+            Err(RecvError::Closed) => return,
+        };
+        if out.send(ServiceMessage::Push(event)).await.is_err() {
+            return;
+        }
+    }
+}

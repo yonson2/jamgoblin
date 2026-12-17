@@ -1,6 +1,6 @@
 //! Task files: `.jamgoblin/tasks/NNNN-slug.md`, whatever the status.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::check::CheckFailure;
 pub use crate::common::TaskId;
@@ -39,7 +39,7 @@ pub enum Column {
     Done,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
     pub id: TaskId,
     pub title: String,

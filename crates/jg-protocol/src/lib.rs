@@ -1,0 +1,162 @@
+//! Protocol v0 between the app and the service. Each side sends length-prefixed JSON frames (`frame`).
+
+pub mod frame;
+pub mod paths;
+
+use std::path::PathBuf;
+
+pub use jg_domain;
+use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
+use jg_domain::event::EventLine;
+use jg_domain::snapshot::{LogRef, ProjectSnapshot};
+use serde::{Deserialize, Serialize};
+
+/// Stays 0 until agents exist (M2), to match format v0.
+pub const PROTOCOL_VERSION: u32 = 0;
+/// The build version of both the app and the service.
+pub const BUILD: &str = env!("CARGO_PKG_VERSION");
+/// The largest `ReadBlob` chunk.
+pub const MAX_BLOB_CHUNK: u32 = 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientMessage {
+    Hello {
+        protocol_version: u32,
+        client_build: String,
+    },
+    Command {
+        id: u64,
+        body: CommandBody,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandBody {
+    OpenProject {
+        path: PathBuf,
+    },
+    Subscribe {
+        project: ProjectId,
+    },
+    Unsubscribe {
+        project: ProjectId,
+    },
+    ReadLog {
+        project: ProjectId,
+        log: LogRef,
+        from: u32,
+        max: u32,
+    },
+    /// `len` is at most `MAX_BLOB_CHUNK`.
+    ReadBlob {
+        project: ProjectId,
+        path: RelPath,
+        offset: u64,
+        len: u32,
+    },
+    Decide {
+        project: ProjectId,
+        decision: DecisionId,
+        choice: String,
+    },
+    SendChat {
+        project: ProjectId,
+        text: String,
+    },
+    Approve {
+        project: ProjectId,
+        task: TaskId,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceMessage {
+    Welcome {
+        protocol_version: u32,
+        service_build: String,
+    },
+    VersionMismatch {
+        expected: u32,
+    },
+    Reply {
+        id: u64,
+        result: ReplyResult,
+    },
+    Push(PushEvent),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyResult {
+    Ok(ReplyBody),
+    Rejected { reason: String },
+    Error { message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyBody {
+    Done,
+    Opened {
+        project: ProjectId,
+    },
+    LogLines {
+        lines: Vec<EventLine>,
+    },
+    /// Every chunk of one file carries the same `content_hash`. If it changes, the client starts again.
+    BlobChunk {
+        #[serde(with = "base64_bytes")]
+        bytes: Vec<u8>,
+        total_len: u64,
+        content_hash: ContentHash,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PushEvent {
+    /// Sent on `Subscribe`, and again in full after every change.
+    Snapshot {
+        project: ProjectId,
+        snapshot: Box<ProjectSnapshot>,
+    },
+    /// `index` is the line's index in its log file. A `text_delta` piece has none.
+    RunEvent {
+        project: ProjectId,
+        log: LogRef,
+        index: Option<u32>,
+        line: EventLine,
+    },
+    /// Sent on every connection, right after `Welcome`.
+    RuntimeStatus {
+        runtime: String,
+        installed: bool,
+        version: Option<String>,
+    },
+    ServiceNotice {
+        text: String,
+    },
+    /// Replay mode: sent just before the replay starts again.
+    ReplayRestart {
+        project: ProjectId,
+    },
+}
+
+mod base64_bytes {
+    use base64::prelude::{BASE64_STANDARD, Engine as _};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&BASE64_STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        BASE64_STANDARD
+            .decode(text)
+            .map_err(serde::de::Error::custom)
+    }
+}

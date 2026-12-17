@@ -5,7 +5,7 @@ mod logs;
 
 use std::io;
 
-pub use load::{load_project, read_chunk};
+pub use load::{blob_info, load_project, log_path, read_chunk};
 pub use logs::{append, read_lines};
 
 #[derive(Debug, thiserror::Error)]

@@ -1,6 +1,6 @@
 //! Decision files: `.jamgoblin/decisions/NNNN-slug.md`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::check::CheckFailure;
 pub use crate::common::DecisionId;
@@ -22,20 +22,21 @@ pub enum DecisionStatus {
     Decided,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecisionOption {
     pub label: String,
     pub description: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub id: DecisionId,
     pub title: String,
     pub kind: DecisionKind,
     pub options: Vec<DecisionOption>,
     pub recommendation: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub decided_at: Option<DateTime>,
     pub choice: Option<String>,
     pub body: String,

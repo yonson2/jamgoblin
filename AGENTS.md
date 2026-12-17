@@ -21,8 +21,6 @@ These rules are for agents that work on Jam Goblin itself. The design is in [doc
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
 | `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
 
-`jg-protocol` and `jg-service` arrive in step 3.
-
 Dependency rule: only `jg-service` depends on `jg-store`. Tests may use it as a dev-dependency. So `jg-app` has no code to read project files, and only the service writes them.
 
 Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warns about unused entries.
@@ -39,6 +37,18 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just fixtures-check` | `cargo test -p jg-store --test fixtures` |
 
 `JAMGOBLIN_AUDIO=none` starts the app without an audio device.
+
+## Service
+
+- `jamgoblind [--socket <name>] [--replay <speed>]`. With `--replay`, every opened project plays its logs again (demo mode), and the watcher is off.
+- Environment, read once in `main`:
+  - `JAMGOBLIN_HOME`: puts every folder (`run`, `config`, `logs`, `data`, `versions`) inside this folder. Tests use a temporary one.
+  - `JAMGOBLIN_CLAUDE_PATH`: the `claude` program file, or `none`. Tests use `fixtures/_bin/claude` (`claude.cmd` on Windows).
+  - `JAMGOBLIN_IDLE_EXIT_SECS`: idle exit after this many seconds with no client (default 60).
+- Logs go to `<logs>/jamgoblind.log`, never to stdout.
+- Socket: a Unix socket in a 0700 folder, or on Windows a named pipe whose SDDL `D:P(A;;GA;;;OW)` lets only its owner open it.
+- If another service answers on the socket, a new one exits with code 0.
+- Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
 ## GPUI source
 

@@ -1,5 +1,7 @@
 //! What the service sends to the app. It holds no log lines and no media bytes.
 
+use serde::{Deserialize, Serialize};
+
 use crate::asset::AssetEntry;
 use crate::check::CheckFailure;
 use crate::common::{Cost, Date, DateTime, DecisionId, Entry, ProjectData, RunId, TaskId};
@@ -9,7 +11,7 @@ use crate::project::ProjectConfig;
 use crate::review::Review;
 use crate::task::{Department, Task};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSnapshot {
     pub config: Entry<ProjectConfig>,
     pub tasks: Vec<Entry<Task>>,
@@ -21,7 +23,7 @@ pub struct ProjectSnapshot {
     pub checks: Vec<CheckFailure>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RunState {
     Working,
     Waiting,
@@ -31,7 +33,7 @@ pub enum RunState {
     Cancelled,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunSummary {
     pub run: RunId,
     pub task: Option<TaskId>,
@@ -41,23 +43,26 @@ pub struct RunSummary {
     pub state: RunState,
     pub reason: Option<String>,
     pub decision: Option<DecisionId>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub until: Option<DateTime>,
     pub outcome: Option<Outcome>,
     pub cost: Option<Cost>,
+    #[serde(with = "time::serde::rfc3339")]
     pub started: DateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub ended: Option<DateTime>,
     pub cursor: LogCursor,
 }
 
 /// `.jamgoblin/runs/<start>-<run>.jsonl` or `.jamgoblin/chat/<date>.jsonl`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LogRef {
     Run(RunId),
     Chat(Date),
 }
 
 /// `lines` is the number of lines in the log file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogCursor {
     pub log: LogRef,
     pub lines: u32,

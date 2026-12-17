@@ -1,0 +1,564 @@
+//! Starts the real `jamgoblind` with a temporary `JAMGOBLIN_HOME`, and talks to it over its socket.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus};
+use std::time::{Duration, Instant};
+
+use interprocess::local_socket::tokio::Stream;
+use interprocess::local_socket::tokio::prelude::*;
+use interprocess::local_socket::{GenericFilePath, Name};
+use jg_domain::common::{ProjectId, RelPath};
+use jg_domain::event::{Event, parse_line};
+use jg_domain::snapshot::{LogRef, ProjectSnapshot};
+use jg_protocol::frame::{read_frame, write_frame};
+use jg_protocol::paths::{Folders, SocketName, service_socket};
+use jg_protocol::{
+    BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
+    ReplyResult, ServiceMessage,
+};
+use tempfile::TempDir;
+
+const WAIT: Duration = Duration::from_secs(10);
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(name)
+        .canonicalize()
+        .unwrap()
+}
+
+fn fake_claude() -> PathBuf {
+    fixture("_bin").join(if cfg!(windows) {
+        "claude.cmd"
+    } else {
+        "claude"
+    })
+}
+
+struct Service {
+    child: Child,
+    socket: SocketName,
+    home: TempDir,
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn command(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jamgoblind"));
+    command
+        .env("JAMGOBLIN_HOME", home)
+        .env("JAMGOBLIN_CLAUDE_PATH", fake_claude());
+    command
+}
+
+async fn start_with(setup: impl FnOnce(&mut Command)) -> Service {
+    let home = tempfile::tempdir().unwrap();
+    let socket = service_socket(&Folders::new(Some(home.path().to_path_buf())), BUILD);
+    let mut command = command(home.path());
+    setup(&mut command);
+    let child = command.spawn().unwrap();
+    let started = Instant::now();
+    while Stream::connect(name(&socket)).await.is_err() {
+        assert!(started.elapsed() < WAIT, "the service did not start");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Service {
+        child,
+        socket,
+        home,
+    }
+}
+
+async fn start() -> Service {
+    start_with(|_| {}).await
+}
+
+fn name(socket: &SocketName) -> Name<'_> {
+    match socket {
+        SocketName::Unix(path) => path.as_os_str().to_fs_name::<GenericFilePath>().unwrap(),
+        SocketName::Pipe(pipe) => pipe.as_str().to_fs_name::<GenericFilePath>().unwrap(),
+    }
+}
+
+struct Client {
+    stream: Stream,
+    next_id: u64,
+}
+
+impl Client {
+    async fn connect(service: &Service, protocol_version: u32) -> Self {
+        let mut client = Self {
+            stream: Stream::connect(name(&service.socket)).await.unwrap(),
+            next_id: 0,
+        };
+        client
+            .send(&ClientMessage::Hello {
+                protocol_version,
+                client_build: BUILD.to_owned(),
+            })
+            .await;
+        client
+    }
+
+    /// Connects, and reads `Welcome` and `RuntimeStatus`.
+    async fn ready(service: &Service) -> Self {
+        let mut client = Self::connect(service, PROTOCOL_VERSION).await;
+        assert!(matches!(
+            client.recv().await,
+            ServiceMessage::Welcome { .. }
+        ));
+        assert!(matches!(
+            client.recv().await,
+            ServiceMessage::Push(PushEvent::RuntimeStatus { .. })
+        ));
+        client
+    }
+
+    async fn send(&mut self, message: &ClientMessage) {
+        write_frame(&mut &self.stream, message).await.unwrap();
+    }
+
+    async fn try_recv(&mut self) -> Option<ServiceMessage> {
+        tokio::time::timeout(WAIT, read_frame(&mut &self.stream))
+            .await
+            .expect("no message from the service")
+            .unwrap()
+    }
+
+    async fn recv(&mut self) -> ServiceMessage {
+        self.try_recv()
+            .await
+            .expect("the service closed the connection")
+    }
+
+    async fn push(&mut self) -> PushEvent {
+        match self.recv().await {
+            ServiceMessage::Push(event) => event,
+            other => panic!("expected a push event, got {other:?}"),
+        }
+    }
+
+    /// Sends a command and returns its reply. Push events that arrive first are kept in `pushed`.
+    async fn command_with(
+        &mut self,
+        body: CommandBody,
+        pushed: &mut Vec<PushEvent>,
+    ) -> ReplyResult {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(&ClientMessage::Command { id, body }).await;
+        loop {
+            match self.recv().await {
+                ServiceMessage::Reply {
+                    id: reply_id,
+                    result,
+                } if reply_id == id => return result,
+                ServiceMessage::Push(event) => pushed.push(event),
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+    }
+
+    async fn command(&mut self, body: CommandBody) -> ReplyResult {
+        self.command_with(body, &mut Vec::new()).await
+    }
+
+    async fn open(&mut self, path: &Path) -> ProjectId {
+        match self
+            .command(CommandBody::OpenProject {
+                path: path.to_path_buf(),
+            })
+            .await
+        {
+            ReplyResult::Ok(ReplyBody::Opened { project }) => project,
+            other => panic!("open failed: {other:?}"),
+        }
+    }
+
+    /// Subscribes, and returns the first snapshot.
+    async fn subscribe(&mut self, project: &ProjectId) -> ProjectSnapshot {
+        let mut pushed = Vec::new();
+        let reply = self
+            .command_with(
+                CommandBody::Subscribe {
+                    project: project.clone(),
+                },
+                &mut pushed,
+            )
+            .await;
+        assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+        match pushed.into_iter().next() {
+            Some(PushEvent::Snapshot { snapshot, .. }) => *snapshot,
+            other => panic!("expected a snapshot first, got {other:?}"),
+        }
+    }
+}
+
+fn is_rejected(result: &ReplyResult) -> bool {
+    matches!(result, ReplyResult::Rejected { .. })
+}
+
+#[tokio::test]
+async fn handshake_sends_welcome_then_the_fake_claude_version() {
+    let service = start().await;
+    let mut client = Client::connect(&service, PROTOCOL_VERSION).await;
+    assert_eq!(
+        client.recv().await,
+        ServiceMessage::Welcome {
+            protocol_version: PROTOCOL_VERSION,
+            service_build: BUILD.to_owned(),
+        }
+    );
+    assert_eq!(
+        client.push().await,
+        PushEvent::RuntimeStatus {
+            runtime: "claude-code".to_owned(),
+            installed: true,
+            version: Some("2.1.0".to_owned()),
+        }
+    );
+}
+
+#[tokio::test]
+async fn claude_path_none_means_not_installed() {
+    let service = start_with(|command| {
+        command.env("JAMGOBLIN_CLAUDE_PATH", "none");
+    })
+    .await;
+    let mut client = Client::connect(&service, PROTOCOL_VERSION).await;
+    assert!(matches!(
+        client.recv().await,
+        ServiceMessage::Welcome { .. }
+    ));
+    assert_eq!(
+        client.push().await,
+        PushEvent::RuntimeStatus {
+            runtime: "claude-code".to_owned(),
+            installed: false,
+            version: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn wrong_protocol_version_gets_mismatch_and_close() {
+    let service = start().await;
+    let mut client = Client::connect(&service, PROTOCOL_VERSION + 1).await;
+    assert_eq!(
+        client.recv().await,
+        ServiceMessage::VersionMismatch {
+            expected: PROTOCOL_VERSION
+        }
+    );
+    assert_eq!(client.try_recv().await, None);
+}
+
+#[tokio::test]
+async fn open_and_subscribe_give_the_loaded_snapshot() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let root = fixture("decision-waiting");
+    let project = client.open(&root).await;
+    assert_eq!(
+        project,
+        ProjectId::from_canonical_path(&root.to_string_lossy())
+    );
+    assert_eq!(
+        client.open(&root).await,
+        project,
+        "opening twice gives the same id"
+    );
+    let snapshot = client.subscribe(&project).await;
+    assert_eq!(snapshot, jg_store::load_project(&root).unwrap());
+}
+
+#[tokio::test]
+async fn bad_requests_are_rejected() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let empty = tempfile::tempdir().unwrap();
+    let missing = empty.path().join("missing");
+    for path in [empty.path(), missing.as_path()] {
+        let reply = client
+            .command(CommandBody::OpenProject {
+                path: path.to_path_buf(),
+            })
+            .await;
+        assert!(is_rejected(&reply), "{reply:?}");
+    }
+
+    let project = client.open(&fixture("decision-waiting")).await;
+    let snapshot = client.subscribe(&project).await;
+    let decision = snapshot.decisions[0].ok().unwrap().id;
+    let reply = client
+        .command(CommandBody::Decide {
+            project: project.clone(),
+            decision,
+            choice: "a".to_owned(),
+        })
+        .await;
+    assert_eq!(
+        reply,
+        ReplyResult::Rejected {
+            reason: "read-only in Milestone 1".to_owned()
+        }
+    );
+    let outside = client
+        .command(CommandBody::ReadBlob {
+            project: project.clone(),
+            path: RelPath::new("../studio-busy/jamgoblin.toml"),
+            offset: 0,
+            len: 10,
+        })
+        .await;
+    assert!(is_rejected(&outside), "{outside:?}");
+    let unknown = client
+        .command(CommandBody::Subscribe {
+            project: ProjectId::from_canonical_path("/nowhere"),
+        })
+        .await;
+    assert!(is_rejected(&unknown), "{unknown:?}");
+}
+
+#[tokio::test]
+async fn read_blob_chunks_join_to_the_file() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let root = fixture("export-blocked");
+    let project = client.open(&root).await;
+    let path = RelPath::new("game/sprites/hero.png");
+    let file = std::fs::read(root.join(path.as_str())).unwrap();
+
+    let mut joined = Vec::new();
+    let mut hash = None;
+    loop {
+        let reply = client
+            .command(CommandBody::ReadBlob {
+                project: project.clone(),
+                path: path.clone(),
+                offset: joined.len() as u64,
+                len: 100,
+            })
+            .await;
+        let ReplyResult::Ok(ReplyBody::BlobChunk {
+            bytes,
+            total_len,
+            content_hash,
+        }) = reply
+        else {
+            panic!("{reply:?}");
+        };
+        assert_eq!(total_len, file.len() as u64);
+        assert_eq!(*hash.get_or_insert(content_hash.clone()), content_hash);
+        if bytes.is_empty() {
+            break;
+        }
+        joined.extend(bytes);
+    }
+    assert_eq!(joined, file);
+
+    let too_long = client
+        .command(CommandBody::ReadBlob {
+            project,
+            path,
+            offset: 0,
+            len: MAX_BLOB_CHUNK + 1,
+        })
+        .await;
+    assert!(is_rejected(&too_long), "{too_long:?}");
+}
+
+#[tokio::test]
+async fn read_log_returns_the_log_lines() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let root = fixture("studio-busy");
+    let project = client.open(&root).await;
+    let snapshot = client.subscribe(&project).await;
+    let log = snapshot.runs[0].cursor.log.clone();
+    let path = jg_store::log_path(&root, &log).unwrap();
+    let reply = client
+        .command(CommandBody::ReadLog {
+            project,
+            log,
+            from: 1,
+            max: 2,
+        })
+        .await;
+    assert_eq!(
+        reply,
+        ReplyResult::Ok(ReplyBody::LogLines {
+            lines: jg_store::read_lines(&path, 1, 2).unwrap()
+        })
+    );
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_file_change_pushes_a_new_snapshot() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let copy = tempfile::tempdir().unwrap();
+    copy_folder(&fixture("decision-waiting"), copy.path());
+    let root = copy.path().canonicalize().unwrap();
+    let project = client.open(&root).await;
+    client.subscribe(&project).await;
+
+    let task = root.join(".jamgoblin/tasks/0004-knight-sprite.md");
+    let text = std::fs::read_to_string(&task).unwrap();
+    std::fs::write(
+        &task,
+        text.replace("title = \"Knight sprite\"", "title = \"Knight, edited\""),
+    )
+    .unwrap();
+    let expected = jg_store::load_project(&root).unwrap();
+
+    let edited = Instant::now();
+    loop {
+        if let PushEvent::Snapshot { snapshot, .. } = client.push().await
+            && *snapshot == expected
+        {
+            break;
+        }
+    }
+    let took = edited.elapsed();
+    assert!(
+        took < Duration::from_secs(1),
+        "the new snapshot took {took:?}"
+    );
+}
+
+/// `(log, index)` of every line of every log, in replay order.
+fn replay_order(root: &Path) -> Vec<(String, u32)> {
+    let mut lines = Vec::new();
+    for folder in ["runs", "chat"] {
+        for entry in std::fs::read_dir(root.join(".jamgoblin").join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (text, index) in text.lines().zip(0u32..) {
+                let line = parse_line(&RelPath::new(name.as_str()), index + 1, text).unwrap();
+                lines.push((line.ts, name.clone(), index));
+            }
+        }
+    }
+    lines.sort();
+    lines
+        .into_iter()
+        .map(|(_, name, index)| (name, index))
+        .collect()
+}
+
+fn log_name(root: &Path, log: &LogRef) -> String {
+    let path = jg_store::log_path(root, log).unwrap();
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn replay_sends_every_line_in_order_then_restarts() {
+    let service = start_with(|command| {
+        command.args(["--replay", "100"]);
+    })
+    .await;
+    let mut client = Client::ready(&service).await;
+    let root = fixture("studio-busy");
+    let project = client.open(&root).await;
+    let first = client.subscribe(&project).await;
+    assert_eq!(first.runs.len(), 0);
+    assert_ne!(first.chat.len(), 0);
+    assert!(first.chat.iter().all(|cursor| cursor.lines == 0));
+
+    let mut order = Vec::new();
+    let mut deltas = String::new();
+    loop {
+        match client.push().await {
+            PushEvent::RunEvent {
+                index: None, line, ..
+            } => {
+                let Event::TextDelta { text } = line.event else {
+                    panic!("a line with no index must be a text delta");
+                };
+                deltas.push_str(&text);
+            }
+            PushEvent::RunEvent {
+                index: Some(index),
+                line,
+                log,
+                ..
+            } => {
+                if let Event::Message { text, .. } = &line.event {
+                    assert_eq!(&deltas, text, "the deltas join to the message");
+                }
+                assert!(deltas.is_empty() || matches!(line.event, Event::Message { .. }));
+                deltas.clear();
+                order.push((log_name(&root, &log), index));
+            }
+            PushEvent::ReplayRestart { project: restarted } => {
+                assert_eq!(restarted, project);
+                break;
+            }
+            other => panic!("unexpected push {other:?}"),
+        }
+    }
+    assert_eq!(order, replay_order(&root));
+    match client.push().await {
+        PushEvent::Snapshot { snapshot, .. } => assert_eq!(*snapshot, first),
+        other => panic!("expected the replay snapshot, got {other:?}"),
+    }
+}
+
+async fn wait_exit(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    None
+}
+
+#[tokio::test]
+async fn a_second_instance_exits_with_code_0() {
+    let mut service = start().await;
+    let home = service.home.path().to_path_buf();
+    let mut second = command(&home).spawn().unwrap();
+    let status = wait_exit(&mut second, WAIT)
+        .await
+        .expect("the second instance kept running");
+    assert!(status.success());
+    assert!(
+        service.child.try_wait().unwrap().is_none(),
+        "the first instance still runs"
+    );
+}
+
+#[tokio::test]
+async fn no_clients_means_idle_exit() {
+    let mut service = start_with(|command| {
+        command.env("JAMGOBLIN_IDLE_EXIT_SECS", "1");
+    })
+    .await;
+    let status = wait_exit(&mut service.child, Duration::from_secs(3))
+        .await
+        .expect("the service did not exit within 3 s");
+    assert!(status.success());
+}

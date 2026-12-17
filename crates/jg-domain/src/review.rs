@@ -1,6 +1,6 @@
 //! Review records: `.jamgoblin/reviews/NNNN/NN-<role>.md`.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::check::CheckFailure;
 use crate::common::{RelPath, TaskId, TomlWriter, parse_markdown};
@@ -20,7 +20,7 @@ word_enum!(Verdict {
     Blocked = "blocked",
 });
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Review {
     pub task: TaskId,
     pub point: ReviewPoint,

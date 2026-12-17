@@ -1166,7 +1166,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **`make_media.py <fixture>`:**
       - writes the media listed in the script: flat shapes for images, and synthetic tones for audio;
       - writes each file's sidecar and rights record as `script.toml` says, with content hashes from `hashlib.sha256`.
-    - **`fixtures/_bin/claude` and `claude.cmd`:** fake programs that print `2.1.0 (Claude Code)` and exit 0. `claude` is a POSIX shell script, committed with mode 100755. Tests and the screenshot runner pass the absolute path, built from `CARGO_MANIFEST_DIR/../../fixtures/_bin/`, with `claude.cmd` on Windows. The output format is UNVERIFIED: step 3 copies it from a real `claude --version`.
+    - **`fixtures/_bin/claude` and `claude.cmd`:** fake programs that print `2.1.0 (Claude Code)` and exit 0. `claude` is a POSIX shell script, committed with mode 100755. Tests and the screenshot runner pass the absolute path, built from `CARGO_MANIFEST_DIR/../../fixtures/_bin/`, with `claude.cmd` on Windows. The output format matches a real `claude --version` (2.1.348, checked in step 3).
 
 #### 27. `./crates/jg-protocol/Cargo.toml`, `./crates/jg-protocol/src/lib.rs`, `./crates/jg-protocol/src/frame.rs` and `./crates/jg-protocol/src/paths.rs` (Create)
 
@@ -1238,8 +1238,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - They bind the name from `jg_protocol::paths`.
     - **macOS and Linux:** the folder has mode 0700.
     - **Windows:** the pipe has a security descriptor for the current user only.
-      - If `interprocess` can set this safely (UNVERIFIED), `socket_windows.rs` uses that.
-      - If not, `socket_windows.rs` is the only file with `#![allow(unsafe_code)]`, and it uses `windows-sys`.
+      - Checked in step 3: `interprocess` sets it safely. `SecurityDescriptor::deserialize` reads the SDDL string `D:P(A;;GA;;;OW)` (a protected DACL with full access for the owner only), and `ListenerOptionsExt::security_descriptor` applies it. So there is no unsafe code and no `windows-sys`. `widestring` (Windows only) makes the SDDL string.
     - **Long paths:** when `paths` chose a `/tmp/jamgoblin-<hash>/` folder, they create it with mode 0700.
 
 #### 31. `./crates/jg-service/src/session.rs` (Create)
@@ -1287,7 +1286,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 *   **Proposed Changes**:
     - **Where it looks for `claude`:**
       - if `JAMGOBLIN_CLAUDE_PATH` is set, it is the full path of the program file, and the service looks nowhere else. The value `none` means "not installed";
-      - otherwise, on `PATH`, then in fixed folders. **macOS and Linux:** `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. **Windows:** `%USERPROFILE%\.local\bin` and `%APPDATA%\npm` (UNVERIFIED; step 3 checks the folders against the Claude Code install docs).
+      - otherwise, on `PATH`, then in fixed folders. **macOS and Linux:** `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. **Windows:** `%USERPROFILE%\.local\bin` and `%APPDATA%\npm`.
+
+      Checked in step 3 against the Claude Code setup docs (2026-12-17): the native installer puts `claude` in `~/.local/bin` (macOS, Linux) and `%USERPROFILE%\.local\bin\claude.exe` (Windows). `~/.claude/local` is a legacy npm install. The docs give no path for Homebrew, WinGet or npm on Windows, so `/opt/homebrew/bin`, `/usr/local/bin` and `%APPDATA%\npm` are those tools' default folders.
 
       This search exists because an app started from the Finder or the Dock does not inherit the shell's `PATH`.
     - **The check:** it runs `claude --version` with a 2 s timeout, and takes the first version-like token of the output.
