@@ -87,6 +87,7 @@ const COLOURS: &[(&str, &[&str])] = &[
         ],
     ),
     ("control-off", &["switch.background"]),
+    ("control-knob", &["switch.thumb.background"]),
     (
         "primary",
         &[

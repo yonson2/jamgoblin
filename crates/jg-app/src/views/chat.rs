@@ -18,9 +18,7 @@ use gpui_kit::{
 use crate::ids;
 use crate::models::AppState;
 use crate::views::Screen;
-use crate::views::parts::{
-    CONTENT_WIDTH, Tone, empty_state, notice, open_button, page_title, waiting_text,
-};
+use crate::views::parts::{CONTENT_WIDTH, Tone, empty_state, notice, open_button, page_title};
 use crate::words;
 
 pub struct ChatView {
@@ -80,6 +78,7 @@ impl Render for ChatView {
         let state = self.state.read(cx);
         let project = state.project.clone();
         let needs_you = state.needs_you_count(cx);
+        let text = state.needs_you_text(cx);
         let no_tool = state.tools.none_found();
         let first = project.as_ref().and_then(|project| {
             let project = project.read(cx);
@@ -163,7 +162,7 @@ impl Render for ChatView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(waiting_text(needs_you, first)),
+                        .child(text.clone().unwrap_or_default()),
                 )
                 .child(button)
         });

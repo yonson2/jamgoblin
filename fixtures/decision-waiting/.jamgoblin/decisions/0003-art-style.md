@@ -18,5 +18,5 @@ description = "Hand-drawn outlines with flat watercolour fills."
 +++
 ## Context
 
-The art desk needs a style before it can draw the knight and the tiles.
+The art department needs a style before it can draw the knight and the tiles.
 All three fit the budget. Soft clay matches the studio and reuses its shader.

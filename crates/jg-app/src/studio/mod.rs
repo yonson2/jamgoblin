@@ -21,7 +21,7 @@ use crate::models::project::{CharacterState, DEPARTMENTS};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
 use crate::views::parts::{
-    Tone, chip, count_pill, dot, notice, open_button, page_title, status_tone, waiting_text,
+    Tone, banner, chip, count_pill, dot, notice, open_button, page_title, status_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
@@ -37,6 +37,8 @@ const PAD_Y: f32 = 24.;
 /// The title row and a one-line notice, each with the gap under it.
 const TITLE_HEIGHT: f32 = 28. + 16.;
 const NOTICE_HEIGHT: f32 = 50. + 16.;
+/// The pause banner has a title and a sentence.
+const BANNER_HEIGHT: f32 = 66. + 16.;
 /// How much of the room's top (the empty wall above the window) may be cut.
 const MAX_CROP: f32 = 0.13;
 
@@ -176,7 +178,7 @@ impl StudioView {
                     counts_row.child(chip(word, tone, theme).child(count_pill(count, theme)));
             }
         }
-        if counts.iter().all(|&count| count == 0) {
+        if counts.iter().all(|&count| count == 0) && needs_you == 0 && paused.is_none() {
             counts_row = counts_row.child(
                 div()
                     .text_color(theme.muted_foreground)
@@ -192,7 +194,7 @@ impl StudioView {
             .child(counts_row)
             .into_any_element();
         let alert = if needs_you > 0 {
-            let text = waiting_text(needs_you, first.clone());
+            let text = state.needs_you_text(cx).unwrap_or_default();
             let button = if needs_you > 1 || first.is_some() {
                 open_button(
                     "studio-open-needs-you",
@@ -226,15 +228,19 @@ impl StudioView {
                     .into_any_element(),
             )
         } else {
-            paused.map(|text| {
-                notice(Tone::Warning, theme)
-                    .id(ids::STUDIO_ALERT)
-                    .role(Role::Alert)
-                    .test_support()
-                    .aria_label(text.clone())
-                    .child(Icon::new(IconName::Clock).size(px(16.)))
-                    .child(div().flex_1().min_w_0().child(text))
-                    .into_any_element()
+            paused.map(|(title, body)| {
+                banner(
+                    Tone::Neutral,
+                    IconName::Clock,
+                    title.clone(),
+                    Some(body.clone()),
+                    theme,
+                )
+                .id(ids::STUDIO_ALERT)
+                .role(Role::Alert)
+                .test_support()
+                .aria_label(format!("{title}. {body}"))
+                .into_any_element()
             })
         };
         (title, alert)
@@ -273,6 +279,7 @@ impl Render for StudioView {
                 _ => {}
             }
         }
+        let needs_you_shown = state.needs_you_count(cx) > 0;
         let (title, alert) = self.header(counts, cx);
 
         // The room fills the page width. When the window is short, the empty wall above the
@@ -281,7 +288,12 @@ impl Render for StudioView {
         let room_w = f32::from(room_layer.width);
         let room_h = f32::from(room_layer.height);
         let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD_X;
-        let above = TITLE_HEIGHT + if alert.is_some() { NOTICE_HEIGHT } else { 0. };
+        let above = TITLE_HEIGHT
+            + match (&alert, needs_you_shown) {
+                (None, _) => 0.,
+                (Some(_), true) => NOTICE_HEIGHT,
+                (Some(_), false) => BANNER_HEIGHT,
+            };
         let free_h = f32::from(viewport.height) - 2. * PAD_Y - above;
         let scale = (free_w / room_w)
             .min(free_h / (room_h * (1. - MAX_CROP)))
@@ -298,7 +310,7 @@ impl Render for StudioView {
             .flex_none()
             .overflow_hidden()
             .border_1()
-            .border_color(theme.muted_foreground.opacity(0.3));
+            .border_color(theme.border);
         for image in self.store.room() {
             room = room.child(
                 img(image.clone())

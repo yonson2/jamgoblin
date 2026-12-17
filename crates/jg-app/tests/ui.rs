@@ -128,7 +128,7 @@ fn status_lines_follow_the_run_states() {
     assert_eq!(art.line, "Needs you: Art style");
     let findings = status(&project("review-findings"), Department::Code);
     assert_eq!(findings.flag, StatusFlag::NeedsYou);
-    assert_eq!(findings.line, "Needs you: Approve Shadow swap");
+    assert_eq!(findings.line, "Needs you: Shadow swap");
 }
 
 #[test]
@@ -447,7 +447,15 @@ fn a_department_lists_its_files_with_badges(cx: &mut TestAppContext) {
         seen += 1;
         assert_eq!(
             label(cx, window, ids::asset(&asset.media)),
-            Some(format!("{}: {}", asset.media, badge_word(asset.badge)))
+            Some(format!(
+                "{}: {}",
+                asset.media,
+                if asset.media.is_in("game") {
+                    badge_word(asset.badge)
+                } else {
+                    jg_app::words::SOURCE_ONLY
+                }
+            ))
         );
     }
     assert_eq!(seen, 6, "3 in game/ and their 3 sources");
@@ -467,7 +475,7 @@ fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
     );
     assert_eq!(
         label(cx, window, ids::message(1)).as_deref(),
-        Some("Producer: Started 4 desks: art, audio, code, and a second opinion on movement.")
+        Some("Producer: Started 4 jobs: art, audio, code, and a second opinion on movement.")
     );
     assert_eq!(label(cx, window, ids::CHAT_STREAMING.into()), None);
 
@@ -663,7 +671,15 @@ fn the_assets_show_every_file_with_its_badge(cx: &mut TestAppContext) {
     for asset in &model.snapshot.assets {
         assert_eq!(
             label(cx, window, ids::asset(&asset.media)),
-            Some(format!("{}: {}", asset.media, badge_word(asset.badge)))
+            Some(format!(
+                "{}: {}",
+                asset.media,
+                if asset.media.is_in("game") {
+                    badge_word(asset.badge)
+                } else {
+                    jg_app::words::SOURCE_ONLY
+                }
+            ))
         );
     }
 }

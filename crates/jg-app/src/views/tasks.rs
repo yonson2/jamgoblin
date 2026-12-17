@@ -23,8 +23,8 @@ use crate::models::project::{
     COLUMNS, NeedsYou, clock_time, column_word, run_state_word, verdict_line,
 };
 use crate::views::parts::{
-    Tone, card, chip, count_pill, empty_state, open_button, page_title, run_tone, section_title,
-    verdict_tone,
+    CONTENT_WIDTH, Tone, card, chip, count_pill, empty_state, open_button, page_title, run_tone,
+    section_title, verdict_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
@@ -39,7 +39,8 @@ const META_LINE: f32 = 16.;
 const CHAR_WIDTH: f32 = 7.6;
 
 struct Card {
-    id: TaskId,
+    /// `None` for a task file the studio cannot read.
+    id: Option<TaskId>,
     title: String,
     department: &'static str,
     column: Column,
@@ -65,8 +66,12 @@ impl Card {
             let lines = (text as f32 * 6.5 / (width - 26.)).ceil().clamp(1., 2.);
             height += 4. + lines * META_LINE;
         }
-        if self.status().is_some() {
-            height += 4. + META_LINE;
+        if let Some((text, _)) = self.status() {
+            #[allow(clippy::cast_precision_loss)]
+            let lines = (text.chars().count() as f32 * 6.5 / (width - 40.))
+                .ceil()
+                .clamp(1., 2.);
+            height += 4. + lines * META_LINE;
         }
         if self.verdict.is_some() {
             height += 8. + 2. * META_LINE + 8. + 32.;
@@ -77,7 +82,10 @@ impl Card {
     /// A run state worth a line: not the plain "Working" that the Active column already says.
     fn status(&self) -> Option<&(String, Tone)> {
         self.run.as_ref().filter(|(_, tone)| {
-            self.column == Column::Active && self.verdict.is_none() && *tone != Tone::Good
+            self.id.is_none()
+                || (self.column == Column::Active
+                    && self.verdict.is_none()
+                    && !matches!(tone, Tone::Good | Tone::Done))
         })
     }
 }
@@ -101,7 +109,11 @@ impl TasksView {
         let card_data = &self.columns[column][index];
         let word = column_word(card_data.column);
         let mut body = card(theme)
-            .id(SharedString::from(ids::task(card_data.id)))
+            .id(SharedString::from(
+                card_data
+                    .id
+                    .map_or_else(|| ids::broken_task(index), ids::task),
+            ))
             .role(Role::ListItem)
             .test_support()
             .aria_label(format!("{}: {word}", card_data.title))
@@ -148,7 +160,7 @@ impl TasksView {
                     )),
             );
         }
-        if let Some(verdict) = card_data.verdict {
+        if let (Some(verdict), Some(id)) = (card_data.verdict, card_data.id) {
             let tone = verdict_tone(verdict);
             body = body
                 .child(
@@ -159,7 +171,7 @@ impl TasksView {
                 )
                 .child(
                     div().mt_1().flex().justify_end().child(
-                        Button::new(SharedString::from(ids::approve(card_data.id)))
+                        Button::new(SharedString::from(ids::approve(id)))
                             .primary()
                             .label(words::APPROVE)
                             .tooltip(words::NEEDS_AGENTS)
@@ -187,7 +199,7 @@ impl Render for TasksView {
                     .column(*column)
                     .into_iter()
                     .map(|task| Card {
-                        id: task.id,
+                        id: Some(task.id),
                         title: task.title.clone(),
                         department: department_name(task.department),
                         column: *column,
@@ -214,6 +226,20 @@ impl Render for TasksView {
                         }),
                     })
                     .collect();
+                if *column == Column::Blocked {
+                    self.columns[slot].extend(project.broken_tasks().into_iter().map(|title| {
+                        Card {
+                            id: None,
+                            title,
+                            department: words::DEPARTMENT_UNKNOWN,
+                            column: Column::Blocked,
+                            waits_for: None,
+                            verdict: None,
+                            problems: 0,
+                            run: Some((words::TASK_UNREADABLE.to_owned(), Tone::Warning)),
+                        }
+                    }));
+                }
             }
         }
         let theme = cx.theme().clone();
@@ -253,16 +279,17 @@ impl Render for TasksView {
                 }),
             );
         }
-        let board_width = f32::from(window.viewport_size().width)
-            - crate::views::nav::WIDTH
-            - 2. * PAD_X
-            - 3. * BOARD_GAP;
+        let board_width =
+            (f32::from(window.viewport_size().width) - crate::views::nav::WIDTH - 2. * PAD_X)
+                .min(CONTENT_WIDTH)
+                - 3. * BOARD_GAP;
         let column_width = board_width / 4.;
         let view = cx.entity();
         let mut board = div()
             .flex_1()
             .min_w_0()
             .min_h_0()
+            .max_w(px(CONTENT_WIDTH + 2. * PAD_X))
             .flex()
             .gap(px(BOARD_GAP))
             .px(px(PAD_X))

@@ -86,7 +86,7 @@ text = "Where are we?"
 run = "c-0901"
 at_s = 172806
 role = "agent"
-text = "Movement is done and reviewed. The art desk waits for your choice of art style."
+text = "Movement is done and reviewed. The art department waits for your choice of art style."
 
 [[chat.turn]]
 run = "c-0902"

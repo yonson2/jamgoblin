@@ -63,6 +63,23 @@ impl AppState {
             + usize::from(self.tools.none_found())
     }
 
+    /// The notice text: the one item's title, else a count by kind.
+    pub fn needs_you_text(&self, cx: &App) -> Option<String> {
+        let tool_missing = self.tools.none_found();
+        let project = self.project.as_ref().map(|project| project.read(cx));
+        let items = project.map_or_else(Vec::new, ProjectModel::needs_you);
+        match items.len() + usize::from(tool_missing) {
+            0 => None,
+            1 if tool_missing => Some(words::INSTALL_AGENT_TOOL.to_owned()),
+            1 => project.map(|project| project.needs_you_title(&items[0])),
+            _ => Some(format!(
+                "{} {}",
+                project::kind_count(&items, tool_missing),
+                words::WAIT_FOR_YOU
+            )),
+        }
+    }
+
     pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
         Self {
             screen: Screen::default(),

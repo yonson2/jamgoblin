@@ -12,6 +12,8 @@ use gpui_kit::{
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
+use jg_protocol::jg_domain::asset::AssetEntry;
+use jg_protocol::jg_domain::event::Role as RunRole;
 use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::{Column, Department};
 use time::UtcOffset;
@@ -19,10 +21,11 @@ use time::UtcOffset;
 use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{
-    ProjectModel, badge_word, blocker_words, clock_time, column_word, run_state_word, verdict_line,
+    ProjectModel, blocker_words, clock_time, column_word, kind, run_state_word, short_title,
+    verdict_line,
 };
 use crate::views::parts::{
-    CONTENT_WIDTH, Tone, badge_tone, card, chip, column_tone, counted_title, empty_state,
+    CONTENT_WIDTH, Tone, asset_badge, card, chip, column_tone, counted_title, dot, empty_state,
     file_name, folder, open_button, page_title, pill, run_tone, status_tone, verdict_tone,
 };
 use crate::views::{Screen, department_name};
@@ -44,6 +47,29 @@ impl RenderOnce for DepartmentView {
         let department = self.department;
         let status = project.department_status(department, self.offset);
         let tone = status_tone(&status, project.department_state(department));
+        let needs: Vec<AnyElement> = project
+            .department_needs_you(department)
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let name = project.needs_you_name(item);
+                let what = sentence(kind(item)[0]);
+                row(
+                    format!("department-needs-you-{index}"),
+                    format!("{name}: {what}"),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(dot(Tone::Danger, &theme))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(name)),
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(what),
+                )
+            })
+            .collect();
 
         let tasks: Vec<AnyElement> = project
             .department_tasks(department)
@@ -103,8 +129,11 @@ impl RenderOnce for DepartmentView {
             .map(|run| {
                 let id = ids::run(&run.summary.run);
                 let title = project.task_title(run);
-                let shown = if department == Department::Qa && run.summary.task.is_some() {
-                    format!("{}: {title}", words::SECOND_OPINION)
+                let review = run.summary.task.is_some()
+                    && (run.summary.role == RunRole::Reviewer
+                        || run.summary.department == Department::Qa);
+                let shown = if review {
+                    short_title(Department::Qa, &title)
                 } else {
                     title.clone()
                 };
@@ -118,6 +147,9 @@ impl RenderOnce for DepartmentView {
                             words::PAUSED_UNTIL,
                             clock_time(until, self.offset)
                         );
+                    }
+                    if let Some(reason) = &run.summary.reason {
+                        let _ = write!(text, "{}. ", reason.trim_end_matches('.'));
                     }
                     text.push_str(words::STARTS_AGAIN);
                 }
@@ -136,10 +168,12 @@ impl RenderOnce for DepartmentView {
                             .flex()
                             .items_center()
                             .gap_3()
+                            .children(
+                                review.then(|| pill(words::SECOND_OPINION, Tone::Neutral, &theme)),
+                            )
                             .child(
                                 div()
                                     .flex_1()
-                                    .min_w_0()
                                     .min_w_0()
                                     .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
@@ -161,15 +195,17 @@ impl RenderOnce for DepartmentView {
             })
             .collect();
 
-        let assets: Vec<AnyElement> = project
-            .department_assets(department)
+        let mut files: Vec<&AssetEntry> = project.department_assets(department).collect();
+        files.sort_by_key(|asset| !asset.media.is_in("game"));
+        let assets: Vec<AnyElement> = files
+            .into_iter()
             .map(|asset| {
-                let badge = badge_word(asset.badge);
-                let tone = if asset.reason.is_some() {
-                    Tone::Danger
-                } else {
-                    badge_tone(asset.badge)
-                };
+                let to_fix = project
+                    .snapshot
+                    .checks
+                    .iter()
+                    .any(|check| check.file == asset.media);
+                let (badge, tone) = asset_badge(asset, to_fix);
                 row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),
@@ -242,16 +278,54 @@ impl RenderOnce for DepartmentView {
             .flex_col()
             .gap_6()
             .child(header);
-        if tasks.is_empty() && runs.is_empty() && assets.is_empty() {
+        let count_needs = needs.len();
+        let page = if needs.is_empty() {
+            page
+        } else {
+            let count = needs.len();
+            page.child(
+                div()
+                    .max_w(px(CONTENT_WIDTH))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(counted_title(words::NEEDS_YOU, count, &theme))
+                            .child(open_button(
+                                "department-open-needs-you",
+                                words::OPEN_NEEDS_YOU,
+                                Screen::NeedsYou,
+                                &self.state,
+                            )),
+                    )
+                    .child(card(&theme).flex().flex_col().children(
+                        needs.into_iter().enumerate().map(|(index, item)| {
+                            div()
+                                .when(index > 0, |row| {
+                                    row.border_t_1().border_color(theme.border.opacity(0.6))
+                                })
+                                .child(item)
+                        }),
+                    )),
+            )
+        };
+        if count_needs == 0 && tasks.is_empty() && runs.is_empty() && assets.is_empty() {
             return page.child(empty_state(
                 "department-empty",
                 words::NO_WORK,
-                if department == Department::Producer {
-                    words::NO_WORK_TEXT_PRODUCER
-                } else {
-                    words::NO_WORK_TEXT
+                match department {
+                    Department::Producer if project.tasks().next().is_some() => {
+                        words::NO_WORK_TEXT_PRODUCER_PLANNED
+                    }
+                    Department::Producer => words::NO_WORK_TEXT_PRODUCER,
+                    Department::Qa => words::NO_WORK_TEXT_QA,
+                    _ => words::NO_WORK_TEXT,
                 },
-                IconName::Hourglass,
+                IconName::Inbox,
                 Some(open_button(
                     "department-open-chat",
                     words::OPEN_CHAT,
@@ -261,33 +335,45 @@ impl RenderOnce for DepartmentView {
                 &theme,
             ));
         }
-        page.child(section(words::TASKS, words::NO_TASKS, tasks, true, &theme))
-            .child(section(words::RUNS, words::NO_RUNS, runs, false, &theme))
-            .child(section(
-                words::ASSETS,
-                words::NO_ASSETS,
-                assets,
-                true,
-                &theme,
-            ))
+        let mut empty = Vec::new();
+        let mut page = page;
+        for (title, items, in_card) in [
+            (words::TASKS, tasks, true),
+            (words::RUNS, runs, false),
+            (words::ASSETS, assets, true),
+        ] {
+            if items.is_empty() {
+                empty.push(title.to_lowercase());
+            } else {
+                page = page.child(section(title, items, in_card, &theme));
+            }
+        }
+        page.when(!empty.is_empty(), |page| {
+            page.child(
+                div()
+                    .max_w(px(CONTENT_WIDTH))
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(format!(
+                        "{} {} {}.",
+                        words::NO,
+                        empty.join(&format!(" {} ", words::OR)),
+                        words::YET
+                    )),
+            )
+        })
     }
 }
 
 /// A titled list. Rows sit in one card; runs are cards of their own.
 fn section(
     title: &'static str,
-    empty: &'static str,
     items: Vec<AnyElement>,
     in_card: bool,
     theme: &Theme,
 ) -> impl IntoElement {
     let count = items.len();
-    let body = if items.is_empty() {
-        div()
-            .text_color(theme.muted_foreground)
-            .child(empty)
-            .into_any_element()
-    } else if in_card {
+    let body = if in_card {
         card(theme)
             .flex()
             .flex_col()
@@ -331,4 +417,12 @@ fn row(id: String, label: String, name: impl IntoElement, value: impl IntoElemen
         .child(name)
         .child(value)
         .into_any_element()
+}
+
+/// A kind word with a capital first letter: "Task to approve".
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }

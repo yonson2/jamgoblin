@@ -6,8 +6,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
     App, Entity, FontWeight, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, StatefulInteractiveElement as _, Styled as _,
@@ -17,7 +16,7 @@ use gpui_kit::{
 use crate::assets::Studio;
 use crate::ids;
 use crate::models::AppState;
-use crate::views::parts::{Tone, notice, section_title};
+use crate::views::parts::{Tone, banner, section_title};
 use crate::views::settings::tool_list;
 use crate::words;
 
@@ -37,7 +36,7 @@ impl RenderOnce for FirstRunView {
         let list = tool_list(tools, cx);
         let producer = Studio::get(PRODUCER)
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Png, file.data.into_owned())));
-        let mut column = div()
+        let column = div()
             .id(ids::FIRST_RUN)
             .w_full()
             .max_w(px(520.))
@@ -78,25 +77,31 @@ impl RenderOnce for FirstRunView {
                     .flex_col()
                     .gap_2()
                     .child(section_title(words::AGENT_TOOLS_HERE, &theme))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(words::AGENT_TOOLS_TEXT),
-                    )
+                    .when(missing, |section| {
+                        section.child(
+                            banner(
+                                Tone::Warning,
+                                IconName::TriangleAlert,
+                                words::NO_AGENT_TOOL,
+                                Some(words::NEEDS_AGENT_TOOL.to_owned()),
+                                &theme,
+                            )
+                            .id(ids::NEEDS_AGENT_TOOL)
+                            .role(Role::Alert)
+                            .test_support()
+                            .aria_label(words::NEEDS_AGENT_TOOL),
+                        )
+                    })
+                    .when(!missing, |section| {
+                        section.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(words::AGENT_TOOLS_TEXT),
+                        )
+                    })
                     .child(list),
             );
-        if missing {
-            column = column.child(
-                notice(Tone::Warning, &theme)
-                    .id(ids::NEEDS_AGENT_TOOL)
-                    .role(Role::Alert)
-                    .test_support()
-                    .aria_label(words::NEEDS_AGENT_TOOL)
-                    .child(Icon::new(IconName::TriangleAlert).size(px(16.)))
-                    .child(div().flex_1().min_w_0().child(words::NEEDS_AGENT_TOOL)),
-            );
-        }
         div()
             .size_full()
             .flex()
@@ -107,8 +112,7 @@ impl RenderOnce for FirstRunView {
                 column.child(
                     div().flex().child(
                         Button::new(ids::MAKE_NEW_GAME)
-                            .when(!missing, ButtonVariants::primary)
-                            .when(missing, Button::outline)
+                            .primary()
                             .label(words::MAKE_NEW_GAME)
                             .tooltip(words::NEEDS_AGENTS)
                             .disabled(true),

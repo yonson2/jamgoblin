@@ -1,6 +1,6 @@
 {"v":0,"ts":"2026-12-16T10:00:00Z","run":"c-1000","seq":1,"kind":"run_started","role":"producer","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-opus-5-5"}
 {"v":0,"ts":"2026-12-16T10:00:00Z","run":"c-1000","seq":2,"kind":"message","role":"director","text":"Start everything that is ready."}
-{"v":0,"ts":"2026-12-16T10:00:05Z","run":"c-1000","seq":3,"kind":"message","role":"agent","text":"Started 4 desks: art, audio, code, and a second opinion on movement."}
+{"v":0,"ts":"2026-12-16T10:00:05Z","run":"c-1000","seq":3,"kind":"message","role":"agent","text":"Started 4 jobs: art, audio, code, and a second opinion on movement."}
 {"v":0,"ts":"2026-12-16T10:00:05Z","run":"c-1000","seq":4,"kind":"run_ended","outcome":"done"}
 {"v":0,"ts":"2026-12-16T10:02:00Z","run":"c-1001","seq":1,"kind":"run_started","role":"producer","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-opus-5-5"}
 {"v":0,"ts":"2026-12-16T10:02:00Z","run":"c-1001","seq":2,"kind":"message","role":"director","text":"How long will the knight take?"}
@@ -8,5 +8,5 @@
 {"v":0,"ts":"2026-12-16T10:02:06Z","run":"c-1001","seq":4,"kind":"run_ended","outcome":"done"}
 {"v":0,"ts":"2026-12-16T10:03:20Z","run":"c-1002","seq":1,"kind":"run_started","role":"producer","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-opus-5-5"}
 {"v":0,"ts":"2026-12-16T10:03:20Z","run":"c-1002","seq":2,"kind":"message","role":"director","text":"Keep the music calm."}
-{"v":0,"ts":"2026-12-16T10:03:24Z","run":"c-1002","seq":3,"kind":"message","role":"agent","text":"Noted on the music task. The audio desk will read it before the next take."}
+{"v":0,"ts":"2026-12-16T10:03:24Z","run":"c-1002","seq":3,"kind":"message","role":"agent","text":"Noted on the music task. The audio department will read it before the next take."}
 {"v":0,"ts":"2026-12-16T10:03:24Z","run":"c-1002","seq":4,"kind":"run_ended","outcome":"done"}

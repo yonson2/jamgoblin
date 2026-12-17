@@ -1,12 +1,12 @@
 //! Usage rights: every media file of the game, with its plan, badge, sources and evidence.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::theme::Theme;
-use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, Window, div, px,
+    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use jg_protocol::jg_domain::asset::{AssetEntry, export_blockers};
 use jg_protocol::jg_domain::common::Entry;
@@ -16,7 +16,7 @@ use crate::models::AppState;
 use crate::models::project::{ProjectModel, badge_word, blocker_words};
 use crate::views::Screen;
 use crate::views::parts::{
-    CONTENT_WIDTH, Tone, badge_tone, card, counted_title, empty_state, file_name, folder, notice,
+    CONTENT_WIDTH, Tone, badge_tone, banner, card, counted_title, empty_state, file_name, folder,
     open_button, page, pill,
 };
 use crate::words;
@@ -115,13 +115,44 @@ fn group(title: &str, count: usize, theme: &Theme) -> Div {
 }
 
 impl RenderOnce for RightsView {
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let project = self.project.read(cx);
         let summary = project.rights_summary();
         let blocked_files: Vec<&AssetEntry> = export_blockers(&project.snapshot.assets);
         let files: Vec<&AssetEntry> = project.game_files().collect();
-        let page = page("rights", words::USAGE_RIGHTS);
+        let unreadable = project
+            .snapshot
+            .checks
+            .iter()
+            .filter(|check| check.file.as_str().starts_with(".jamgoblin/rights/"))
+            .count();
+        let page = page("rights", words::USAGE_RIGHTS).when(unreadable > 0, |page| {
+            page.child(
+                banner(
+                    Tone::Warning,
+                    IconName::TriangleAlert,
+                    format!(
+                        "{unreadable} {}",
+                        if unreadable == 1 {
+                            words::RECORD_UNREADABLE
+                        } else {
+                            words::RECORDS_UNREADABLE
+                        }
+                    ),
+                    Some(words::RIGHTS_RECORD_BROKEN.to_owned()),
+                    &theme,
+                )
+                .max_w(px(CONTENT_WIDTH))
+                .child(open_button(
+                    "rights-open-needs-you-records",
+                    words::OPEN_NEEDS_YOU,
+                    Screen::NeedsYou,
+                    &self.state,
+                )),
+            )
+        });
         if files.is_empty() {
             return page.child(empty_state(
                 ids::RIGHTS_SUMMARY,
@@ -133,53 +164,33 @@ impl RenderOnce for RightsView {
             ));
         }
         let blocked = summary != words::READY_TO_SELL;
-        let banner = if blocked {
-            notice(Tone::Danger, &theme)
-                .child(Icon::new(IconName::Lock).size(px(16.)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .id(ids::RIGHTS_SUMMARY)
-                                .role(Role::Status)
-                                .test_support()
-                                .aria_label(summary.clone())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(summary),
-                        )
-                        .child(div().child(words::BLOCKED_TEXT)),
-                )
-                .child(open_button(
-                    "rights-open-needs-you",
-                    words::OPEN_NEEDS_YOU,
-                    Screen::NeedsYou,
-                    &self.state,
-                ))
+        let summary_banner = if blocked {
+            banner(
+                Tone::Danger,
+                IconName::Lock,
+                summary.clone(),
+                Some(words::BLOCKED_TEXT.to_owned()),
+                &theme,
+            )
+            .child(open_button(
+                "rights-open-needs-you",
+                words::OPEN_NEEDS_YOU,
+                Screen::NeedsYou,
+                &self.state,
+            ))
         } else {
-            notice(Tone::Good, &theme)
-                .child(Icon::new(IconName::CircleCheck).size(px(16.)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .id(ids::RIGHTS_SUMMARY)
-                                .role(Role::Status)
-                                .test_support()
-                                .aria_label(summary.clone())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(summary),
-                        )
-                        .child(div().child(words::READY_TEXT)),
-                )
-        };
+            banner(
+                Tone::Good,
+                IconName::CircleCheck,
+                summary.clone(),
+                Some(words::READY_TEXT.to_owned()),
+                &theme,
+            )
+        }
+        .id(ids::RIGHTS_SUMMARY)
+        .role(Role::Status)
+        .test_support()
+        .aria_label(summary);
         let sellable: Vec<&AssetEntry> = files
             .into_iter()
             .filter(|asset| {
@@ -199,7 +210,7 @@ impl RenderOnce for RightsView {
             rows.push(group(title, group_files.len(), &theme).into_any_element());
             rows.extend(group_files.into_iter().map(|asset| file_row(asset, &theme)));
         }
-        page.child(div().max_w(px(CONTENT_WIDTH)).child(banner))
+        page.child(div().max_w(px(CONTENT_WIDTH)).child(summary_banner))
             .child(
                 card(&theme)
                     .max_w(px(CONTENT_WIDTH))

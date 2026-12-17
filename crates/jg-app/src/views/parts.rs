@@ -1,5 +1,6 @@
 //! Parts every screen shares: the type scale, status chips, pills and empty states.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::theme::Theme;
@@ -9,14 +10,14 @@ use gpui_kit::{
     px,
 };
 
-use jg_protocol::jg_domain::asset::Badge;
+use jg_protocol::jg_domain::asset::{AssetEntry, Badge};
 use jg_protocol::jg_domain::common::RelPath;
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Column;
 
 use crate::models::AppState;
-use crate::models::project::{DepartmentStatus, StatusFlag};
+use crate::models::project::{DepartmentStatus, StatusFlag, badge_word};
 use crate::views::Screen;
 use crate::words;
 
@@ -29,6 +30,8 @@ pub enum Tone {
     Warning,
     Danger,
     Neutral,
+    /// Finished: a check mark, not a dot, so it does not look like Working.
+    Done,
 }
 
 impl Tone {
@@ -37,7 +40,7 @@ impl Tone {
             Self::Good => theme.primary,
             Self::Warning => theme.warning,
             Self::Danger => theme.danger,
-            Self::Neutral => theme.muted_foreground,
+            Self::Neutral | Self::Done => theme.muted_foreground,
         }
     }
 }
@@ -92,21 +95,41 @@ pub fn count_pill(count: usize, theme: &Theme) -> Div {
         .child(count.to_string())
 }
 
+/// A filled dot; a ring for Neutral (idle, ready); a check for Done.
 pub fn dot(tone: Tone, theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .size(px(8.))
-        .rounded_full()
-        .bg(tone.color(theme))
+    let color = tone.color(theme);
+    match tone {
+        Tone::Done => div()
+            .flex_none()
+            .size(px(10.))
+            .flex()
+            .items_center()
+            .child(Icon::new(IconName::Check).size(px(10.)).text_color(color)),
+        Tone::Neutral => div()
+            .flex_none()
+            .size(px(8.))
+            .rounded_full()
+            .border_1()
+            .border_color(color),
+        _ => div().flex_none().size(px(8.)).rounded_full().bg(color),
+    }
 }
 
 /// A coloured dot, then a word.
 pub fn chip(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
     div()
         .flex()
-        .items_center()
+        .items_start()
         .gap_1p5()
-        .child(dot(tone, theme))
+        // A zero-width space gives the dot's box one line of height, so the dot sits on the first line.
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .child("\u{200b}")
+                .child(dot(tone, theme)),
+        )
         .child(div().min_w(px(0.)).child(text.into()))
 }
 
@@ -119,9 +142,9 @@ pub fn pill(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
         .rounded_full()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
-        .bg(color.opacity(0.16))
+        .bg(color.opacity(tint(tone, theme, 0.16, 0.3)))
         .border_1()
-        .border_color(color.opacity(0.55))
+        .border_color(color.opacity(tint(tone, theme, 0.55, 0.85)))
         .child(text.into())
 }
 
@@ -145,17 +168,45 @@ pub fn notice(tone: Tone, theme: &Theme) -> Div {
         .py_2()
         .rounded_lg()
         .border_1()
-        .border_color(color.opacity(0.6))
-        .bg(color.opacity(0.12))
+        .border_color(color.opacity(tint(tone, theme, 0.6, 0.85)))
+        .bg(color.opacity(tint(tone, theme, 0.12, 0.22)))
 }
 
-/// The one line that says what waits for the director.
-pub fn waiting_text(count: usize, first: Option<String>) -> String {
-    if count > 1 {
-        format!("{count} {}", words::THINGS_WAIT)
+/// Tints are stronger on the dark page, or the colour of a state is lost. Grey stays light.
+fn tint(tone: Tone, theme: &Theme, light: f32, dark: f32) -> f32 {
+    if theme.mode.is_dark() && !matches!(tone, Tone::Neutral | Tone::Done) {
+        dark
     } else {
-        first.unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
+        light
     }
+}
+
+/// A notice with a short title and an optional sentence under it. Add a button as a child.
+pub fn banner(
+    tone: Tone,
+    icon: IconName,
+    title: impl Into<SharedString>,
+    body: Option<String>,
+    theme: &Theme,
+) -> Div {
+    notice(tone, theme)
+        .py_3()
+        .items_start()
+        .child(
+            div()
+                .flex_none()
+                .mt(px(2.))
+                .child(Icon::new(icon).size(px(16.))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(title.into()))
+                .children(body.map(|body| div().text_sm().child(body))),
+        )
 }
 
 /// A button that opens another screen.
@@ -166,8 +217,10 @@ pub fn open_button(
     state: &Entity<AppState>,
 ) -> Button {
     let state = state.clone();
+    // Centred in a banner whose text has two lines.
     Button::new(id.into())
         .outline()
+        .self_center()
         .label(label)
         .on_click(move |_, _, cx| state.update(cx, |state, cx| state.show(to, cx)))
 }
@@ -232,7 +285,8 @@ pub fn column_tone(column: Column) -> Tone {
     match column {
         Column::Ready => Tone::Neutral,
         Column::Blocked => Tone::Warning,
-        Column::Active | Column::Done => Tone::Good,
+        Column::Active => Tone::Good,
+        Column::Done => Tone::Done,
     }
 }
 
@@ -259,7 +313,8 @@ pub fn run_tone(state: Option<RunState>) -> Tone {
     match state {
         Some(RunState::Waiting | RunState::Failed) => Tone::Danger,
         Some(RunState::Paused) => Tone::Warning,
-        Some(RunState::Working | RunState::Done) => Tone::Good,
+        Some(RunState::Working) => Tone::Good,
+        Some(RunState::Done) => Tone::Done,
         Some(RunState::Cancelled) | None => Tone::Neutral,
     }
 }
@@ -278,4 +333,18 @@ pub fn folder(path: &RelPath) -> String {
     path.as_str()
         .rsplit_once('/')
         .map_or_else(String::new, |(folder, _)| folder.to_owned())
+}
+
+/// A file's badge and colour. A file Needs you lists is amber everywhere. Source files are not
+/// sold, so they stay grey. Blocked game files are red.
+pub fn asset_badge(asset: &AssetEntry, to_fix: bool) -> (&'static str, Tone) {
+    if to_fix {
+        (words::FILE_TO_FIX, Tone::Warning)
+    } else if !asset.media.is_in("game") {
+        (words::SOURCE_ONLY, Tone::Neutral)
+    } else if asset.reason.is_some() {
+        (badge_word(asset.badge), Tone::Danger)
+    } else {
+        (badge_word(asset.badge), badge_tone(asset.badge))
+    }
 }

@@ -27,8 +27,13 @@ pub const MORE: &str = "more";
 pub const CHAT_WITH_YOU: &str = "Chat with you";
 pub const NO_REASON: &str = "no reason given";
 pub const AND: &str = "and";
+pub const OR: &str = "or";
+pub const NO: &str = "No";
+pub const YET: &str = "yet";
 pub const OPEN_NEEDS_YOU: &str = "Open Needs you";
-pub const START_AGAIN: &str = "They start again by themselves.";
+pub const START_AGAIN: &str = "Work starts again by itself.";
+pub const IS_PAUSED: &str = "is paused";
+pub const ARE_PAUSED: &str = "are paused";
 
 // Screens (the sidebar).
 pub const STUDIO: &str = "Studio";
@@ -60,13 +65,15 @@ pub const PLACEHOLDER: &str = "Not for sale";
 // Department screen.
 pub const RUNS: &str = "Runs";
 pub const NO_TASKS: &str = "No tasks yet";
-pub const NO_RUNS: &str = "No runs yet";
 pub const NO_ASSETS: &str = "No files yet";
 pub const NO_WORK: &str = "No work yet";
 pub const NO_WORK_TEXT: &str =
     "The producer gives this department tasks when your game needs them.";
 pub const NO_WORK_TEXT_PRODUCER: &str =
-    "Tell the producer what game you want in Chat. It plans the work.";
+    "Tell the producer what game you want in Chat, and it plans the work.";
+pub const NO_WORK_TEXT_PRODUCER_PLANNED: &str =
+    "The producer plans in Chat. Its tasks go to the other departments.";
+pub const NO_WORK_TEXT_QA: &str = "The second opinion checks work when a task is ready for review.";
 pub const OPEN_CHAT: &str = "Open Chat";
 pub const LOOKED_AT: &str = "Looked at";
 pub const CHANGED: &str = "Changed";
@@ -101,10 +108,14 @@ pub const NEXT: &str = "Next";
 pub const NOTHING_NEEDS_YOU_TEXT: &str = "Decisions, approvals and files to fix appear here.";
 pub const OPEN_STUDIO: &str = "Open Studio";
 pub const TASK: &str = "Task";
+pub const TASK_UNREADABLE: &str = "The studio cannot read this task";
+pub const DEPARTMENT_UNKNOWN: &str = "Department unknown";
 pub const DECISION: &str = "Decision";
 pub const TASK_BROKEN: &str = "The studio cannot work on this task until its file is fixed.";
 pub const DECISION_BROKEN: &str = "The studio cannot use this decision until its file is fixed.";
 pub const RIGHTS_RECORD: &str = "A usage-rights record";
+pub const RECORD_UNREADABLE: &str = "usage-rights record cannot be read";
+pub const RECORDS_UNREADABLE: &str = "usage-rights records cannot be read";
 pub const RIGHTS_RECORD_BROKEN: &str = "The studio cannot tell whether one file may be sold.";
 pub const WORK_LOG: &str = "A work log";
 pub const WORK_LOG_BROKEN: &str = "Part of the studio's work history cannot be read.";
@@ -132,8 +143,8 @@ pub const PROBLEMS: &str = "problems";
 pub const REVIEW_BLOCKED: &str = "Second opinion could not finish";
 pub const WAITS_FOR: &str = "Waits for";
 pub const YOUR_DECISION: &str = "your decision";
-pub const MISSING_TASK: &str = "a task that does not exist";
-pub const MISSING_DECISION: &str = "a decision that does not exist";
+pub const MISSING_TASK: &str = "a task that is not in this game";
+pub const MISSING_DECISION: &str = "a decision that is not in this game";
 pub const NO_COLUMN_TASKS: &str = "No tasks";
 pub const NO_TASKS_DECIDE_TEXT: &str =
     "The producer plans the tasks after you decide what game to make.";
@@ -143,6 +154,10 @@ pub const NO_TASKS_TEXT: &str = "Tell the producer what game you want. It plans 
 pub const IN_THE_GAME: &str = "In the game";
 pub const NO_GAME_FILES_YET: &str = "No files are in the game yet. Source files are not sold.";
 pub const SOURCE_FILES: &str = "Source files";
+pub const SOURCE_ONLY: &str = "Source only";
+pub const FILE_TO_FIX: &str = "File to fix";
+pub const IMAGES: &str = "Images";
+pub const SOUNDS: &str = "Sounds";
 pub const OPEN_USAGE_RIGHTS: &str = "Open Usage rights";
 pub const NO_ASSETS_TEXT: &str = "The Art and Audio departments put their images and sounds here.";
 pub const PLAY: &str = "Play";
@@ -191,6 +206,7 @@ pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
 pub const WELCOME: &str = "Welcome to Jam Goblin";
 pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studio makes the art, sound, story and code, and asks you when it needs a decision.";
 pub const MAKE_NEW_GAME: &str = "Make a new game";
+pub const NO_AGENT_TOOL: &str = "No agent tool installed";
 pub const NEEDS_AGENT_TOOL: &str = "To make games, Jam Goblin needs Claude Code or Codex. Install one, then open Jam Goblin again.";
 
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
@@ -198,8 +214,12 @@ pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 /// The same, said once under the chat input.
 pub const NOTHING_RUNNING: &str = "Nobody is working right now";
 pub const NEEDS_TOOL_HINT: &str = "Install Claude Code or Codex to start. Settings shows how.";
-pub const THINGS: &str = "things";
-pub const THINGS_WAIT: &str = "things wait for you";
+pub const WAIT_FOR_YOU: &str = "wait for you";
+pub const KIND_DECISION: [&str; 2] = ["decision", "decisions"];
+pub const KIND_APPROVAL: [&str; 2] = ["approval", "approvals"];
+pub const KIND_TASK: [&str; 2] = ["task", "tasks"];
+pub const KIND_FILE: [&str; 2] = ["file", "files"];
+pub const KIND_TOOL: [&str; 2] = ["agent tool", "agent tools"];
 pub const NEEDS_AGENTS_HINT: &str =
     "You can look around now. Sending, deciding and approving come when agents are connected.";
 

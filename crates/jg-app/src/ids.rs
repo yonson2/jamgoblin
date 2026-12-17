@@ -37,6 +37,10 @@ pub fn task(id: TaskId) -> String {
     format!("task-{id}")
 }
 
+pub fn broken_task(index: usize) -> String {
+    format!("task-broken-{index}")
+}
+
 pub fn run(id: &RunId) -> String {
     format!("run-{id}")
 }

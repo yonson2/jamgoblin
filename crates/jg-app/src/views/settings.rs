@@ -1,9 +1,9 @@
 //! Settings: the agent tools, as the service reports them, and the "Reduce motion" switch.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -13,12 +13,14 @@ use gpui_kit::{
 use crate::ids;
 use crate::models::AppState;
 use crate::models::tools::{API_KEYS, KNOWN, ToolsModel};
-use crate::views::parts::{CONTENT_WIDTH, Tone, card, chip, notice, page, section_title};
+use crate::views::parts::{CONTENT_WIDTH, Tone, banner, card, chip, page, section_title};
 use crate::words;
 
 /// One row per agent tool, then the API-key path, in a card. First run shows the same list.
 pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    // With no tool at all, installing one is the only next step, so its buttons are filled.
+    let missing = tools.none_found();
     let row = |runtime: &str, name: &str, maker: &str, label: String| {
         div()
             .id(SharedString::from(ids::tool(runtime)))
@@ -79,7 +81,8 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
                     .child(chip(words::NOT_INSTALLED, Tone::Warning, theme))
                     .child(
                         Button::new(SharedString::from(format!("install-{}", known.runtime)))
-                            .outline()
+                            .when(missing, ButtonVariants::primary)
+                            .when(!missing, Button::outline)
                             .icon(IconName::ExternalLink)
                             .label(words::HOW_TO_INSTALL)
                             .on_click(move |_, _, cx| cx.open_url(url)),
@@ -134,19 +137,19 @@ impl RenderOnce for SettingsView {
                     .flex_col()
                     .gap_2()
                     .child(section_title(words::AGENT_TOOLS, &theme))
-                    .child(tools)
                     .when(missing, |section| {
-                        section.child(
-                            notice(Tone::Warning, &theme)
-                                .child(Icon::new(IconName::TriangleAlert).size(px(16.)))
-                                .child(div().flex_1().min_w_0().child(words::NEEDS_AGENT_TOOL)),
-                        )
+                        section.child(banner(
+                            Tone::Warning,
+                            IconName::TriangleAlert,
+                            words::NO_AGENT_TOOL,
+                            Some(words::NEEDS_AGENT_TOOL.to_owned()),
+                            &theme,
+                        ))
                     })
-                    .children(paused.map(|text| {
-                        notice(Tone::Warning, &theme)
-                            .child(Icon::new(IconName::Clock).size(px(16.)))
-                            .child(div().flex_1().min_w_0().child(text))
-                    })),
+                    .children(paused.map(|(title, body)| {
+                        banner(Tone::Neutral, IconName::Clock, title, Some(body), &theme)
+                    }))
+                    .child(tools),
             )
             .child(
                 div()

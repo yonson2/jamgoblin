@@ -357,6 +357,7 @@ fn radio(on: bool, theme: &Theme) -> Div {
         })
 }
 
+#[allow(clippy::too_many_lines, reason = "one element tree")]
 fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
     let options = decision.options.iter().map(|option| {
         let recommended = decision.recommendation.as_deref() == Some(option.label.as_str());
@@ -414,15 +415,26 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
         .aria_label(decision.title.clone())
         .child(
             div()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(decision.title.clone()),
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    Icon::new(IconName::Signpost)
+                        .size(px(16.))
+                        .text_color(theme.primary),
+                )
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(decision.title.clone()),
+                ),
         )
         .child(
             div().text_color(theme.muted_foreground).child(
                 TextView::markdown(
                     SharedString::from(format!("{}-context", ids::decision(decision.id))),
-                    decision.body.clone(),
+                    context(&decision.body),
                 )
                 .style(TextViewStyle::default().heading_font_size(|_, _| px(13.))),
             ),
@@ -449,6 +461,14 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+/// The decision's body without a leading "Context" heading: the card already says what it is.
+fn context(body: &str) -> String {
+    let body = body.trim_start();
+    body.strip_prefix("## Context")
+        .map_or(body, str::trim_start)
+        .to_owned()
 }
 
 /// The problem with a capital first letter.

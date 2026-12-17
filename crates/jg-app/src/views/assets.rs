@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon};
+use gpui_kit::component::{ActiveTheme as _, theme::Theme};
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, RenderImage, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, StyledImage as _, Task, TestSupportExt as _, Window, div, img,
     prelude::FluentBuilder as _, px, relative,
@@ -19,11 +19,11 @@ use jg_protocol::jg_domain::common::RelPath;
 use crate::audio::{Audio, AudioStatus, Playback, TICK};
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{MediaKind, badge_word, media_kind};
+use crate::models::project::{MediaKind, media_kind};
 use crate::studio::sprites::decode_png;
 use crate::views::Screen;
 use crate::views::parts::{
-    CONTENT_WIDTH, Tone, badge_tone, counted_title, empty_state, file_name, folder, notice,
+    CONTENT_WIDTH, Tone, asset_badge, banner, counted_title, empty_state, file_name, folder,
     open_button, page, pill,
 };
 use crate::words;
@@ -44,6 +44,8 @@ pub struct AssetsView {
     /// Why a sound did not play.
     notice: Option<(RelPath, &'static str)>,
     playback: Option<Playback>,
+    /// Files that Needs you lists as checks to fix.
+    to_fix: Vec<RelPath>,
     _ticker: Option<Task<()>>,
 }
 
@@ -73,6 +75,7 @@ impl AssetsView {
             audio,
             thumbs: HashMap::new(),
             notice: None,
+            to_fix: Vec::new(),
             playback: None,
             _ticker: ticker,
         }
@@ -148,6 +151,10 @@ impl AssetsView {
         .detach();
     }
 
+    fn badge(&self, asset: &AssetEntry) -> (&'static str, Tone) {
+        asset_badge(asset, self.to_fix.contains(&asset.media))
+    }
+
     fn tile(&self, asset: &AssetEntry, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let picture = match self.thumbs.get(&asset.media) {
@@ -158,7 +165,7 @@ impl AssetsView {
                 .into_any_element(),
             _ => div().size_full().bg(theme.muted).into_any_element(),
         };
-        let badge = badge_word(asset.badge);
+        let (badge, tone) = self.badge(asset);
         div()
             .id(SharedString::from(ids::asset(&asset.media)))
             .role(Role::Group)
@@ -184,7 +191,14 @@ impl AssetsView {
                     .truncate()
                     .child(file_name(&asset.media)),
             )
-            .child(div().flex().child(pill(badge, tone(asset), theme)))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .truncate()
+                    .child(folder(&asset.media)),
+            )
+            .child(div().mt_1().flex().child(pill(badge, tone, theme)))
             .into_any_element()
     }
 
@@ -196,7 +210,7 @@ impl AssetsView {
             Some(now) if !now.paused => (words::PAUSE, IconName::Pause),
             _ => (words::PLAY, IconName::Play),
         };
-        let badge = badge_word(asset.badge);
+        let (badge, tone) = self.badge(asset);
         let mut row = div()
             .id(SharedString::from(ids::asset(&path)))
             .role(Role::Group)
@@ -250,7 +264,7 @@ impl AssetsView {
                                     .child(folder(&path)),
                             ),
                     )
-                    .child(pill(badge, tone(asset), &theme)),
+                    .child(pill(badge, tone, &theme)),
             );
         let status = match (&self.notice, playing) {
             (Some((notice, text)), _) if *notice == path => Some((*text).to_owned()),
@@ -289,15 +303,13 @@ impl AssetsView {
     }
 }
 
-/// Source files are not sold, so their badge stays grey. Blocked game files are red.
-fn tone(asset: &AssetEntry) -> Tone {
-    if !asset.media.is_in("game") {
-        Tone::Neutral
-    } else if asset.reason.is_some() {
-        Tone::Danger
-    } else {
-        badge_tone(asset.badge)
-    }
+/// "Images 3" in small grey text, over one block of a group.
+fn sub_label(word: &str, count: usize, theme: &Theme) -> Div {
+    div()
+        .mt_1()
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(format!("{word} {count}"))
 }
 
 /// `m:ss.d`: short sounds need the tenths.
@@ -310,12 +322,15 @@ fn clock(time: std::time::Duration) -> String {
 impl Render for AssetsView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let assets: Vec<AssetEntry> = self
-            .state
-            .read(cx)
-            .project
-            .as_ref()
-            .map_or_else(Vec::new, |project| project.read(cx).snapshot.assets.clone());
+        let (assets, to_fix) = self.state.read(cx).project.as_ref().map_or_else(
+            || (Vec::new(), Vec::new()),
+            |project| {
+                let snapshot = &project.read(cx).snapshot;
+                let to_fix = snapshot.checks.iter().map(|check| check.file.clone());
+                (snapshot.assets.clone(), to_fix.collect())
+            },
+        );
+        self.to_fix = to_fix;
         let mut groups: [(&str, Vec<AnyElement>, Vec<AnyElement>); 2] = [
             (words::IN_THE_GAME, Vec::new(), Vec::new()),
             (words::SOURCE_FILES, Vec::new(), Vec::new()),
@@ -354,24 +369,20 @@ impl Render for AssetsView {
         });
         if let Some(summary) = summary {
             page = page.child(
-                notice(Tone::Danger, &theme)
-                    .max_w(px(CONTENT_WIDTH))
-                    .child(Icon::new(IconName::Lock).size(px(16.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(summary))
-                            .child(words::BLOCKED_TEXT),
-                    )
-                    .child(open_button(
-                        "assets-open-rights",
-                        words::OPEN_USAGE_RIGHTS,
-                        Screen::Rights,
-                        &self.state,
-                    )),
+                banner(
+                    Tone::Danger,
+                    IconName::Lock,
+                    summary,
+                    Some(words::BLOCKED_TEXT.to_owned()),
+                    &theme,
+                )
+                .max_w(px(CONTENT_WIDTH))
+                .child(open_button(
+                    "assets-open-rights",
+                    words::OPEN_USAGE_RIGHTS,
+                    Screen::Rights,
+                    &self.state,
+                )),
             );
         }
         for (index, (title, tiles, sounds)) in groups.into_iter().enumerate() {
@@ -404,10 +415,14 @@ impl Render for AssetsView {
                     .gap_3()
                     .child(counted_title(title, count, &theme))
                     .when(!tiles.is_empty(), |group| {
-                        group.child(div().flex().flex_wrap().gap_4().children(tiles))
+                        group
+                            .child(sub_label(words::IMAGES, tiles.len(), &theme))
+                            .child(div().flex().flex_wrap().gap_4().children(tiles))
                     })
                     .when(!sounds.is_empty(), |group| {
-                        group.child(div().flex().flex_col().gap_2().children(sounds))
+                        group
+                            .child(sub_label(words::SOUNDS, sounds.len(), &theme))
+                            .child(div().flex().flex_col().gap_2().children(sounds))
                     }),
             );
         }

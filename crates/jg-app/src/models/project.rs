@@ -6,7 +6,7 @@ use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blo
 use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{DateTime, Entry, ItemRef, ProjectId, RunId, TaskId};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
-use jg_protocol::jg_domain::event::{Event, EventLine};
+use jg_protocol::jg_domain::event::{Event, EventLine, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState, department};
 use jg_protocol::jg_domain::task::{Column, Department, Task, board_column, is_finished};
@@ -342,6 +342,23 @@ impl ProjectModel {
             .collect()
     }
 
+    /// The titles of task files the studio cannot read.
+    pub fn broken_tasks(&self) -> Vec<String> {
+        self.snapshot
+            .checks
+            .iter()
+            .filter(|check| {
+                check.file.as_str().starts_with(".jamgoblin/tasks/")
+                    && !self
+                        .snapshot
+                        .tasks
+                        .iter()
+                        .any(|entry| entry.path == check.file && entry.ok().is_some())
+            })
+            .map(|check| slug_title(check.file.as_str()))
+            .collect()
+    }
+
     /// What a blocked task waits for: its unfinished dependencies, in words.
     pub fn waits_for(&self, task: &Task) -> Vec<String> {
         task.depends_on
@@ -390,7 +407,9 @@ impl ProjectModel {
                             .iter()
                             .find(|entry| entry.path == check.file)
                             .and_then(Entry::ok)
-                            .is_some_and(|task| task.department == department)
+                            .map_or(department == Department::Producer, |task| {
+                                task.department == department
+                            })
                     } else if path.starts_with(".jamgoblin/") {
                         department == Department::Producer
                     } else {
@@ -407,12 +426,26 @@ impl ProjectModel {
             .collect()
     }
 
-    /// A needs-you item in a few words, for a status line.
-    fn needs_you_name(&self, item: &NeedsYou<'_>) -> String {
+    /// A needs-you item in a few words, for a status line: its name only, no kind.
+    pub fn needs_you_name(&self, item: &NeedsYou<'_>) -> String {
         match item {
             NeedsYou::Decision(decision) => decision.title.clone(),
-            NeedsYou::Approval(task) => format!("{} {}", words::APPROVE, task.title),
-            NeedsYou::Check(check) => self.check_words(check).0,
+            NeedsYou::Approval(task) => task.title.clone(),
+            NeedsYou::Check(check) => {
+                let path = check.file.as_str();
+                if path.starts_with(".jamgoblin/rights/") {
+                    words::USAGE_RIGHTS.to_owned()
+                } else if path.starts_with(".jamgoblin/tasks/")
+                    || path.starts_with(".jamgoblin/decisions/")
+                {
+                    let (title, _) = self.check_words(check);
+                    title
+                        .split_once(": ")
+                        .map_or(title.clone(), |(_, name)| name.to_owned())
+                } else {
+                    self.check_words(check).0
+                }
+            }
             NeedsYou::Blocked(asset) => asset
                 .media
                 .as_str()
@@ -420,6 +453,21 @@ impl ProjectModel {
                 .next()
                 .unwrap_or_default()
                 .to_owned(),
+        }
+    }
+
+    /// The line on a department's label: one short name, else a count by kind.
+    fn needs_you_line(&self, items: &[NeedsYou<'_>]) -> String {
+        match items {
+            [one] => {
+                let name = self.needs_you_name(one);
+                if name.chars().count() > MAX_LABEL_NAME {
+                    kind_count(items, false)
+                } else {
+                    name
+                }
+            }
+            _ => kind_count(items, false),
         }
     }
 
@@ -455,9 +503,10 @@ impl ProjectModel {
     }
 
     pub fn department_runs(&self, department: Department) -> impl Iterator<Item = &RunModel> {
-        self.runs
-            .iter()
-            .filter(move |run| run.summary.department == department)
+        self.runs.iter().filter(move |run| {
+            run.summary.department == department
+                || (department == Department::Qa && run.summary.role == Role::Reviewer)
+        })
     }
 
     /// A department's runs, most urgent first: waiting, paused, working, failed, done,
@@ -482,12 +531,8 @@ impl ProjectModel {
 
     pub fn department_status(&self, department: Department, offset: UtcOffset) -> DepartmentStatus {
         let needs = self.department_needs_you(department);
-        if let Some(first) = needs.first() {
-            let what = if needs.len() > 1 {
-                format!("{} {}", needs.len(), words::THINGS)
-            } else {
-                self.needs_you_name(first)
-            };
+        if !needs.is_empty() {
+            let what = self.needs_you_line(&needs);
             return DepartmentStatus {
                 character: CharacterState::Waiting,
                 line: format!("{}: {what}", words::NEEDS_YOU),
@@ -525,7 +570,11 @@ impl ProjectModel {
         let (character, mut line) = match summary.state {
             RunState::Working => (
                 CharacterState::Working,
-                format!("{}: {}", words::WORKING, self.task_title(run)),
+                format!(
+                    "{}: {}",
+                    words::WORKING,
+                    short_title(department, &self.task_title(run))
+                ),
             ),
             RunState::Waiting => {
                 let decision = summary
@@ -574,7 +623,8 @@ impl ProjectModel {
     }
 
     /// Which departments are paused, until when, and why, in one sentence.
-    pub fn paused_summary(&self, offset: UtcOffset) -> Option<String> {
+    /// "Paused until 14:00", and which departments, why, and that they go on by themselves.
+    pub fn paused_summary(&self, offset: UtcOffset) -> Option<(String, String)> {
         let paused: Vec<&RunModel> = DEPARTMENTS
             .iter()
             .filter_map(|&department| self.urgent_runs(department).first().copied())
@@ -590,23 +640,97 @@ impl ProjectModel {
             Some((last, rest)) => format!("{} {} {last}", rest.join(", "), words::AND),
             None => String::new(),
         };
-        let mut text = match paused.iter().filter_map(|run| run.summary.until).min() {
-            Some(until) => format!(
-                "{names}: {} {}.",
-                words::PAUSED_UNTIL.to_lowercase(),
-                clock_time(until, offset)
-            ),
-            None => format!("{names}: {}.", words::PAUSED.to_lowercase()),
+        let title = match paused.iter().filter_map(|run| run.summary.until).min() {
+            Some(until) => format!("{} {}", words::PAUSED_UNTIL, clock_time(until, offset)),
+            None => words::PAUSED.to_owned(),
         };
+        let mut body = format!(
+            "{names} {}.",
+            if paused.len() == 1 {
+                words::IS_PAUSED
+            } else {
+                words::ARE_PAUSED
+            }
+        );
         if let Some(reason) = &first.summary.reason {
-            let _ = write!(text, " {}.", reason.trim_end_matches('.'));
+            let _ = write!(body, " {}.", reason.trim_end_matches('.'));
         }
-        let _ = write!(text, " {}", words::START_AGAIN);
-        Some(text)
+        let _ = write!(body, " {}", words::START_AGAIN);
+        Some((title, body))
     }
 }
 
 /// `.jamgoblin/tasks/0002-broken-header.md` reads as "Broken header".
+/// The longest name a department label shows; a longer one becomes "1 file".
+const MAX_LABEL_NAME: usize = 18;
+
+/// One needs-you item's kind, as `[one, many]`.
+pub fn kind(item: &NeedsYou<'_>) -> [&'static str; 2] {
+    match item {
+        NeedsYou::Decision(_) => words::KIND_DECISION,
+        NeedsYou::Approval(_) => words::KIND_APPROVAL,
+        NeedsYou::Check(check) if check.file.as_str().starts_with(".jamgoblin/tasks/") => {
+            words::KIND_TASK
+        }
+        NeedsYou::Check(check) if check.file.as_str().starts_with(".jamgoblin/decisions/") => {
+            words::KIND_DECISION
+        }
+        NeedsYou::Check(_) | NeedsYou::Blocked(_) => words::KIND_FILE,
+    }
+}
+
+/// "1 decision and 3 files": what waits, counted by kind.
+pub fn kind_count(items: &[NeedsYou<'_>], tool_missing: bool) -> String {
+    let mut counts: Vec<([&str; 2], usize)> = Vec::new();
+    if tool_missing {
+        counts.push((words::KIND_TOOL, 1));
+    }
+    for item in items {
+        let kind = kind(item);
+        match counts.iter_mut().find(|(seen, _)| *seen == kind) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((kind, 1)),
+        }
+    }
+    let parts: Vec<String> = counts
+        .iter()
+        .map(|([one, many], count)| format!("{count} {}", if *count == 1 { one } else { many }))
+        .collect();
+    match parts.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} {} {last}", rest.join(", "), words::AND),
+        None => String::new(),
+    }
+}
+
+/// A task title without its department's own name: "Second opinion on movement" is "Movement"
+/// under the Second opinion figure.
+pub fn short_title(department: Department, title: &str) -> String {
+    let name = crate::views::department_name(department);
+    let rest = title
+        .get(..name.len())
+        .filter(|head| head.eq_ignore_ascii_case(name))
+        .and_then(|_| title.get(name.len()..))
+        .map(|rest| {
+            let rest = rest.trim_start();
+            ["on ", "of ", "for ", ": "]
+                .iter()
+                .find_map(|word| rest.strip_prefix(word))
+                .unwrap_or(rest)
+                .trim_start()
+        })
+        .filter(|rest| !rest.is_empty());
+    rest.map_or_else(
+        || title.to_owned(),
+        |rest| {
+            let mut chars = rest.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        },
+    )
+}
+
 fn slug_title(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name.split('.').next().unwrap_or(name);
