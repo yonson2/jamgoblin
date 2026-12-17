@@ -97,7 +97,7 @@ fn board_columns_follow_dependencies() {
     let columns: Vec<Column> = project
         .tasks
         .iter()
-        .map(|entry| board_column(entry.ok().unwrap(), &project))
+        .map(|entry| board_column(entry.ok().unwrap(), &project.tasks, &project.decisions))
         .collect();
     assert_eq!(
         columns,

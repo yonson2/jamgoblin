@@ -1,0 +1,250 @@
+//! The app state that views read. Only `ServiceClient` events and user actions change it.
+
+pub mod chat;
+pub mod project;
+pub mod run;
+pub mod tools;
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui_kit::{AppContext as _, Context, Entity};
+use jg_protocol::jg_domain::common::{ProjectId, RunId};
+use jg_protocol::{CommandBody, PushEvent, ReplyBody};
+
+use crate::app_settings::AppSettings;
+use crate::clock::AnimationClock;
+use crate::models::project::ProjectModel;
+use crate::models::tools::ToolsModel;
+use crate::service_client::{ClientEvent, DataSource, Failure, ServiceClient, reply_body};
+use crate::words;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    Connecting,
+    Connected,
+    Reconnecting,
+    Failed(Failure),
+}
+
+/// A problem that replaces the whole window with one message and one action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorScreen {
+    DamagedInstall,
+    NewerFormat,
+}
+
+pub struct AppState {
+    pub connection: Connection,
+    pub project: Option<Entity<ProjectModel>>,
+    pub tools: ToolsModel,
+    pub notice: Option<String>,
+    pub error: Option<ErrorScreen>,
+    pub clock: AnimationClock,
+    pub settings: AppSettings,
+    /// Where `settings` is saved. `None` in tests.
+    pub config_folder: Option<PathBuf>,
+    pub source: Rc<dyn DataSource>,
+    client: Option<ServiceClient>,
+    /// The project opened last, until its first snapshot arrives.
+    opening: Option<ProjectId>,
+}
+
+impl AppState {
+    pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
+        Self {
+            connection: Connection::Connecting,
+            project: None,
+            tools: ToolsModel::default(),
+            notice: None,
+            error: None,
+            clock,
+            settings,
+            config_folder: None,
+            source,
+            client: None,
+            opening: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_client(mut self, client: ServiceClient, config_folder: PathBuf) -> Self {
+        self.client = Some(client);
+        self.config_folder = Some(config_folder);
+        self
+    }
+
+    /// For tests and screens that start from a loaded project.
+    pub fn set_project(&mut self, project: ProjectModel, cx: &mut Context<Self>) {
+        self.connection = Connection::Connected;
+        self.project = Some(cx.new(|_| project));
+        cx.notify();
+    }
+
+    pub fn on_event(&mut self, event: ClientEvent, cx: &mut Context<Self>) {
+        match event {
+            ClientEvent::Connected => self.connection = Connection::Connected,
+            ClientEvent::Reconnecting => self.connection = Connection::Reconnecting,
+            ClientEvent::Failed(failure) => {
+                self.connection = Connection::Failed(failure);
+                self.error = Some(ErrorScreen::DamagedInstall);
+            }
+            ClientEvent::Push(push) => self.on_push(*push, cx),
+        }
+        cx.notify();
+    }
+
+    fn on_push(&mut self, push: PushEvent, cx: &mut Context<Self>) {
+        match push {
+            PushEvent::Snapshot { project, snapshot } => match &self.project {
+                Some(model) if model.read(cx).id == project => {
+                    model.update(cx, |model, cx| {
+                        model.apply_snapshot(*snapshot);
+                        cx.notify();
+                    });
+                }
+                _ if self.opening.as_ref() == Some(&project) => {
+                    self.opening = None;
+                    self.project =
+                        Some(cx.new(|_| ProjectModel::from_snapshot(project, *snapshot)));
+                }
+                _ => {}
+            },
+            PushEvent::RunEvent {
+                project,
+                log,
+                index,
+                line,
+            } => self.update_project(&project, cx, |model| {
+                model.apply_run_event(&log, index, &line);
+            }),
+            PushEvent::ReplayRestart { project } => {
+                self.update_project(&project, cx, ProjectModel::restart);
+            }
+            PushEvent::RuntimeStatus { .. } => self.tools.apply(&push),
+            PushEvent::ServiceNotice { text } => self.notice = Some(text),
+        }
+    }
+
+    fn update_project(
+        &self,
+        id: &ProjectId,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut ProjectModel),
+    ) {
+        if let Some(model) = &self.project
+            && model.read(cx).id == *id
+        {
+            model.update(cx, |model, cx| {
+                change(model);
+                cx.notify();
+            });
+        }
+    }
+
+    /// Opens a project and subscribes to it. The project shows when its first snapshot arrives.
+    pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let path = std::path::absolute(&path).unwrap_or(path);
+        cx.spawn(async move |this, cx| {
+            let opened = reply_body(
+                client
+                    .command(CommandBody::OpenProject { path: path.clone() })
+                    .await,
+            );
+            let project = match opened {
+                Ok(ReplyBody::Opened { project }) => project,
+                Ok(_) => return,
+                Err(reason) => {
+                    let _ = this.update(cx, |this, cx| this.open_failed(&reason, cx));
+                    return;
+                }
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.opening = Some(project.clone());
+                this.settings.add_recent(&path);
+                this.save_settings();
+                cx.notify();
+            });
+            let _ = client.command(CommandBody::Subscribe { project }).await;
+        })
+        .detach();
+    }
+
+    fn open_failed(&mut self, reason: &str, cx: &mut Context<Self>) {
+        // The store's text for `NewerSchema` asks to update Jam Goblin.
+        if reason.contains("schema version") {
+            self.error = Some(ErrorScreen::NewerFormat);
+        } else {
+            self.notice = Some(format!("{}: {reason}", words::OPEN_FAILED));
+        }
+        cx.notify();
+    }
+
+    pub fn save_settings(&self) {
+        if let Some(folder) = &self.config_folder
+            && let Err(error) = self.settings.save(folder)
+        {
+            eprintln!("jamgoblin: cannot save the settings: {error}");
+        }
+    }
+
+    /// Loads the history of a run once, with `ReadLog`.
+    pub fn load_run_history(&self, run: RunId, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let (id, log, end) = {
+            let model = project.read(cx);
+            let Some(run) = model.run(&run) else {
+                return;
+            };
+            if run.history.is_some() {
+                return;
+            }
+            (
+                model.id.clone(),
+                run.summary.cursor.log.clone(),
+                run.history_end,
+            )
+        };
+        let source = Rc::clone(&self.source);
+        cx.spawn(async move |_, cx| {
+            let lines = source.read_log(&id, &log, 0, end).await.unwrap_or_default();
+            project.update(cx, |model, cx| {
+                if let Some(run) = model.run_mut(&run) {
+                    run.set_history(&lines);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Loads the producer chat's history once, with `ReadLog`.
+    pub fn load_chat_history(&self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let (id, log, end) = {
+            let model = project.read(cx);
+            let Some(chat) = model.chat.as_ref().filter(|chat| !chat.loaded) else {
+                return;
+            };
+            (model.id.clone(), chat.cursor.log.clone(), chat.history_end)
+        };
+        let source = Rc::clone(&self.source);
+        cx.spawn(async move |_, cx| {
+            let lines = source.read_log(&id, &log, 0, end).await.unwrap_or_default();
+            project.update(cx, |model, cx| {
+                if let Some(chat) = model.chat.as_mut().filter(|chat| !chat.loaded) {
+                    chat.set_history(&lines);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}

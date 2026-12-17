@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::check::CheckFailure;
 pub use crate::common::TaskId;
 use crate::common::{
-    Date, ItemRef, ProjectData, RelPath, TomlWriter, date_from_toml, field_error, format_date,
+    Date, Entry, ItemRef, RelPath, TomlWriter, date_from_toml, field_error, format_date,
     parse_markdown,
 };
-use crate::decision::DecisionStatus;
+use crate::decision::{Decision, DecisionStatus};
 use crate::frontmatter;
 use crate::review::ReviewPoint;
 
@@ -101,26 +101,29 @@ pub fn write_task(task: &Task) -> String {
 }
 
 /// True when the item exists and is done (a task) or decided (a decision).
-pub fn is_finished(item: ItemRef, data: &ProjectData) -> bool {
+pub fn is_finished(item: ItemRef, tasks: &[Entry<Task>], decisions: &[Entry<Decision>]) -> bool {
     match item {
-        ItemRef::Task(id) => data
-            .tasks
+        ItemRef::Task(id) => tasks
             .iter()
             .filter_map(|entry| entry.ok())
             .any(|task| task.id == id && task.status == TaskStatus::Done),
-        ItemRef::Decision(id) => data
-            .decisions
+        ItemRef::Decision(id) => decisions
             .iter()
             .filter_map(|entry| entry.ok())
             .any(|decision| decision.id == id && decision.status() == DecisionStatus::Decided),
     }
 }
 
-pub fn board_column(task: &Task, data: &ProjectData) -> Column {
+pub fn board_column(task: &Task, tasks: &[Entry<Task>], decisions: &[Entry<Decision>]) -> Column {
     match task.status {
         TaskStatus::Active => Column::Active,
         TaskStatus::Done => Column::Done,
-        TaskStatus::Open if task.depends_on.iter().all(|&item| is_finished(item, data)) => {
+        TaskStatus::Open
+            if task
+                .depends_on
+                .iter()
+                .all(|&item| is_finished(item, tasks, decisions)) =>
+        {
             Column::Ready
         }
         TaskStatus::Open => Column::Blocked,

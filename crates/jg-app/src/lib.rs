@@ -1,30 +1,39 @@
+//! The Jam Goblin desktop app. It reads and changes nothing on disk except its own settings:
+//! everything comes from `jamgoblind` through `ServiceClient`.
+
+pub mod app_settings;
 pub mod audio;
+pub mod clock;
+pub mod models;
+pub mod service_client;
+pub mod views;
+pub mod words;
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Instant;
 
 use audio::{Audio, AudioMode};
-use gpui_kit::component::label::Label;
-use gpui_kit::{
-    AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, TaskExt as _,
-    Window, WindowOptions, div,
-};
+use gpui_kit::{AppContext as _, TaskExt as _, WindowOptions};
+use jg_protocol::BUILD;
+use jg_protocol::paths::{Folders, SocketName, service_socket};
 
-#[derive(Clone, Copy, Debug)]
+use crate::app_settings::AppSettings;
+use crate::clock::AnimationClock;
+use crate::models::AppState;
+use crate::service_client::{ClientConfig, ServiceClient};
+use crate::views::root::RootView;
+
+#[derive(Clone, Debug)]
 pub struct AppConfig {
+    pub open: Option<PathBuf>,
+    pub socket: Option<String>,
+    pub home: Option<PathBuf>,
+    pub pin_clock_ms: Option<u64>,
     pub audio: AudioMode,
-}
-
-struct MainWindow {
-    _audio: Audio,
-}
-
-impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Label::new("Jam Goblin"))
-    }
+    /// `JAMGOBLIN_TIMING=1`: the process start, to log the time to the first frame.
+    pub timing: Option<Instant>,
+    pub local_offset: time::UtcOffset,
 }
 
 pub fn run(config: AppConfig) {
@@ -32,9 +41,61 @@ pub fn run(config: AppConfig) {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            let folders = Folders::new(config.home.clone());
+            let socket = match &config.socket {
+                Some(name) if cfg!(windows) => SocketName::Pipe(name.clone()),
+                Some(path) => SocketName::Unix(PathBuf::from(path)),
+                None => service_socket(&folders, BUILD),
+            };
+            let service_program = std::env::current_exe()
+                .ok()
+                .and_then(|exe| {
+                    exe.parent()
+                        .map(|dir| dir.join(format!("jamgoblind{}", std::env::consts::EXE_SUFFIX)))
+                })
+                .unwrap_or_default();
+            let (client, mut events) = ServiceClient::start(ClientConfig {
+                socket,
+                socket_arg: config.socket.clone(),
+                service_program,
+            });
+            let settings = AppSettings::load(&folders.config);
+            let clock = config.pin_clock_ms.map_or_else(
+                || AnimationClock::running(config.local_offset),
+                AnimationClock::pinned,
+            );
+            let open = config
+                .open
+                .clone()
+                .or_else(|| settings.recent.first().cloned());
+            let source = Rc::new(client.clone());
+            let state = cx.new(|cx| {
+                let mut state = AppState::new(clock, settings, source)
+                    .with_client(client, folders.config.clone());
+                if let Some(path) = open {
+                    state.open(path, cx);
+                }
+                state
+            });
+            let events_state = state.clone();
+            cx.spawn(async move |cx| {
+                while let Some(event) = events.recv().await {
+                    events_state.update(cx, |state, cx| state.on_event(event, cx));
+                }
+            })
+            .detach();
             let audio = Audio::new(config.audio);
-            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
-                cx.new(|_| MainWindow { _audio: audio })
+            let timing = config.timing;
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                if let Some(started) = timing {
+                    window.on_next_frame(move |_, _| {
+                        eprintln!(
+                            "jamgoblin: first frame after {} ms",
+                            started.elapsed().as_millis()
+                        );
+                    });
+                }
+                cx.new(|cx| RootView::new(state, audio, cx))
             })
             .detach_and_log_err(cx);
         });

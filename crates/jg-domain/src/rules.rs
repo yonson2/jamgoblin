@@ -37,7 +37,9 @@ pub fn check(data: &ProjectData) -> Vec<CheckFailure> {
                     None,
                     format!("depends on {item}, which does not exist"),
                 ));
-            } else if task.status == TaskStatus::Active && !is_finished(item, data) {
+            } else if task.status == TaskStatus::Active
+                && !is_finished(item, &data.tasks, &data.decisions)
+            {
                 failures.push(CheckFailure::new(
                     &entry.path,
                     None,

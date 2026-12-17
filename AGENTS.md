@@ -36,7 +36,13 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |
 | `just fixtures-check` | `cargo test -p jg-store --test fixtures` |
 
-`JAMGOBLIN_AUDIO=none` starts the app without an audio device.
+App (`jamgoblin [--open <path>] [--socket <name>]`) environment, read once in `main`:
+- `JAMGOBLIN_AUDIO=none` starts the app without an audio device.
+- `JAMGOBLIN_HOME`: as for the service. The app keeps `<config>/settings.toml` there.
+- `JAMGOBLIN_PIN_CLOCK_MS=<ms>` pins the animation clock and shows times in UTC.
+- `JAMGOBLIN_TIMING=1` prints the time to the first frame on stderr.
+
+The app starts `jamgoblind` from its own folder when no service answers, so build both (`just shots` does).
 
 ## Service
 

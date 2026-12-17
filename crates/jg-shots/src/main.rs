@@ -30,11 +30,23 @@ fn main() -> Result<()> {
     }
     let out = root.join("shots").join(OS);
     std::fs::create_dir_all(&out)?;
-    capture(&app, &out.join("window.png"))
+    // A fresh home: the app keeps its settings there, and the service its socket and logs.
+    let home = std::env::temp_dir().join(format!("jamgoblin-shots-{}", std::process::id()));
+    let fake_claude = root.join("fixtures/_bin").join(if cfg!(windows) {
+        "claude.cmd"
+    } else {
+        "claude"
+    });
+    let result = capture(&app, &home, &fake_claude, &out.join("window.png"));
+    let _ = std::fs::remove_dir_all(&home);
+    result
 }
 
-fn capture(app: &Path, png: &Path) -> Result<()> {
+fn capture(app: &Path, home: &Path, fake_claude: &Path, png: &Path) -> Result<()> {
     let mut child = Command::new(app)
+        .env("JAMGOBLIN_HOME", home)
+        .env("JAMGOBLIN_CLAUDE_PATH", fake_claude)
+        .env("JAMGOBLIN_PIN_CLOCK_MS", "60000")
         .env("GPUI_KIT_DRIVER", "stdin")
         .env("GPUI_KIT_DRIVER_SIZE", "1200x800")
         .env("JAMGOBLIN_AUDIO", "none")
@@ -48,6 +60,8 @@ fn capture(app: &Path, png: &Path) -> Result<()> {
 
     let path = PathBuf::from(png);
     for command in [
+        "frame 3".to_string(),
+        "wait 1500".to_string(),
         "frame 3".to_string(),
         format!("screenshot {}", quote(&path)),
     ] {

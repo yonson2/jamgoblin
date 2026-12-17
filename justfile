@@ -25,5 +25,5 @@ fixtures-check:
 
 # Build the debug app with the GPUI Kit driver and save screenshots to shots/<os>/.
 shots:
-    cargo build -p jg-app --features driver
+    cargo build -p jg-service -p jg-app --features jg-app/driver
     cargo run -p jg-shots

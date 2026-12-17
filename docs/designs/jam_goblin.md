@@ -1390,7 +1390,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       | done | done | Done: `<task title>` |
       | no run | idle | Idle |
 
-    - **Several runs in one department.** The department shows its most urgent run, in this order: waiting, paused, working, failed, done. Ties go to the latest start. The status line adds "+N more" when N > 0.
+    - **Several runs in one department.** The department shows its most urgent run, in this order: waiting, paused, working, failed, done. Ties go to the latest start. The status line adds "+N more" when N > 0, where N counts the other runs that are still working, waiting or paused (step 4a: finished runs only added noise, such as "Done: Chat with you +2 more").
 
 #### 39. `./crates/jg-app/src/clock.rs` (Create)
 
