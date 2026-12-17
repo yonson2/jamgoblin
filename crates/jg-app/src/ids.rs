@@ -62,6 +62,10 @@ pub fn blocked(path: &RelPath) -> String {
     format!("blocked-{path}")
 }
 
+pub fn approval(id: TaskId) -> String {
+    format!("approval-{id}")
+}
+
 pub fn approve(id: TaskId) -> String {
     format!("approve-{id}")
 }

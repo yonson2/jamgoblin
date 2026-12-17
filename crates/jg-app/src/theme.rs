@@ -63,7 +63,6 @@ const COLOURS: &[(&str, &[&str])] = &[
             "secondary.hover.background",
             "table.row.border",
             "title_bar.border",
-            "switch.background",
         ],
     ),
     (
@@ -85,6 +84,7 @@ const COLOURS: &[(&str, &[&str])] = &[
             "muted.foreground",
             "tab.foreground",
             "table.head.foreground",
+            "switch.background",
         ],
     ),
     (

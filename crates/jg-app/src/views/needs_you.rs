@@ -6,6 +6,7 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::theme::Theme;
+use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
@@ -15,11 +16,11 @@ use jg_protocol::jg_domain::decision::Decision;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{NeedsYou, ProjectModel, blocker_words};
+use crate::models::project::{NeedsYou, ProjectModel, blocker_words, verdict_word};
 use crate::views::Screen;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, card, counted_title, empty_state, file_name, folder, open_button, page,
-    pill,
+    pill, verdict_tone,
 };
 use crate::words;
 
@@ -30,37 +31,110 @@ pub struct NeedsYouView {
 }
 
 impl RenderOnce for NeedsYouView {
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let no_tool = self.state.read(cx).tools.none_found();
         let project = self.project.read(cx);
-        let (mut decisions, mut checks, mut blocked) = (Vec::new(), Vec::new(), Vec::new());
+        let mut sections: [(&str, Vec<AnyElement>); 5] = [
+            (words::AGENT_TOOL, Vec::new()),
+            (words::DECISIONS, Vec::new()),
+            (words::APPROVALS, Vec::new()),
+            (words::FILES_TO_FIX, Vec::new()),
+            (words::BLOCKED_FROM_SALE, Vec::new()),
+        ];
+        if no_tool {
+            sections[0].1.push(
+                problem_card(
+                    ids::NEEDS_AGENT_TOOL.to_owned(),
+                    words::INSTALL_AGENT_TOOL.to_owned(),
+                    IconName::TriangleAlert,
+                    div().child(words::INSTALL_AGENT_TOOL),
+                    words::NEEDS_AGENT_TOOL.to_owned(),
+                    (Tone::Warning, None),
+                    &theme,
+                )
+                .child(footer(
+                    None,
+                    open_button(
+                        "needs-you-open-settings",
+                        words::OPEN_SETTINGS,
+                        Screen::Settings,
+                        &self.state,
+                    ),
+                    &theme,
+                ))
+                .into_any_element(),
+            );
+        }
         for item in project.needs_you() {
             match item {
-                NeedsYou::Decision(decision) => decisions.push(decision_card(decision, &theme)),
+                NeedsYou::Decision(decision) => sections[1].1.push(decision_card(decision, &theme)),
+                NeedsYou::Approval(task) => {
+                    let verdict = project.verdict(task.id);
+                    let tone = verdict.map_or(Tone::Neutral, verdict_tone);
+                    let verdict = verdict.map_or("", verdict_word);
+                    sections[2].1.push(
+                        problem_card(
+                            ids::approval(task.id),
+                            format!("{}: {}", task.title, verdict),
+                            if tone == Tone::Good {
+                                IconName::CircleCheck
+                            } else {
+                                IconName::TriangleAlert
+                            },
+                            div().child(task.title.clone()),
+                            format!("{verdict}."),
+                            (tone, Some(words::APPROVE_NEXT)),
+                            &theme,
+                        )
+                        .child(footer(
+                            Some(words::APPROVE_NEXT),
+                            open_button(
+                                format!("approval-open-{}", task.id),
+                                words::OPEN_TASKS,
+                                Screen::Tasks,
+                                &self.state,
+                            ),
+                            &theme,
+                        ))
+                        .into_any_element(),
+                    );
+                }
                 NeedsYou::Check(check) => {
                     let place = match check.line {
                         Some(line) => format!("{} ({} {line})", check.file, words::LINE),
                         None => check.file.to_string(),
                     };
+                    let shown = match check.line {
+                        Some(line) => {
+                            format!(
+                                "{} ({} {line})",
+                                short_path(check.file.as_str()),
+                                words::LINE
+                            )
+                        }
+                        None => short_path(check.file.as_str()),
+                    };
                     let (title, effect) = project.check_words(check);
-                    let id = ids::check(checks.len());
-                    checks.push(
+                    let id = ids::check(sections[3].1.len());
+                    sections[3].1.push(
                         problem_card(
-                            id,
+                            id.clone(),
                             format!("{place}: {}", sentence(&check.problem)),
+                            IconName::TriangleAlert,
                             div().child(title),
                             effect.to_owned(),
-                            words::CHECK_ACTION,
-                            Tone::Warning,
+                            (Tone::Warning, Some(words::CHECK_ACTION)),
                             &theme,
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .truncate()
-                                .child(format!("{place} · {}", check.problem)),
+                                .child(format!("{shown} · {}", check.problem)),
                         )
+                        .child(footer(None, ask_button(&id), &theme))
                         .into_any_element(),
                     );
                 }
@@ -69,10 +143,12 @@ impl RenderOnce for NeedsYouView {
                         continue;
                     };
                     let (why, action) = blocker_words(reason);
-                    blocked.push(
+                    let id = ids::blocked(&asset.media);
+                    sections[4].1.push(
                         problem_card(
-                            ids::blocked(&asset.media),
+                            id.clone(),
                             format!("{}: {why}", asset.media),
+                            IconName::Lock,
                             div()
                                 .flex()
                                 .items_baseline()
@@ -86,17 +162,17 @@ impl RenderOnce for NeedsYouView {
                                         .child(folder(&asset.media)),
                                 ),
                             format!("{why}."),
-                            action,
-                            Tone::Danger,
+                            (Tone::Danger, Some(action)),
                             &theme,
                         )
+                        .child(footer(Some(action), ask_button(&id), &theme))
                         .into_any_element(),
                     );
                 }
             }
         }
         let mut page = page("needs-you", words::NEEDS_YOU_SCREEN);
-        if decisions.is_empty() && checks.is_empty() && blocked.is_empty() {
+        if sections.iter().all(|(_, items)| items.is_empty()) {
             return page.child(empty_state(
                 ids::NOTHING_NEEDS_YOU,
                 words::NOTHING_NEEDS_YOU,
@@ -111,11 +187,7 @@ impl RenderOnce for NeedsYouView {
                 &theme,
             ));
         }
-        for (title, items) in [
-            (words::DECISIONS, decisions),
-            (words::FILES_TO_FIX, checks),
-            (words::BLOCKED_FROM_SALE, blocked),
-        ] {
+        for (title, items) in sections {
             if !items.is_empty() {
                 page = page.child(
                     div()
@@ -132,59 +204,85 @@ impl RenderOnce for NeedsYouView {
     }
 }
 
-/// A card with a coloured left edge.
-fn edged(id: String, tone: Tone, theme: &Theme) -> gpui_kit::Stateful<Div> {
-    card(theme)
+/// A card with a tone icon beside its text.
+fn problem_card(
+    id: String,
+    label: String,
+    icon: IconName,
+    title: Div,
+    why: String,
+    (tone, description): (Tone, Option<&'static str>),
+    theme: &Theme,
+) -> impl gpui_kit::ParentElement + IntoElement {
+    let card = card(theme)
         .id(SharedString::from(id))
-        .relative()
-        .overflow_hidden()
+        .role(Role::Group)
+        .test_support()
+        .aria_label(label);
+    let card = match description {
+        Some(description) => card.aria_description(description),
+        None => card,
+    };
+    card.relative()
         .flex()
         .flex_col()
         .gap_1()
-        .pl_5()
+        .pl(px(44.))
         .pr_4()
         .py_3()
         .child(
             div()
                 .absolute()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .w(px(4.))
-                .rounded_l_lg()
-                .bg(tone.color(theme)),
+                .left(px(16.))
+                .top(px(14.))
+                .child(Icon::new(icon).size(px(16.)).text_color(tone.color(theme))),
         )
-}
-
-/// A problem in plain words, and one suggested action.
-fn problem_card(
-    id: String,
-    label: String,
-    title: Div,
-    why: String,
-    action: &'static str,
-    tone: Tone,
-    theme: &Theme,
-) -> impl gpui_kit::ParentElement + IntoElement {
-    edged(id, tone, theme)
-        .role(Role::Group)
-        .test_support()
-        .aria_label(label)
-        .aria_description(action)
         .child(title.font_weight(FontWeight::SEMIBOLD))
         .child(why)
+}
+
+/// The next step in words, and a button for it.
+fn footer(next: Option<&'static str>, button: Button, theme: &Theme) -> Div {
+    div()
+        .mt_1()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
         .child(
             div()
-                .flex()
-                .gap_1()
+                .flex_1()
+                .min_w_0()
                 .text_color(theme.muted_foreground)
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("{}:", words::NEXT)),
-                )
-                .child(action),
+                .children(next.map(|next| format!("{}: {next}.", words::NEXT))),
         )
+        .child(button)
+}
+
+fn ask_button(id: &str) -> Button {
+    Button::new(SharedString::from(format!("{id}-ask")))
+        .outline()
+        .small()
+        .label(words::ASK_PRODUCER)
+        .tooltip(words::NEEDS_AGENTS)
+        .disabled(true)
+}
+
+/// Long file names (record hashes) shortened: `b63eb418…f.toml`.
+fn short_path(path: &str) -> String {
+    path.split('/')
+        .map(|part| {
+            let chars: Vec<char> = part.chars().collect();
+            if chars.len() > 40 {
+                let head: String = chars[..8].iter().collect();
+                let tail: String = chars[chars.len() - 10..].iter().collect();
+                format!("{head}…{tail}")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn radio(on: bool, theme: &Theme) -> Div {
@@ -248,7 +346,12 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                     ),
             )
     });
-    edged(ids::decision(decision.id), Tone::Good, theme)
+    card(theme)
+        .id(SharedString::from(ids::decision(decision.id)))
+        .flex()
+        .flex_col()
+        .px_5()
+        .py_4()
         .gap_3()
         .role(Role::Group)
         .test_support()

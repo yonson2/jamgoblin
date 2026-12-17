@@ -179,10 +179,8 @@ impl Render for RootView {
         let screen = state.screen;
         let reconnecting = state.connection == Connection::Reconnecting;
         let notice = state.notice.clone();
-        let (title, needs_you) = {
-            let project = project.read(cx);
-            (project.title().to_owned(), project.needs_you().len())
-        };
+        let title = project.read(cx).title().to_owned();
+        let needs_you = state.needs_you_count(cx);
         let mut main = div().flex_1().h_full().flex().flex_col().min_w_0();
         if reconnecting {
             main = main.child(banner(words::RECONNECTING.to_owned(), &theme));

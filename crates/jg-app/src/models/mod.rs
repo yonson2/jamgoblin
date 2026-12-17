@@ -8,7 +8,7 @@ pub mod tools;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::{AppContext as _, Context, Entity};
+use gpui_kit::{App, AppContext as _, Context, Entity};
 use jg_protocol::jg_domain::common::{ProjectId, RunId};
 use jg_protocol::{CommandBody, PushEvent, ReplyBody};
 
@@ -55,6 +55,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// What waits for the director: the project's list, and a missing agent tool.
+    pub fn needs_you_count(&self, cx: &App) -> usize {
+        self.project
+            .as_ref()
+            .map_or(0, |project| project.read(cx).needs_you().len())
+            + usize::from(self.tools.none_found())
+    }
+
     pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
         Self {
             screen: Screen::default(),

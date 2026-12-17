@@ -13,7 +13,7 @@ use jg_app::ids;
 use jg_app::models::AppState;
 use jg_app::models::project::{
     COLUMNS, CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel,
-    badge_word, blocker_words, column_word, media_kind,
+    badge_word, blocker_words, column_word, media_kind, verdict_word,
 };
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
@@ -537,7 +537,12 @@ fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
-    for name in ["decision-waiting", "check-failed", "export-blocked"] {
+    for name in [
+        "decision-waiting",
+        "check-failed",
+        "export-blocked",
+        "review-findings",
+    ] {
         let (window, state) = open(cx, name);
         show(cx, window, &state, Screen::NeedsYou);
         let model = project(name);
@@ -547,6 +552,15 @@ fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
                 NeedsYou::Decision(decision) => {
                     (ids::decision(decision.id), decision.title.clone(), None)
                 }
+                NeedsYou::Approval(task) => (
+                    ids::approval(task.id),
+                    format!(
+                        "{}: {}",
+                        task.title,
+                        verdict_word(model.verdict(task.id).unwrap())
+                    ),
+                    Some(jg_app::words::APPROVE_NEXT),
+                ),
                 NeedsYou::Check(check) => {
                     checks += 1;
                     (

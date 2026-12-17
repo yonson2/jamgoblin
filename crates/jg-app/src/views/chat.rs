@@ -1,17 +1,20 @@
 //! The producer chat: the chat log, the reply as it streams, and the input (disabled in M1).
 
+use std::fmt::Write as _;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, relative,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::ids;
@@ -23,13 +26,21 @@ use crate::words;
 pub struct ChatView {
     state: Entity<AppState>,
     input: Entity<InputState>,
+    scroll: ScrollHandle,
+    /// Messages shown at the last render: a new one scrolls the log down.
+    shown: usize,
 }
 
 impl ChatView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::CHAT_PLACEHOLDER));
-        Self { state, input }
+        Self {
+            state,
+            input,
+            scroll: ScrollHandle::new(),
+            shown: 0,
+        }
     }
 }
 
@@ -47,20 +58,12 @@ fn message(id: &str, who: &'static str, text: String, fade: bool, theme: &Theme)
         .px_4()
         .py_2p5()
         .rounded_xl();
-    let bubble = if director {
-        bubble.bg(theme.accent)
+    let bubble = if !director {
+        bubble.bg(theme.muted)
+    } else if theme.mode.is_dark() {
+        bubble.bg(theme.primary.opacity(0.3))
     } else {
-        bubble
-            .bg(theme.popover)
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
-                    .child(who),
-            )
+        bubble.bg(theme.accent)
     };
     div()
         .flex()
@@ -75,10 +78,17 @@ impl Render for ChatView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let project = self.state.read(cx).project.clone();
-        let needs_you = project
-            .as_ref()
-            .map_or(0, |project| project.read(cx).needs_you().len());
+        let state = self.state.read(cx);
+        let project = state.project.clone();
+        let needs_you = state.needs_you_count(cx);
+        let no_tool = state.tools.none_found();
+        let first = project.as_ref().and_then(|project| {
+            let project = project.read(cx);
+            project
+                .needs_you()
+                .first()
+                .map(|item| project.needs_you_title(item))
+        });
         let mut log: Vec<AnyElement> = Vec::new();
         if let Some(chat) = project
             .as_ref()
@@ -108,21 +118,17 @@ impl Render for ChatView {
                 ));
             }
         }
+        if log.len() != self.shown {
+            self.shown = log.len();
+            self.scroll.scroll_to_bottom();
+        }
         let log = if log.is_empty() {
-            let action = (needs_you > 0).then(|| {
-                open_button(
-                    "chat-open-needs-you",
-                    words::OPEN_NEEDS_YOU,
-                    Screen::NeedsYou,
-                    &self.state,
-                )
-            });
             empty_state(
                 "chat-empty",
                 words::NO_MESSAGES,
                 words::NO_MESSAGES_TEXT,
                 IconName::MessageSquare,
-                action,
+                None,
                 &theme,
             )
             .into_any_element()
@@ -137,19 +143,17 @@ impl Render for ChatView {
                 .into_any_element()
         };
         let strip = (needs_you > 0).then(|| {
-            let text = if needs_you == 1 {
-                format!("1 {}", words::THING_NEEDS_YOU)
-            } else {
-                format!("{needs_you} {}", words::THINGS_NEED_YOU)
-            };
-            notice(Tone::Danger, &theme)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(text),
-                )
+            let mut text = format!(
+                "{}: {}",
+                words::WAITING_FOR_YOU,
+                first.unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
+            );
+            if needs_you > 1 {
+                let _ = write!(text, " (+{} {})", needs_you - 1, words::AND_MORE);
+            }
+            notice(Tone::Warning, &theme)
+                .child(Icon::new(IconName::Inbox).size(px(16.)))
+                .child(div().flex_1().min_w_0().child(text))
                 .child(open_button(
                     "chat-strip-open-needs-you",
                     words::OPEN_NEEDS_YOU,
@@ -166,6 +170,7 @@ impl Render for ChatView {
             .child(
                 div()
                     .id("chat-log")
+                    .track_scroll(&self.scroll)
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
@@ -181,39 +186,44 @@ impl Render for ChatView {
                     .px_8()
                     .pt_3()
                     .pb_4()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
                     .border_t_1()
                     .border_color(theme.border)
-                    .children(strip)
                     .child(
                         div()
+                            .max_w(px(CONTENT_WIDTH))
                             .flex()
+                            .flex_col()
                             .gap_2()
+                            .children(strip)
                             .child(
                                 div()
-                                    .id(ids::CHAT_INPUT)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .tooltip(|window, cx| {
-                                        Tooltip::new(words::NEEDS_AGENTS).build(window, cx)
-                                    })
-                                    .child(Input::new(&self.input).disabled(true)),
+                                    .flex()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .id(ids::CHAT_INPUT)
+                                            .flex_1()
+                                            .min_w_0()
+                                            .tooltip(|window, cx| {
+                                                Tooltip::new(words::NEEDS_AGENTS).build(window, cx)
+                                            })
+                                            .child(Input::new(&self.input).disabled(true)),
+                                    )
+                                    .child(
+                                        Button::new(ids::CHAT_SEND)
+                                            .primary()
+                                            .label(words::SEND)
+                                            .tooltip(words::NEEDS_AGENTS)
+                                            .disabled(true),
+                                    ),
                             )
-                            .child(
-                                Button::new(ids::CHAT_SEND)
-                                    .primary()
-                                    .label(words::SEND)
-                                    .tooltip(words::NEEDS_AGENTS)
-                                    .disabled(true),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(words::NEEDS_AGENTS_HINT),
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                if no_tool {
+                                    words::NEEDS_TOOL_HINT
+                                } else {
+                                    words::NEEDS_AGENTS_HINT
+                                },
+                            )),
                     ),
             )
     }

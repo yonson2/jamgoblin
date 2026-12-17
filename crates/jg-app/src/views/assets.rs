@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, RenderImage, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Task, TestSupportExt as _, Window, div, img, px, relative,
+    Styled as _, StyledImage as _, Task, TestSupportExt as _, Window, div, img,
+    prelude::FluentBuilder as _, px, relative,
 };
 use jg_protocol::jg_domain::asset::AssetEntry;
 use jg_protocol::jg_domain::common::RelPath;
@@ -20,12 +21,14 @@ use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{MediaKind, badge_word, media_kind};
 use crate::studio::sprites::decode_png;
+use crate::views::Screen;
 use crate::views::parts::{
-    CONTENT_WIDTH, badge_tone, counted_title, empty_state, file_name, page, pill,
+    CONTENT_WIDTH, Tone, badge_tone, counted_title, empty_state, file_name, folder, notice,
+    open_button, page, pill,
 };
 use crate::words;
 
-const TILE: f32 = 160.;
+const TILE: f32 = 168.;
 const PLAY_WIDTH: f32 = 72.;
 
 enum Thumb {
@@ -181,20 +184,7 @@ impl AssetsView {
                     .truncate()
                     .child(file_name(&asset.media)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(place(&asset.media)),
-                    )
-                    .child(pill(badge, badge_tone(asset.badge), theme)),
-            )
+            .child(div().flex().child(pill(badge, tone(asset), theme)))
             .into_any_element()
     }
 
@@ -257,10 +247,10 @@ impl AssetsView {
                                 div()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(place(&path)),
+                                    .child(folder(&path)),
                             ),
                     )
-                    .child(pill(badge, badge_tone(asset.badge), &theme)),
+                    .child(pill(badge, tone(asset), &theme)),
             );
         let status = match (&self.notice, playing) {
             (Some((notice, text)), _) if *notice == path => Some((*text).to_owned()),
@@ -299,12 +289,14 @@ impl AssetsView {
     }
 }
 
-/// Where a file is: in the game, or a source it was made from.
-fn place(path: &RelPath) -> &'static str {
-    if path.is_in("game") {
-        words::IN_THE_GAME
+/// Blocked files are red. Source files are not sold, so their badge stays grey.
+fn tone(asset: &AssetEntry) -> Tone {
+    if asset.reason.is_some() {
+        Tone::Danger
+    } else if asset.media.is_in("game") {
+        badge_tone(asset.badge)
     } else {
-        words::SOURCE_FILE
+        Tone::Neutral
     }
 }
 
@@ -323,20 +315,27 @@ impl Render for AssetsView {
             .project
             .as_ref()
             .map_or_else(Vec::new, |project| project.read(cx).snapshot.assets.clone());
-        let (mut tiles, mut sounds) = (Vec::new(), Vec::new());
+        let mut groups: [(&str, Vec<AnyElement>, Vec<AnyElement>); 2] = [
+            (words::IN_THE_GAME, Vec::new(), Vec::new()),
+            (words::SOURCE_FILES, Vec::new(), Vec::new()),
+        ];
         for asset in &assets {
+            let group = &mut groups[usize::from(!asset.media.is_in("game"))];
             match media_kind(asset.media.as_str()) {
                 Some(MediaKind::Image) => {
                     self.load_thumb(&asset.media, cx);
-                    tiles.push(self.tile(asset, cx));
+                    group.1.push(self.tile(asset, cx));
                 }
-                Some(MediaKind::Sound) => sounds.push(self.sound(asset, cx)),
+                Some(MediaKind::Sound) => group.2.push(self.sound(asset, cx)),
                 None => {}
             }
         }
         let theme = cx.theme().clone();
         let mut page = page("assets", words::ASSETS);
-        if tiles.is_empty() && sounds.is_empty() {
+        if groups
+            .iter()
+            .all(|(_, tiles, sounds)| tiles.is_empty() && sounds.is_empty())
+        {
             return page.child(empty_state(
                 "assets-empty",
                 words::NO_ASSETS,
@@ -346,25 +345,49 @@ impl Render for AssetsView {
                 &theme,
             ));
         }
-        if !tiles.is_empty() {
+        let summary = self.state.read(cx).project.as_ref().and_then(|project| {
+            let project = project.read(cx);
+            let summary = project.rights_summary();
+            (project.game_files().next().is_some() && summary != words::READY_TO_SELL)
+                .then_some(summary)
+        });
+        if let Some(summary) = summary {
             page = page.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(counted_title(words::IMAGES, tiles.len(), &theme))
-                    .child(div().flex().flex_wrap().gap_4().children(tiles)),
+                notice(Tone::Danger, &theme)
+                    .max_w(px(CONTENT_WIDTH))
+                    .child(Icon::new(IconName::Lock).size(px(16.)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(format!("{summary}. {}", words::BLOCKED_TEXT)),
+                    )
+                    .child(open_button(
+                        "assets-open-rights",
+                        words::OPEN_USAGE_RIGHTS,
+                        Screen::Rights,
+                        &self.state,
+                    )),
             );
         }
-        if !sounds.is_empty() {
+        for (title, tiles, sounds) in groups {
+            let count = tiles.len() + sounds.len();
+            if count == 0 {
+                continue;
+            }
             page = page.child(
                 div()
                     .max_w(px(CONTENT_WIDTH))
                     .flex()
                     .flex_col()
-                    .gap_2()
-                    .child(counted_title(words::SOUNDS, sounds.len(), &theme))
-                    .children(sounds),
+                    .gap_3()
+                    .child(counted_title(title, count, &theme))
+                    .when(!tiles.is_empty(), |group| {
+                        group.child(div().flex().flex_wrap().gap_4().children(tiles))
+                    })
+                    .when(!sounds.is_empty(), |group| {
+                        group.child(div().flex().flex_col().gap_2().children(sounds))
+                    }),
             );
         }
         page

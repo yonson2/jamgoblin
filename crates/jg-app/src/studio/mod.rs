@@ -4,14 +4,15 @@
 pub mod character;
 pub mod sprites;
 
+use std::fmt::Write as _;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Task, TestSupportExt as _, Window, div, img, px,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Task, TestSupportExt as _, Window, div, img, px,
 };
 
 use crate::clock::AnimationClock;
@@ -20,17 +21,23 @@ use crate::models::AppState;
 use crate::models::project::{CharacterState, DEPARTMENTS};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
-use crate::views::parts::{Tone, chip, count_pill, notice, open_button, run_tone};
+use crate::views::parts::{Tone, chip, count_pill, dot, notice, open_button, page_title, run_tone};
 use crate::views::{Screen, department_name};
 use crate::words;
 use jg_protocol::jg_domain::task::Department;
 
-const LABEL_WIDTH: f32 = 240.;
+const LABEL_WIDTH: f32 = 200.;
 /// A label with a one-line status.
 const LABEL_HEIGHT: f32 = 50.;
 /// The least space between a label and the room's edge.
-const EDGE: f32 = 12.;
-const PAD: f32 = 24.;
+const EDGE: f32 = 8.;
+const PAD_X: f32 = 32.;
+const PAD_Y: f32 = 24.;
+/// The title row and a one-line notice, each with the gap under it.
+const TITLE_HEIGHT: f32 = 28. + 16.;
+const NOTICE_HEIGHT: f32 = 50. + 16.;
+/// How much of the room's top (the empty wall above the window) may be cut.
+const MAX_CROP: f32 = 0.035;
 
 pub struct StudioView {
     state: Entity<AppState>,
@@ -90,6 +97,7 @@ impl StudioView {
         department: Department,
         desired: CharacterState,
         scale: f32,
+        crop: f32,
         window: &mut Window,
     ) -> Option<(AnyElement, [f32; 2])> {
         let spec = self.store.manifest.character(department.as_str())?.clone();
@@ -110,6 +118,7 @@ impl StudioView {
         }
         let size = spec.display_size * scale;
         let [x, y] = spec.anchor.map(|value| value * scale);
+        let y = y - crop;
         let frames = self.store.frames(&spec.id, shown.state);
         let frame = frames
             .get(shown.frame as usize)
@@ -141,55 +150,92 @@ impl StudioView {
 }
 
 impl StudioView {
-    /// The line above the room: how many work, and what needs the director.
-    fn summary(&self, counts: [usize; 4], cx: &Context<Self>) -> AnyElement {
+    /// The title row with what runs, and a notice for what needs the director.
+    fn header(&self, counts: [usize; 3], cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
         let theme = cx.theme();
         let state = self.state.read(cx);
-        let (needs_you, paused) = state.project.as_ref().map_or((0, None), |project| {
+        let needs_you = state.needs_you_count(cx);
+        let (first, paused) = state.project.as_ref().map_or((None, None), |project| {
             let project = project.read(cx);
             (
-                project.needs_you().len(),
+                project
+                    .needs_you()
+                    .first()
+                    .map(|item| project.needs_you_title(item)),
                 project.paused_summary(state.clock.offset()),
             )
         });
-        let [working, paused_count, idle, done] = counts;
         let mut counts_row = div().flex().items_center().gap_4();
-        for (word, count, tone) in [
-            (words::WORKING, working, Tone::Good),
-            (words::PAUSED, paused_count, Tone::Warning),
-            (words::IDLE, idle, Tone::Neutral),
-            (words::DONE, done, Tone::Good),
-        ] {
+        for ((word, tone), count) in [
+            (words::WORKING, Tone::Good),
+            (words::PAUSED, Tone::Warning),
+            (words::DONE, Tone::Good),
+        ]
+        .into_iter()
+        .zip(counts)
+        {
             if count > 0 {
                 counts_row =
                     counts_row.child(chip(word, tone, theme).child(count_pill(count, theme)));
             }
         }
+        if counts.iter().all(|&count| count == 0) {
+            counts_row = counts_row.child(
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(words::NOTHING_RUNNING),
+            );
+        }
+        let title = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .child(page_title(words::STUDIO))
+            .child(counts_row)
+            .into_any_element();
         let alert = if needs_you > 0 {
-            let text = if needs_you == 1 {
-                format!("1 {}", words::THING_NEEDS_YOU)
+            let mut text = format!(
+                "{}: {}",
+                words::WAITING_FOR_YOU,
+                first
+                    .clone()
+                    .unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
+            );
+            if needs_you > 1 {
+                let _ = write!(text, " (+{} {})", needs_you - 1, words::AND_MORE);
+            }
+            let button = if first.is_some() {
+                open_button(
+                    "studio-open-needs-you",
+                    words::OPEN_NEEDS_YOU,
+                    Screen::NeedsYou,
+                    &self.state,
+                )
             } else {
-                format!("{needs_you} {}", words::THINGS_NEED_YOU)
+                open_button(
+                    "studio-open-settings",
+                    words::OPEN_SETTINGS,
+                    Screen::Settings,
+                    &self.state,
+                )
             };
             Some(
-                notice(Tone::Danger, theme)
+                notice(Tone::Warning, theme)
                     .id(ids::STUDIO_ALERT)
                     .role(Role::Alert)
                     .test_support()
                     .aria_label(text.clone())
+                    .child(Icon::new(IconName::Inbox).size(px(16.)))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .child(text),
                     )
-                    .child(open_button(
-                        "studio-open-needs-you",
-                        words::OPEN_NEEDS_YOU,
-                        Screen::NeedsYou,
-                        &self.state,
-                    )),
+                    .child(button)
+                    .into_any_element(),
             )
         } else {
             paused.map(|text| {
@@ -200,16 +246,10 @@ impl StudioView {
                     .aria_label(text.clone())
                     .child(Icon::new(IconName::Clock).size(px(16.)))
                     .child(div().flex_1().min_w_0().child(text))
+                    .into_any_element()
             })
         };
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(counts_row)
-            .children(alert)
-            .into_any_element()
+        (title, alert)
     }
 }
 
@@ -239,52 +279,51 @@ impl Render for StudioView {
             None => Vec::new(),
         };
         let Some(room_layer) = self.store.manifest.room.layers.first().cloned() else {
-            return div();
+            return div().into_any_element();
         };
-        let mut counts = [0; 4];
+        let mut counts = [0; 3];
         for (status, _) in &statuses {
             match status.character {
                 CharacterState::Working => counts[0] += 1,
-                CharacterState::Done => counts[3] += 1,
+                CharacterState::Done => counts[2] += 1,
                 _ if status.line.starts_with(words::PAUSED) => counts[1] += 1,
-                _ if status.line == words::IDLE => counts[2] += 1,
                 _ => {}
             }
         }
-        let summary = self.summary(counts, cx);
-        let has_alert = statuses.is_empty()
-            || self.state.read(cx).project.as_ref().is_some_and(|project| {
-                let project = project.read(cx);
-                !project.needs_you().is_empty() || project.paused_summary(clock.offset()).is_some()
-            });
+        let (title, alert) = self.header(counts, cx);
 
-        // The room fills the space under the summary, keeping its shape.
+        // The room fills the page width. When the window is short, the empty wall above the
+        // window is cut first, then the room gets smaller.
         let viewport = window.viewport_size();
         let room_w = f32::from(room_layer.width);
         let room_h = f32::from(room_layer.height);
-        let summary_h = if has_alert { 132. } else { 36. };
-        let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD;
-        let free_h = f32::from(viewport.height) - 2. * PAD - summary_h;
-        let scale = (free_w / room_w).min(free_h / room_h).max(0.1);
-        let at = |value: f32| -> Pixels { px(value * scale) };
+        let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD_X;
+        let above = TITLE_HEIGHT + if alert.is_some() { NOTICE_HEIGHT } else { 0. };
+        let free_h = f32::from(viewport.height) - 2. * PAD_Y - above;
+        let scale = (free_w / room_w)
+            .min(free_h / (room_h * (1. - MAX_CROP)))
+            .max(0.1);
+        let (room_width, full_height) = (room_w * scale, room_h * scale);
+        let crop = (full_height - free_h).clamp(0., full_height * MAX_CROP);
+        let room_height = full_height - crop;
 
         let theme = cx.theme().clone();
         let mut room = div()
             .relative()
-            .w(at(room_w))
-            .h(at(room_h))
+            .w(px(room_width))
+            .h(px(room_height))
             .flex_none()
-            .rounded_xl()
             .overflow_hidden()
             .border_1()
-            .border_color(theme.border);
+            .border_color(theme.muted_foreground.opacity(0.3));
         for image in self.store.room() {
             room = room.child(
                 img(image.clone())
                     .absolute()
-                    .top_0()
+                    .top(px(-crop))
                     .left_0()
-                    .size_full()
+                    .w(px(room_width))
+                    .h(px(full_height))
                     .object_fit(ObjectFit::Fill),
             );
         }
@@ -296,25 +335,27 @@ impl Render for StudioView {
                     .top_0()
                     .left_0()
                     .size_full()
-                    .bg(theme.background.opacity(0.45)),
+                    .bg(theme.background.opacity(0.6)),
             );
         }
 
-        let (room_width, room_height) = (room_w * scale, room_h * scale);
         for (slot, (&department, (status, tone))) in DEPARTMENTS.iter().zip(&statuses).enumerate() {
             let Some((character, [x, y])) =
-                self.spot(slot, department, status.character, scale, window)
+                self.spot(slot, department, status.character, scale, crop, window)
             else {
                 continue;
             };
-            let left =
-                (x - LABEL_WIDTH / 2.).clamp(EDGE, (room_width - LABEL_WIDTH - EDGE).max(EDGE));
+            // The label is centred on the figure, and narrower near the room's edges.
+            let half = (LABEL_WIDTH / 2.)
+                .min(x - EDGE)
+                .min(room_width - x - EDGE)
+                .max(40.);
             room = room.child(character).child(
                 div()
                     .absolute()
-                    .left(px(left))
-                    .top(px((y + 2.).min(room_height - LABEL_HEIGHT - EDGE)))
-                    .w(px(LABEL_WIDTH))
+                    .left(px(x - half))
+                    .top(px((y + 4.).min(room_height - LABEL_HEIGHT - 4.)))
+                    .w(px(2. * half))
                     .flex()
                     .justify_center()
                     .child(
@@ -323,7 +364,8 @@ impl Render for StudioView {
                             .role(Role::Status)
                             .test_support()
                             .aria_label(status.line.clone())
-                            .max_w(px(LABEL_WIDTH))
+                            .max_w_full()
+                            .min_w_0()
                             .px_2p5()
                             .py_1()
                             .rounded_md()
@@ -336,27 +378,44 @@ impl Render for StudioView {
                             .items_center()
                             .child(
                                 div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_0p5()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(department_name(department)),
+                                    .child(department_name(department))
+                                    .child(
+                                        Icon::new(IconName::ChevronRight)
+                                            .size(px(12.))
+                                            .text_color(theme.muted_foreground),
+                                    ),
                             )
                             .child(
-                                chip(status.line.clone(), *tone, &theme)
+                                div()
+                                    .max_w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .text_center(),
+                                    .child(dot(*tone, &theme))
+                                    .child(div().min_w_0().truncate().child(status.line.clone())),
                             ),
                     ),
             );
         }
         div()
+            .id("studio")
             .size_full()
-            .p(px(PAD))
+            .overflow_y_scroll()
+            .px(px(PAD_X))
+            .py(px(PAD_Y))
             .flex()
             .flex_col()
-            .items_center()
             .gap_4()
-            .child(div().w(at(room_w)).child(summary))
+            .child(div().w(px(room_width)).child(title))
+            .children(alert.map(|alert| div().w(px(room_width)).child(alert)))
             .child(room)
+            .into_any_element()
     }
 }

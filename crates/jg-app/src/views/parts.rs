@@ -1,8 +1,8 @@
 //! Parts every screen shares: the type scale, status chips, pills and empty states.
 
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::theme::Theme;
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, div,
@@ -11,6 +11,7 @@ use gpui_kit::{
 
 use jg_protocol::jg_domain::asset::Badge;
 use jg_protocol::jg_domain::common::RelPath;
+use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Column;
 
@@ -83,7 +84,7 @@ pub fn count_pill(count: usize, theme: &Theme) -> Div {
     div()
         .px_1p5()
         .rounded_full()
-        .bg(theme.muted)
+        .bg(theme.border.opacity(0.7))
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(count.to_string())
@@ -156,7 +157,6 @@ pub fn open_button(
     let state = state.clone();
     Button::new(id.into())
         .outline()
-        .small()
         .label(label)
         .on_click(move |_, _, cx| state.update(cx, |state, cx| state.show(to, cx)))
 }
@@ -223,6 +223,14 @@ pub fn column_tone(column: Column) -> Tone {
         Column::Ready => Tone::Neutral,
         Column::Blocked => Tone::Warning,
         Column::Active | Column::Done => Tone::Good,
+    }
+}
+
+pub fn verdict_tone(verdict: Verdict) -> Tone {
+    match verdict {
+        Verdict::Pass => Tone::Good,
+        Verdict::Findings => Tone::Warning,
+        Verdict::Blocked => Tone::Danger,
     }
 }
 

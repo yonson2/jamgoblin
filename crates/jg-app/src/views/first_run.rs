@@ -7,11 +7,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::{
     App, Entity, FontWeight, Image, ImageFormat, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, img, px,
+    TestSupportExt as _, Window, div, img, prelude::FluentBuilder as _, px,
 };
 
 use crate::assets::Studio;
@@ -107,7 +107,8 @@ impl RenderOnce for FirstRunView {
                 column.child(
                     div().flex().child(
                         Button::new(ids::MAKE_NEW_GAME)
-                            .primary()
+                            .when(!missing, ButtonVariants::primary)
+                            .when(missing, Button::outline)
                             .label(words::MAKE_NEW_GAME)
                             .tooltip(words::NEEDS_AGENTS)
                             .disabled(true),

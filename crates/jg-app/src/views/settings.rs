@@ -3,17 +3,17 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px,
+    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::ids;
 use crate::models::AppState;
 use crate::models::tools::{API_KEYS, KNOWN, ToolsModel};
-use crate::views::parts::{Tone, card, chip, page, section_title};
+use crate::views::parts::{CONTENT_WIDTH, Tone, card, chip, notice, page, section_title};
 use crate::words;
 
 /// One row per agent tool, then the API-key path, in a card. First run shows the same list.
@@ -119,21 +119,29 @@ impl RenderOnce for SettingsView {
         let theme = cx.theme().clone();
         let app = self.state.read(cx);
         let reduce = app.settings.reduce_motion;
+        let missing = app.tools.none_found();
         let tools = tool_list(&app.tools, cx);
         let state = self.state.clone();
         page("settings", words::SETTINGS)
             .child(
                 div()
-                    .max_w(px(560.))
+                    .max_w(px(CONTENT_WIDTH))
                     .flex()
                     .flex_col()
                     .gap_2()
                     .child(section_title(words::AGENT_TOOLS, &theme))
-                    .child(tools),
+                    .child(tools)
+                    .when(missing, |section| {
+                        section.child(
+                            notice(Tone::Warning, &theme)
+                                .child(Icon::new(IconName::TriangleAlert).size(px(16.)))
+                                .child(div().flex_1().min_w_0().child(words::NEEDS_AGENT_TOOL)),
+                        )
+                    }),
             )
             .child(
                 div()
-                    .max_w(px(560.))
+                    .max_w(px(CONTENT_WIDTH))
                     .flex()
                     .flex_col()
                     .gap_2()

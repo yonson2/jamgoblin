@@ -15,13 +15,15 @@ use gpui_kit::{
 };
 use jg_protocol::jg_domain::common::TaskId;
 use jg_protocol::jg_domain::review::Verdict;
+use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Column;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{COLUMNS, column_word, verdict_word};
+use crate::models::project::{COLUMNS, clock_time, column_word, run_state_word, verdict_word};
 use crate::views::parts::{
-    Tone, card, chip, count_pill, empty_state, open_button, page_title, section_title,
+    Tone, card, chip, count_pill, empty_state, open_button, page_title, run_tone, section_title,
+    verdict_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
@@ -42,6 +44,8 @@ struct Card {
     column: Column,
     waits_for: Option<String>,
     verdict: Option<Verdict>,
+    /// The latest run's state in words, for active tasks.
+    run: Option<(String, Tone)>,
 }
 
 impl Card {
@@ -53,11 +57,14 @@ impl Card {
             .ceil()
             .clamp(1., 2.);
         let mut height = 26. + lines * TITLE_LINE + 4. + META_LINE;
-        if self.waits_for.is_some() {
-            height += 4. + META_LINE;
+        if let Some(waits) = &self.waits_for {
+            let text = waits.chars().count() + words::WAITS_FOR.len() + 2;
+            #[allow(clippy::cast_precision_loss)]
+            let lines = (text as f32 * 6.5 / (width - 26.)).ceil().clamp(1., 2.);
+            height += 4. + lines * META_LINE;
         }
         if self.verdict.is_some() {
-            height += 8. + META_LINE + 8. + 24.;
+            height += 8. + 2. * META_LINE + 8. + 24.;
         }
         height
     }
@@ -82,7 +89,11 @@ impl TasksView {
         let card_data = &self.columns[column][index];
         let word = column_word(card_data.column);
         let state = match card_data.column {
-            Column::Active => Some(chip(words::WORKING, Tone::Good, theme).into_any_element()),
+            Column::Active if card_data.verdict.is_some() => None,
+            Column::Active => card_data
+                .run
+                .as_ref()
+                .map(|(text, tone)| chip(text.clone(), *tone, theme).into_any_element()),
             Column::Done => Some(
                 div()
                     .flex()
@@ -126,36 +137,24 @@ impl TasksView {
                     .text_xs()
                     .line_height(px(META_LINE))
                     .text_color(theme.muted_foreground)
-                    .child(card_data.department)
-                    .children(state),
+                    .child(div().min_w_0().truncate().child(card_data.department))
+                    .children(state.map(|state| div().flex_none().child(state))),
             );
-        if card_data.column == Column::Blocked {
-            body = body.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(3.))
-                    .rounded_l_lg()
-                    .bg(Tone::Warning.color(theme)),
-            );
-        }
         if let Some(waits) = &card_data.waits_for {
             body = body.child(
                 div()
                     .text_xs()
                     .line_height(px(META_LINE))
-                    .truncate()
-                    .child(format!("{}: {waits}", words::WAITS_FOR)),
+                    .line_clamp(2)
+                    .child(chip(
+                        format!("{}: {waits}", words::WAITS_FOR),
+                        Tone::Warning,
+                        theme,
+                    )),
             );
         }
         if let Some(verdict) = card_data.verdict {
-            let tone = match verdict {
-                Verdict::Pass => Tone::Good,
-                Verdict::Findings => Tone::Warning,
-                Verdict::Blocked => Tone::Danger,
-            };
+            let tone = verdict_tone(verdict);
             body = body
                 .child(
                     chip(verdict_word(verdict), tone, theme)
@@ -164,11 +163,10 @@ impl TasksView {
                         .line_height(px(META_LINE)),
                 )
                 .child(
-                    div().mt_1().child(
+                    div().mt_1().flex().justify_end().child(
                         Button::new(SharedString::from(ids::approve(card_data.id)))
                             .primary()
                             .small()
-                            .w_full()
                             .label(words::APPROVE)
                             .tooltip(words::NEEDS_AGENTS)
                             .disabled(true),
@@ -182,6 +180,7 @@ impl TasksView {
 impl Render for TasksView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let offset = self.state.read(cx).clock.offset();
         if let Some(project) = self.state.read(cx).project.clone() {
             let project = project.read(cx);
             for (slot, column) in COLUMNS.iter().enumerate() {
@@ -197,6 +196,22 @@ impl Render for TasksView {
                             .then(|| project.waits_for(task).join(", "))
                             .filter(|waits| !waits.is_empty()),
                         verdict: project.verdict(task.id),
+                        run: project.task_run(task).map(|run| {
+                            let summary = &run.summary;
+                            match (summary.state, summary.until) {
+                                (RunState::Paused, Some(until)) => (
+                                    format!(
+                                        "{} {}",
+                                        words::PAUSED_UNTIL,
+                                        clock_time(until, offset)
+                                    ),
+                                    Tone::Warning,
+                                ),
+                                (state, _) => {
+                                    (run_state_word(state).to_owned(), run_tone(Some(state)))
+                                }
+                            }
+                        }),
                     })
                     .collect();
             }
@@ -211,9 +226,9 @@ impl Render for TasksView {
                     words::NO_TASKS_TEXT,
                     IconName::SquareKanban,
                     Some(open_button(
-                        "tasks-open-needs-you",
-                        words::OPEN_NEEDS_YOU,
-                        Screen::NeedsYou,
+                        "tasks-open-chat",
+                        words::OPEN_CHAT,
+                        Screen::Chat,
                         &self.state,
                     )),
                     &theme,
@@ -243,14 +258,6 @@ impl Render for TasksView {
             let count = sizes.len();
             let list = if count == 0 {
                 div()
-                    .h(px(64.))
-                    .rounded_lg()
-                    .border_1()
-                    .border_dashed()
-                    .border_color(theme.border)
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(words::NO_COLUMN_TASKS)
@@ -294,7 +301,7 @@ impl Render for TasksView {
             .size_full()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_6()
             .child(title)
             .child(board)
     }

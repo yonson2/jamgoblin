@@ -8,16 +8,16 @@ use gpui_kit::{
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, Window, div, px,
 };
-use jg_protocol::jg_domain::asset::{AssetEntry, Badge};
+use jg_protocol::jg_domain::asset::{AssetEntry, export_blockers};
 use jg_protocol::jg_domain::common::Entry;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{ProjectModel, badge_word};
+use crate::models::project::{ProjectModel, badge_word, blocker_words};
 use crate::views::Screen;
 use crate::views::parts::{
-    CONTENT_WIDTH, Tone, badge_tone, card, empty_state, file_name, folder, notice, open_button,
-    page, pill,
+    CONTENT_WIDTH, Tone, badge_tone, card, counted_title, empty_state, file_name, folder, notice,
+    open_button, page, pill,
 };
 use crate::words;
 
@@ -52,19 +52,16 @@ fn file_row(asset: &AssetEntry, theme: &Theme) -> AnyElement {
         let sources: Vec<String> = record.sources.iter().map(ToString::to_string).collect();
         evidence = format!("{} {}. {evidence}", words::SOURCES, sources.join(", "));
     }
-    div()
-        .id(SharedString::from(ids::rights(&asset.media)))
-        .role(Role::Row)
-        .test_support()
-        .aria_label(format!("{}: {badge}", asset.media))
+    let tone = if asset.reason.is_some() {
+        Tone::Danger
+    } else {
+        badge_tone(asset.badge)
+    };
+    let file = div()
         .flex()
         .flex_col()
         .gap_1()
-        .px_4()
-        .py_2p5()
-        .border_t_1()
-        .border_color(theme.border.opacity(0.6))
-        .child(row(
+        .child(
             div()
                 .flex()
                 .items_baseline()
@@ -80,25 +77,41 @@ fn file_row(asset: &AssetEntry, theme: &Theme) -> AnyElement {
                         .text_color(theme.muted_foreground)
                         .child(folder(&asset.media)),
                 ),
-            plan,
-            pill(badge, badge_tone(asset.badge), theme),
-        ))
+        )
+        .children(
+            asset
+                .reason
+                .as_ref()
+                .map(|reason| format!("{}.", blocker_words(reason).0)),
+        )
         .child(
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(evidence),
-        )
+        );
+    row(file, plan, pill(badge, tone, theme))
+        .items_start()
+        .id(SharedString::from(ids::rights(&asset.media)))
+        .role(Role::Row)
+        .test_support()
+        .aria_label(format!("{}: {badge}", asset.media))
+        .px_4()
+        .py_2p5()
+        .border_t_1()
+        .border_color(theme.border.opacity(0.6))
         .into_any_element()
 }
 
-/// Files that cannot be sold come first.
-fn order(badge: Badge) -> u8 {
-    match badge {
-        Badge::Placeholder => 0,
-        Badge::Unknown => 1,
-        Badge::Sellable => 2,
-    }
+/// A group header inside the table.
+fn group(title: &str, count: usize, theme: &Theme) -> Div {
+    div()
+        .px_4()
+        .pt_3()
+        .pb_1()
+        .border_t_1()
+        .border_color(theme.border.opacity(0.6))
+        .child(counted_title(title, count, theme))
 }
 
 impl RenderOnce for RightsView {
@@ -106,8 +119,8 @@ impl RenderOnce for RightsView {
         let theme = cx.theme().clone();
         let project = self.project.read(cx);
         let summary = project.rights_summary();
-        let mut files: Vec<&AssetEntry> = project.game_files().collect();
-        files.sort_by_key(|asset| order(asset.badge));
+        let blocked_files: Vec<&AssetEntry> = export_blockers(&project.snapshot.assets);
+        let files: Vec<&AssetEntry> = project.game_files().collect();
         let page = page("rights", words::USAGE_RIGHTS);
         if files.is_empty() {
             return page.child(empty_state(
@@ -167,10 +180,25 @@ impl RenderOnce for RightsView {
                         .child(div().child(words::READY_TEXT)),
                 )
         };
-        let rows: Vec<AnyElement> = files
+        let sellable: Vec<&AssetEntry> = files
             .into_iter()
-            .map(|asset| file_row(asset, &theme))
+            .filter(|asset| {
+                !blocked_files
+                    .iter()
+                    .any(|blocked| blocked.media == asset.media)
+            })
             .collect();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (title, group_files) in [
+            (words::BLOCKED, blocked_files),
+            (words::CAN_BE_SOLD, sellable),
+        ] {
+            if group_files.is_empty() {
+                continue;
+            }
+            rows.push(group(title, group_files.len(), &theme).into_any_element());
+            rows.extend(group_files.into_iter().map(|asset| file_row(asset, &theme)));
+        }
         page.child(div().max_w(px(CONTENT_WIDTH)).child(banner))
             .child(
                 card(&theme)
@@ -178,7 +206,7 @@ impl RenderOnce for RightsView {
                     .flex()
                     .flex_col()
                     .child(
-                        row(words::FILE, words::PLAN, words::CAN_BE_SOLD)
+                        row(words::FILE, words::PLAN, words::SALE)
                             .px_4()
                             .py_2()
                             .text_xs()

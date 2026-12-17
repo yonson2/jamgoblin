@@ -61,6 +61,7 @@ pub enum NeedsYou<'a> {
     Decision(&'a Decision),
     Check(&'a CheckFailure),
     Blocked(&'a AssetEntry),
+    Approval(&'a Task),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -179,17 +180,41 @@ impl ProjectModel {
             )
     }
 
-    /// Waiting decisions, then check failures, then export blockers.
+    /// Waiting decisions, then tasks to approve, then check failures, then export blockers.
     pub fn needs_you(&self) -> Vec<NeedsYou<'_>> {
         let decisions = self
             .decisions()
             .filter(|decision| decision.status() == DecisionStatus::Waiting)
             .map(NeedsYou::Decision);
+        let approvals = self
+            .tasks()
+            .filter(|task| {
+                self.verdict(task.id).is_some() && self.task_column(task) != Column::Done
+            })
+            .map(NeedsYou::Approval);
         let checks = self.snapshot.checks.iter().map(NeedsYou::Check);
         let blocked = export_blockers(&self.snapshot.assets)
             .into_iter()
             .map(NeedsYou::Blocked);
-        decisions.chain(checks).chain(blocked).collect()
+        decisions
+            .chain(approvals)
+            .chain(checks)
+            .chain(blocked)
+            .collect()
+    }
+
+    /// One item in a few words: "Decision: Art style".
+    pub fn needs_you_title(&self, item: &NeedsYou<'_>) -> String {
+        match item {
+            NeedsYou::Decision(decision) => format!("{}: {}", words::DECISION, decision.title),
+            NeedsYou::Approval(task) => format!("{}: {}", words::APPROVE, task.title),
+            NeedsYou::Check(check) => self.check_words(check).0,
+            NeedsYou::Blocked(asset) => format!(
+                "{}: {}",
+                words::BLOCKED,
+                asset.media.as_str().rsplit('/').next().unwrap_or_default()
+            ),
+        }
     }
 
     /// A failed check in plain words: what broke, and what it means for the game.
@@ -227,6 +252,16 @@ impl ProjectModel {
             let name = path.rsplit('/').next().unwrap_or(path);
             (name.to_owned(), words::NO_RECORD_SENTENCE)
         }
+    }
+
+    /// The latest run of a task in its own department.
+    pub fn task_run(&self, task: &Task) -> Option<&RunModel> {
+        self.runs
+            .iter()
+            .filter(|run| {
+                run.summary.task == Some(task.id) && run.summary.department == task.department
+            })
+            .max_by_key(|run| run.summary.started)
     }
 
     /// The latest second-opinion verdict on a task.

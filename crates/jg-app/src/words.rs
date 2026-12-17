@@ -27,8 +27,6 @@ pub const MORE: &str = "more";
 pub const CHAT_WITH_YOU: &str = "Chat with you";
 pub const NO_REASON: &str = "no reason given";
 pub const AND: &str = "and";
-pub const THING_NEEDS_YOU: &str = "thing needs you";
-pub const THINGS_NEED_YOU: &str = "things need you";
 pub const OPEN_NEEDS_YOU: &str = "Open Needs you";
 pub const START_AGAIN: &str = "They start again by themselves.";
 
@@ -67,6 +65,8 @@ pub const NO_ASSETS: &str = "No files yet";
 pub const NO_WORK: &str = "No work yet";
 pub const NO_WORK_TEXT: &str =
     "The producer gives this department tasks when your game needs them.";
+pub const NO_WORK_TEXT_PRODUCER: &str =
+    "Tell the producer what game you want in Chat. It plans the work.";
 pub const OPEN_CHAT: &str = "Open Chat";
 pub const LOOKED_AT: &str = "Looked at";
 pub const CHANGED: &str = "Changed";
@@ -84,6 +84,13 @@ pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
 // Needs you.
 pub const DECISIONS: &str = "Decisions";
 pub const FILES_TO_FIX: &str = "Files to fix";
+pub const APPROVALS: &str = "To approve";
+pub const APPROVE_NEXT: &str = "Read the second opinion on the board, then approve the task";
+pub const OPEN_TASKS: &str = "Open Tasks";
+pub const ASK_PRODUCER: &str = "Ask the producer";
+pub const AGENT_TOOL: &str = "Agent tool";
+pub const INSTALL_AGENT_TOOL: &str = "Install an agent tool";
+pub const OPEN_SETTINGS: &str = "Open Settings";
 pub const BLOCKED_FROM_SALE: &str = "Blocked from sale";
 pub const NOTHING_NEEDS_YOU: &str = "Nothing needs you right now";
 pub const DECIDE: &str = "Decide";
@@ -91,7 +98,7 @@ pub const RECOMMENDED: &str = "Recommended";
 pub const LINE: &str = "line";
 pub const CHECK_ACTION: &str = "Ask the producer to fix this file";
 pub const NEXT: &str = "Next";
-pub const NOTHING_NEEDS_YOU_TEXT: &str = "The studio asks here when it needs a decision from you.";
+pub const NOTHING_NEEDS_YOU_TEXT: &str = "Decisions, approvals and files to fix appear here.";
 pub const OPEN_STUDIO: &str = "Open Studio";
 pub const TASK: &str = "Task";
 pub const DECISION: &str = "Decision";
@@ -124,14 +131,13 @@ pub const WAITS_FOR: &str = "Waits for";
 pub const MISSING_TASK: &str = "a task that does not exist";
 pub const MISSING_DECISION: &str = "a decision that does not exist";
 pub const NO_COLUMN_TASKS: &str = "No tasks";
-pub const NO_TASKS_TEXT: &str = "The producer plans tasks after your first decisions.";
+pub const NO_TASKS_TEXT: &str = "Tell the producer what game you want. It plans the tasks.";
 
 // Assets and audio.
-pub const IMAGES: &str = "Images";
 pub const IN_THE_GAME: &str = "In the game";
-pub const SOURCE_FILE: &str = "Source";
+pub const SOURCE_FILES: &str = "Source files";
+pub const OPEN_USAGE_RIGHTS: &str = "Open Usage rights";
 pub const NO_ASSETS_TEXT: &str = "The Art and Audio departments put their images and sounds here.";
-pub const SOUNDS: &str = "Sounds";
 pub const PLAY: &str = "Play";
 pub const PAUSE: &str = "Pause";
 pub const AUDIO_READY: &str = "Audio ready";
@@ -146,17 +152,18 @@ pub const FILE: &str = "File";
 pub const SOURCES: &str = "Made from";
 pub const PLAN: &str = "Plan";
 pub const CAN_BE_SOLD: &str = "Can be sold";
+pub const SALE: &str = "For sale";
 pub const NONE: &str = "None";
 pub const NO_GAME_FILES: &str = "No files in the game yet";
 pub const NO_GAME_FILES_TEXT: &str =
-    "Usage rights appear here when departments put images or sounds in the game.";
+    "Only files in the game are checked, because only they are sold. Source files stay in Assets.";
 pub const BLOCKED_TEXT: &str = "These files cannot be in a game you sell.";
 pub const READY_TEXT: &str = "Every file in the game can be sold.";
 
 // Settings and tools.
 pub const AGENT_TOOLS: &str = "Agent tools";
 pub const AGENT_TOOLS_HERE: &str = "Agent tools on this computer";
-pub const AGENT_TOOLS_TEXT: &str = "Your studio uses one of these to do the work. One is enough.";
+pub const AGENT_TOOLS_TEXT: &str = "An agent tool is the program your studio works through. Each one needs an account with its maker. One is enough.";
 pub const FROM_ANTHROPIC: &str = "From Anthropic";
 pub const FROM_OPENAI: &str = "From OpenAI";
 pub const ANY_PROVIDER: &str = "Your own key, from any provider";
@@ -182,6 +189,10 @@ pub const NEEDS_AGENT_TOOL: &str = "To make games, Jam Goblin needs Claude Code 
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 /// The same, said once under the chat input.
+pub const NOTHING_RUNNING: &str = "Nobody is working right now";
+pub const NEEDS_TOOL_HINT: &str = "Install Claude Code or Codex to start. Settings shows how.";
+pub const WAITING_FOR_YOU: &str = "Waiting for you";
+pub const AND_MORE: &str = "more";
 pub const NEEDS_AGENTS_HINT: &str =
     "You can look around now. Sending, deciding and approving come when agents are connected.";
 

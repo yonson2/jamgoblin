@@ -98,16 +98,35 @@ impl RunModel {
     /// The run's text as Markdown, the streaming text last.
     pub fn markdown(&self) -> String {
         let mut text = String::new();
+        let mut tools = false;
         for said in self.transcript() {
             match said {
-                Said::Message { text: message, .. } => {
+                Said::Message {
+                    role,
+                    text: message,
+                } => {
+                    if tools {
+                        text.push_str("\n\n");
+                        tools = false;
+                    }
+                    if role == "director" {
+                        let _ = write!(text, "**{}:** ", words::YOU);
+                    }
                     text.push_str(message);
                     text.push_str("\n\n");
                 }
                 Said::Tool { tool, summary } => {
-                    let _ = write!(text, "_{}_\n\n", tool_line(tool, summary));
+                    // Tool lines stack without a blank line between them.
+                    if tools {
+                        text.push_str("  \n");
+                    }
+                    let _ = write!(text, "_{}_", tool_line(tool, summary));
+                    tools = true;
                 }
             }
+        }
+        if tools {
+            text.push_str("\n\n");
         }
         text.push_str(&self.streaming);
         text

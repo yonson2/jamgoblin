@@ -13,15 +13,17 @@ use gpui_kit::{
     TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
 use jg_protocol::jg_domain::snapshot::RunState;
-use jg_protocol::jg_domain::task::Department;
+use jg_protocol::jg_domain::task::{Column, Department};
 use time::UtcOffset;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{ProjectModel, badge_word, clock_time, column_word, run_state_word};
+use crate::models::project::{
+    ProjectModel, badge_word, blocker_words, clock_time, column_word, run_state_word,
+};
 use crate::views::parts::{
-    CONTENT_WIDTH, badge_tone, card, chip, column_tone, counted_title, empty_state, file_name,
-    folder, open_button, page_title, pill, run_tone,
+    CONTENT_WIDTH, Tone, badge_tone, card, chip, column_tone, counted_title, empty_state,
+    file_name, folder, open_button, page_title, pill, run_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
@@ -41,18 +43,44 @@ impl RenderOnce for DepartmentView {
         let project = self.project.read(cx);
         let department = self.department;
         let status = project.department_status(department, self.offset);
-        let tone = run_tone(project.department_state(department));
+        let tone = if status.line == words::IDLE {
+            Tone::Neutral
+        } else {
+            run_tone(project.department_state(department))
+        };
 
         let tasks: Vec<AnyElement> = project
             .department_tasks(department)
             .map(|task| {
                 let column = project.task_column(task);
                 let word = column_word(column);
+                let (shown, tone) = match (column, project.task_run(task)) {
+                    (Column::Active, Some(run)) => match (run.summary.state, run.summary.until) {
+                        (RunState::Paused, Some(until)) => (
+                            format!("{} {}", words::PAUSED_UNTIL, clock_time(until, self.offset)),
+                            Tone::Warning,
+                        ),
+                        (state, _) => (run_state_word(state).to_owned(), run_tone(Some(state))),
+                    },
+                    _ => (word.to_owned(), column_tone(column)),
+                };
+                let waits = (column == Column::Blocked)
+                    .then(|| project.waits_for(task).join(", "))
+                    .filter(|waits| !waits.is_empty());
                 row(
                     ids::task(task.id),
                     format!("{}: {word}", task.title),
-                    div().child(task.title.clone()),
-                    chip(word, column_tone(column), &theme).text_color(theme.muted_foreground),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(task.title.clone())
+                        .children(waits.map(|waits| {
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("{}: {waits}", words::WAITS_FOR))
+                        })),
+                    chip(shown, tone, &theme).text_color(theme.muted_foreground),
                 )
             })
             .collect();
@@ -107,13 +135,12 @@ impl RenderOnce for DepartmentView {
                                     .child(shown),
                             )
                             .child(chip(state, run_tone(Some(run.summary.state)), &theme))
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                                format!(
-                                    "{} · {}",
-                                    clock_time(run.summary.started, self.offset),
-                                    run.summary.model
-                                ),
-                            )),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(clock_time(run.summary.started, self.offset)),
+                            ),
                     )
                     .child(
                         TextView::markdown(SharedString::from(format!("{id}-text")), text)
@@ -127,21 +154,37 @@ impl RenderOnce for DepartmentView {
             .department_assets(department)
             .map(|asset| {
                 let badge = badge_word(asset.badge);
+                let tone = if asset.reason.is_some() {
+                    Tone::Danger
+                } else {
+                    badge_tone(asset.badge)
+                };
                 row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),
                     div()
                         .flex()
-                        .items_baseline()
-                        .gap_2()
-                        .child(file_name(&asset.media))
+                        .flex_col()
                         .child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap_2()
+                                .child(file_name(&asset.media))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(folder(&asset.media)),
+                                ),
+                        )
+                        .children(asset.reason.as_ref().map(|reason| {
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(folder(&asset.media)),
-                        ),
-                    pill(badge, badge_tone(asset.badge), &theme),
+                                .child(format!("{}.", blocker_words(reason).0))
+                        })),
+                    pill(badge, tone, &theme),
                 )
             })
             .collect();
@@ -192,7 +235,11 @@ impl RenderOnce for DepartmentView {
             return page.child(empty_state(
                 "department-empty",
                 words::NO_WORK,
-                words::NO_WORK_TEXT,
+                if department == Department::Producer {
+                    words::NO_WORK_TEXT_PRODUCER
+                } else {
+                    words::NO_WORK_TEXT
+                },
                 IconName::Hourglass,
                 Some(open_button(
                     "department-open-chat",
