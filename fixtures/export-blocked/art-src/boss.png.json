@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat image for art-src/boss.png",
+  "created": "2026-12-16T10:00:00Z",
+  "content_hash": "a94f7b72dfd5bd1f21f786b113cca9cf09657312efc056259a0243914ca01302"
+}

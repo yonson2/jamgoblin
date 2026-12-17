@@ -1,0 +1,1 @@
+export_blockers = ["game/audio/jump.wav", "game/audio/theme.wav", "game/sprites/boss.png"]

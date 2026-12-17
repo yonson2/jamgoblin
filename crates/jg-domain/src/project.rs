@@ -1,0 +1,85 @@
+//! `jamgoblin.toml`.
+
+use serde::Deserialize;
+
+use crate::SCHEMA_VERSION;
+use crate::check::CheckFailure;
+use crate::common::{
+    Date, RelPath, TomlWriter, date_from_toml, field_error, format_date, parse_toml,
+};
+
+word_enum!(Engine { Godot = "godot" });
+
+word_enum!(Target {
+    Windows = "windows",
+    Macos = "macos",
+    Linux = "linux",
+    Web = "web",
+    Ios = "ios",
+    Android = "android",
+});
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectConfig {
+    pub schema_version: u32,
+    pub process_pack_version: String,
+    pub engine: Engine,
+    pub engine_version: String,
+    pub targets: Vec<Target>,
+    pub title: String,
+    pub created: Date,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    schema_version: u32,
+    process_pack_version: String,
+    engine: Engine,
+    engine_version: String,
+    #[serde(default)]
+    targets: Vec<Target>,
+    title: String,
+    created: toml::value::Datetime,
+}
+
+/// The schema version a project needs, when it is newer than this build can read.
+pub fn needed_schema(text: &str) -> Option<u32> {
+    let table: toml::Table = text.parse().ok()?;
+    let version = u32::try_from(table.get("schema_version")?.as_integer()?).ok()?;
+    (version > SCHEMA_VERSION).then_some(version)
+}
+
+pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig, CheckFailure> {
+    if let Some(needed) = needed_schema(text) {
+        return Err(CheckFailure::new(
+            path,
+            None,
+            format!(
+                "this project needs schema version {needed}, and this Jam Goblin reads up to {SCHEMA_VERSION}"
+            ),
+        ));
+    }
+    let raw: RawConfig = parse_toml(path, text, 1)?;
+    Ok(ProjectConfig {
+        schema_version: raw.schema_version,
+        process_pack_version: raw.process_pack_version,
+        engine: raw.engine,
+        engine_version: raw.engine_version,
+        targets: raw.targets,
+        title: raw.title,
+        created: date_from_toml(&raw.created).map_err(|e| field_error(path, "created", e))?,
+    })
+}
+
+pub fn write_project_config(config: &ProjectConfig) -> String {
+    TomlWriter::default()
+        .raw("schema_version", config.schema_version)
+        .str("process_pack_version", &config.process_pack_version)
+        .str("engine", config.engine.as_str())
+        .str("engine_version", &config.engine_version)
+        .list("targets", &config.targets)
+        .str("title", &config.title)
+        .raw("created", format_date(config.created))
+        .finish()
+}

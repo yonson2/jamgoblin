@@ -1,0 +1,8 @@
+path = "game/sprites/boss.png"
+content_hash = "1446d0c074c67e2ffd04f099b0c9024b4867f85bd1f8371f7b2701816009538e"
+sources = ["art-src/boss.png"]
+plan = "Unknown"
+commercial = "unknown"
+evidence = "Imported from a folder with no licence file"
+stamped_by = "service"
+stamped_at = 2026-12-16T10:00:00Z

@@ -1,0 +1,8 @@
+path = "game/audio/jump.wav"
+content_hash = "42f38b8c1df8e3b0505ff18608f237801bda57e31ca0ee2c263344c17ce54b79"
+sources = ["audio-src/jump.wav"]
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-16T10:00:00Z

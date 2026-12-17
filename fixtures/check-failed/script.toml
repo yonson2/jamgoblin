@@ -1,0 +1,12 @@
+start = "2026-12-16T10:00:00Z"
+
+[[media]]
+path = "art-src/hero.png"
+kind = "image"
+sidecar = false
+rights = "none"
+
+[[media]]
+path = "art-src/sky.png"
+kind = "image"
+rights = "broken"

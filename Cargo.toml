@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-# Steps 2 and 3 add jg-domain, jg-store, jg-protocol and jg-service.
-members = ["crates/jg-app", "crates/jg-shots"]
+# Step 3 adds jg-protocol and jg-service.
+members = ["crates/jg-app", "crates/jg-domain", "crates/jg-shots", "crates/jg-store"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,7 +13,16 @@ repository = "https://github.com/yonson2/jamgoblin"
 # Each step adds the dependencies it uses (design doc, file 1), so none is unused.
 anyhow = "1.0"
 gpui-kit = "=1.0.0"
+jg-domain = { path = "crates/jg-domain" }
 rodio = "0.23"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+tempfile = "3.27"
+thiserror = "2.0"
+time = { version = "0.3", features = ["macros", "serde-well-known"] }
+toml = "1.2"
+toml_edit = "0.25"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

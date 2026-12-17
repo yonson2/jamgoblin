@@ -1,0 +1,7 @@
+schema_version = 0
+process_pack_version = "0.1.0"
+engine = "godot"
+engine_version = "4.6"
+targets = ["windows", "macos", "linux"]
+title = "Untitled game"
+created = 2026-12-16

@@ -1,0 +1,59 @@
+start = "2026-12-16T10:00:00Z"
+
+[[media]]
+path = "art-src/hero.png"
+kind = "image"
+
+[[media]]
+path = "game/sprites/hero.png"
+kind = "image"
+sources = ["art-src/hero.png"]
+
+[[media]]
+path = "art-src/tiles.png"
+kind = "image"
+
+[[media]]
+path = "game/sprites/tiles.png"
+kind = "image"
+sources = ["art-src/tiles.png"]
+
+[[media]]
+path = "audio-src/theme.wav"
+kind = "audio"
+rights = "no"
+plan = "Suno free plan"
+evidence = "Made on the free plan, which allows non-commercial use only"
+
+[[media]]
+path = "game/audio/theme.wav"
+kind = "audio"
+sources = ["audio-src/theme.wav"]
+rights = "no"
+plan = "Suno free plan"
+evidence = "Made on the free plan, which allows non-commercial use only"
+
+[[media]]
+path = "art-src/boss.png"
+kind = "image"
+rights = "unknown"
+plan = "Unknown"
+evidence = "Imported from a folder with no licence file"
+
+[[media]]
+path = "game/sprites/boss.png"
+kind = "image"
+sources = ["art-src/boss.png"]
+rights = "unknown"
+plan = "Unknown"
+evidence = "Imported from a folder with no licence file"
+
+[[media]]
+path = "audio-src/jump.wav"
+kind = "audio"
+
+[[media]]
+path = "game/audio/jump.wav"
+kind = "audio"
+sources = ["audio-src/jump.wav"]
+stale = true

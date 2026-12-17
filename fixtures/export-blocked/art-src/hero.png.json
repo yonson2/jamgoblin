@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat image for art-src/hero.png",
+  "created": "2026-12-16T10:00:00Z",
+  "content_hash": "0ff82c0b53c075b2e9298ae36c96fac5465eeea49389ed255dd68cd8624a72f4"
+}

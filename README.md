@@ -8,7 +8,7 @@ decide what matters.
 - Repository: https://github.com/yonson2/jamgoblin
 - Design: [docs/designs/jam_goblin.md](docs/designs/jam_goblin.md)
 
-**Status:** Milestone 1. The app runs on seed data only. It starts no agents and makes no network calls.
+**Status:** Milestone 1. The app will run on seed data only (the fixtures in [fixtures/](fixtures/)). It starts no agents and makes no network calls.
 
 ## Requirements
 
@@ -32,7 +32,10 @@ For art work only:
 |---|---|
 | `just test` | Runs every test |
 | `just check` | Format check, clippy with warnings as errors, the tests, and the licence check. Run it before every commit. |
-| `just shots` | Builds the app with the GPUI Kit driver and saves screenshots to `shots/<os>/` |
+| `just shots` | Builds the app with the GPUI Kit driver and saves screenshots to `shots/<os>/` (macOS and Windows) |
+| `just coverage` | Line coverage of `jg-domain` and `jg-store`, 85% minimum |
+| `just fixtures` | Regenerates the fixture logs and media (Python 3.11 and Pillow) |
+| `just fixtures-check` | Loads every fixture and compares it with its `expect.toml` |
 
 ## Licence
 

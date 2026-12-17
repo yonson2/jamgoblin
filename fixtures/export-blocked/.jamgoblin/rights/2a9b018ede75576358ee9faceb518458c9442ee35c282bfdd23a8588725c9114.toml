@@ -1,0 +1,8 @@
+path = "game/audio/theme.wav"
+content_hash = "2a9b018ede75576358ee9faceb518458c9442ee35c282bfdd23a8588725c9114"
+sources = ["audio-src/theme.wav"]
+plan = "Suno free plan"
+commercial = "no"
+evidence = "Made on the free plan, which allows non-commercial use only"
+stamped_by = "service"
+stamped_at = 2026-12-16T10:00:00Z

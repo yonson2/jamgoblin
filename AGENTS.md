@@ -21,7 +21,7 @@ These rules are for agents that work on Jam Goblin itself. The design is in [doc
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
 | `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
 
-Step 1 has only `jg-app` and `jg-shots`. Steps 2 and 3 add the others.
+`jg-protocol` and `jg-service` arrive in step 3.
 
 Dependency rule: only `jg-service` depends on `jg-store`. Tests may use it as a dev-dependency. So `jg-app` has no code to read project files, and only the service writes them.
 
@@ -34,6 +34,9 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just test` | `cargo test --workspace` |
 | `just check` | fmt check, clippy with `-D warnings`, tests, `cargo deny check licenses` |
 | `just shots` | Builds `jg-app` with the `driver` feature, then runs `jg-shots` |
+| `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |
+| `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |
+| `just fixtures-check` | `cargo test -p jg-store --test fixtures` |
 
 `JAMGOBLIN_AUDIO=none` starts the app without an audio device.
 
@@ -63,6 +66,7 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 - Inside quotes, a backslash escapes the next character.
 - `jg-shots` uses the stdin transport, because the socket transport is Unix only.
 - `screenshot` calls `render_to_image` on the real window. GPUI 0.3 implements it on macOS (Metal) and Windows (D3D11), not on Linux X11 or Wayland windows. So CI takes shots on macOS and Windows only. On Linux the driver answers `render_to_image not implemented for this platform`.
+- On the Windows CI runner, a 1200x800 request gives a 1024x720 screenshot. The window is probably limited by the runner's screen size.
 - Headless test windows (`#[gpui_kit::test]`, `current_headless_renderer`) render to images on macOS (Metal) and Linux (wgpu), not on Windows.
 
 ## Linux

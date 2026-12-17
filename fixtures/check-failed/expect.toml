@@ -1,0 +1,19 @@
+export_blockers = []
+
+[[check]]
+file = ".jamgoblin/rights/b63eb41853f7a676d40f295c3183d3e381b6512aa09d14b1d01bb1b2834fba1f.toml"
+line = 2
+contains = "must be quoted"
+
+[[check]]
+file = ".jamgoblin/tasks/0002-broken-header.md"
+line = 4
+contains = "\"blocked\" is not one of"
+
+[[check]]
+file = ".jamgoblin/tasks/0003-boss-music.md"
+contains = "task:0009, which does not exist"
+
+[[check]]
+file = "art-src/hero.png"
+contains = "no sidecar"

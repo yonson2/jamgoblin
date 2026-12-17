@@ -1,0 +1,47 @@
+start = "2026-12-16T11:00:00Z"
+
+[[run]]
+id = "r-art"
+task = "0001"
+role = "worker"
+model = "claude-sonnet-5-5"
+
+[[run.event]]
+at_s = 0
+kind = "state"
+state = "working"
+
+[[run.event]]
+at_s = 90
+kind = "rate_limited"
+until = "2026-12-16T14:00:00Z"
+source = "Claude subscription: 5-hour limit"
+
+[[run.event]]
+at_s = 91
+kind = "state"
+state = "paused"
+reason = "The subscription limit was reached"
+
+[[run]]
+id = "r-cod"
+task = "0002"
+role = "worker"
+model = "claude-sonnet-5-5"
+
+[[run.event]]
+at_s = 30
+kind = "state"
+state = "working"
+
+[[run.event]]
+at_s = 120
+kind = "rate_limited"
+until = "2026-12-16T14:00:00Z"
+source = "Claude subscription: 5-hour limit"
+
+[[run.event]]
+at_s = 121
+kind = "state"
+state = "paused"
+reason = "The subscription limit was reached"

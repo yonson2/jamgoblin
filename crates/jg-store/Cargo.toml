@@ -1,0 +1,20 @@
+[package]
+name = "jg-store"
+description = "Reads a Jam Goblin project folder and its logs from disk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+jg-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+# Reads each fixture's expect.toml.
+toml.workspace = true
+
+[lints]
+workspace = true

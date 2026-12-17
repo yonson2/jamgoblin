@@ -103,7 +103,7 @@ Later parts of this document tag a component with its stage when it does not arr
     - asset review with image display and audio playback;
     - the usage-rights view;
     - settings and the first-run screens.
-4.  **Screenshot loop.** One command renders every screen of every example repository to PNG files with `gpui_kit::driver`, on all 3 OSes in CI. The owner and agents improve the UI from these images.
+4.  **Screenshot loop.** One command renders every screen of every example repository to PNG files with `gpui_kit::driver`, on macOS and Windows in CI. The owner and agents improve the UI from these images. (Reduced on 2026-12-17, with the owner's approval: step 1 found that GPUI 0.3 cannot take a screenshot of a real window on Linux. See `AGENTS.md`.)
 
 ## Non-Goals
 
@@ -677,7 +677,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **6a. Model re-check.**
       - The implementer repeats the image, image-to-3D and rigging investigation if the last dated section in `docs/research/models.md` is older than 14 days. This is a rule of this plan.
       - 6a is done when `models.md` has a dated section that is 14 days old or less.
-    - **6b. Style.** The implementer makes 4 style candidates, each made of:
+    - **6b. Style.** Done on 2026-12-17: the owner accepted the Pec model as the style decision (`docs/art/style.md`), so no producer candidates are made. The 6b scripts in the table below (`image.py`, `to3d.py`, `review.py`, `blender/shader.py`) move to 6c, the first step that runs them. The original plan follows.
+
+      The implementer makes 4 style candidates, each made of:
       - one key image of the producer in a neutral A-pose, made with the generation model;
       - one look test: that key image's mesh (made with Tripo H3.5, the first pick) rendered with the stylised shader.
 
@@ -894,7 +896,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - a matrix of `ubuntu-latest`, `windows-latest` and one pinned macOS image (for example `macos-15`; step 1 names it);
       - it runs `just check`. On Linux, it runs under `xvfb-run -a`, because `ui.rs` opens windows.
     - **Job `coverage`** (Linux): runs `just coverage`.
-    - **Job `shots`** (same matrix): runs `just shots` and uploads `shots/<os>/` as the artifact `shots-<os>`.
+    - **Job `shots`** (macOS and Windows; Linux left the matrix in step 1): runs `just shots` and uploads `shots/<os>/` as the artifact `shots-<os>`.
     - **Only the macOS job compares:** it runs `just shots-compare` in place of `just shots`, and it also uploads `changed.txt`. A changed screen does not fail the job; the owner reviews the list.
     - **Graphics backend for each OS:**
       - **macOS:** Metal.

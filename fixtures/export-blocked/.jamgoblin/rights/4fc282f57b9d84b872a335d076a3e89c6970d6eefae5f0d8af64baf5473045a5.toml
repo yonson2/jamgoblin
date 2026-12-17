@@ -1,0 +1,8 @@
+path = "game/sprites/hero.png"
+content_hash = "4fc282f57b9d84b872a335d076a3e89c6970d6eefae5f0d8af64baf5473045a5"
+sources = ["art-src/hero.png"]
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-16T10:00:00Z

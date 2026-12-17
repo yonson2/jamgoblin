@@ -1,0 +1,226 @@
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::path::{Component, Path};
+
+use jg_domain::asset::{assets, parse_rights, parse_sidecar};
+use jg_domain::check::CheckFailure;
+use jg_domain::common::{ContentHash, Entry, ProjectData, RelPath, is_media, parse_date};
+use jg_domain::decision::parse_decision;
+use jg_domain::event::EventLine;
+use jg_domain::project::{needed_schema, parse_project_config};
+use jg_domain::review::parse_review;
+use jg_domain::rules;
+use jg_domain::snapshot::{LogCursor, LogRef, ProjectSnapshot, RunSummary, summarize_run};
+use jg_domain::task::parse_task;
+
+use crate::StoreError;
+use crate::logs::parse_log;
+
+type Parser<T> = fn(&RelPath, &str) -> Result<T, CheckFailure>;
+
+/// Reads a project folder. A broken file adds a failed check; it never stops the load.
+pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
+    let config_text = match fs::read_to_string(root.join("jamgoblin.toml")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(StoreError::NotAProject);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if let Some(needed) = needed_schema(&config_text) {
+        return Err(StoreError::NewerSchema { needed });
+    }
+    let config_path = RelPath::new("jamgoblin.toml");
+    let config = Entry {
+        parsed: parse_project_config(&config_path, &config_text),
+        path: config_path,
+    };
+
+    let mut files = BTreeMap::new();
+    let mut sidecars = Vec::new();
+    for dir in ["art-src", "audio-src", "game"] {
+        for path in walk(root, dir)? {
+            if path.is_in("game/.godot") {
+                continue;
+            }
+            if is_media(&path) {
+                let bytes = fs::read(root.join(path.as_str()))?;
+                files.insert(path, ContentHash::of(&bytes));
+            } else if dir != "game" && is_sidecar(&path) {
+                sidecars.push(read_entry(root, path, parse_sidecar)?);
+            }
+        }
+    }
+
+    let data = ProjectData {
+        config,
+        tasks: read_entries(root, ".jamgoblin/tasks", "md", parse_task)?,
+        decisions: read_entries(root, ".jamgoblin/decisions", "md", parse_decision)?,
+        reviews: read_entries(root, ".jamgoblin/reviews", "md", parse_review)?,
+        sidecars,
+        rights: read_entries(root, ".jamgoblin/rights", "toml", parse_rights)?,
+        files,
+    };
+    let mut checks = rules::check(&data);
+
+    let mut runs = Vec::new();
+    for path in walk_ext(root, ".jamgoblin/runs", "jsonl")? {
+        let (lines, total) = read_log(root, &path, &mut checks)?;
+        if let Some(first) = lines.first() {
+            let log = LogRef::Run(first.run.clone());
+            runs.extend(summarize(log, &lines, total, &data));
+        }
+    }
+
+    let mut chat = Vec::new();
+    for path in walk_ext(root, ".jamgoblin/chat", "jsonl")? {
+        let stem = path.file_name().trim_end_matches(".jsonl");
+        let Some(day) = parse_date(stem) else {
+            checks.push(CheckFailure::new(
+                &path,
+                None,
+                "the chat log name is not a date like 2026-12-16",
+            ));
+            continue;
+        };
+        let (lines, total) = read_log(root, &path, &mut checks)?;
+        let mut by_run: Vec<Vec<EventLine>> = Vec::new();
+        for line in lines {
+            match by_run.iter_mut().find(|group| group[0].run == line.run) {
+                Some(group) => group.push(line),
+                None => by_run.push(vec![line]),
+            }
+        }
+        for group in &by_run {
+            runs.extend(summarize(LogRef::Chat(day), group, total, &data));
+        }
+        chat.push(LogCursor {
+            log: LogRef::Chat(day),
+            lines: total,
+        });
+    }
+
+    checks.sort();
+    let assets = assets(&data);
+    Ok(ProjectSnapshot {
+        config: data.config,
+        tasks: data.tasks,
+        decisions: data.decisions,
+        reviews: data.reviews,
+        assets,
+        runs,
+        chat,
+        checks,
+    })
+}
+
+/// Reads `len` bytes at `offset` of a file in the project. Refuses a path outside the project root.
+pub fn read_chunk(
+    root: &Path,
+    rel_path: &RelPath,
+    offset: u64,
+    len: u64,
+) -> Result<Vec<u8>, StoreError> {
+    let relative = Path::new(rel_path.as_str());
+    if relative
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(StoreError::OutsideRoot);
+    }
+    let full = match root.join(relative).canonicalize() {
+        Ok(full) => full,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(StoreError::NotFound),
+        Err(error) => return Err(error.into()),
+    };
+    if !full.starts_with(root.canonicalize()?) {
+        return Err(StoreError::OutsideRoot);
+    }
+    let mut file = File::open(full)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.take(len).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn summarize(
+    log: LogRef,
+    lines: &[EventLine],
+    total: u32,
+    data: &ProjectData,
+) -> Option<RunSummary> {
+    let mut summary = summarize_run(log, lines, data)?;
+    summary.cursor.lines = total;
+    Some(summary)
+}
+
+fn read_log(
+    root: &Path,
+    path: &RelPath,
+    checks: &mut Vec<CheckFailure>,
+) -> io::Result<(Vec<EventLine>, u32)> {
+    let text = fs::read_to_string(root.join(path.as_str()))?;
+    let (lines, failures) = parse_log(path, &text);
+    checks.extend(failures);
+    let total = u32::try_from(text.lines().count()).unwrap_or(u32::MAX);
+    Ok((lines, total))
+}
+
+/// `<media file name>.json`.
+fn is_sidecar(path: &RelPath) -> bool {
+    path.as_str()
+        .strip_suffix(".json")
+        .is_some_and(|media| is_media(&RelPath::new(media)))
+}
+
+fn read_entry<T>(root: &Path, path: RelPath, parse: Parser<T>) -> io::Result<Entry<T>> {
+    let bytes = fs::read(root.join(path.as_str()))?;
+    let parsed = match String::from_utf8(bytes) {
+        Ok(text) => parse(&path, &text),
+        Err(_) => Err(CheckFailure::new(&path, None, "the file is not UTF-8 text")),
+    };
+    Ok(Entry { path, parsed })
+}
+
+fn read_entries<T>(
+    root: &Path,
+    dir: &str,
+    ext: &str,
+    parse: Parser<T>,
+) -> io::Result<Vec<Entry<T>>> {
+    walk_ext(root, dir, ext)?
+        .into_iter()
+        .map(|path| read_entry(root, path, parse))
+        .collect()
+}
+
+fn walk_ext(root: &Path, dir: &str, ext: &str) -> io::Result<Vec<RelPath>> {
+    let mut paths = walk(root, dir)?;
+    paths.retain(|path| path.extension() == Some(ext));
+    Ok(paths)
+}
+
+/// Every file under `dir`, recursively, sorted. A missing folder gives no files.
+fn walk(root: &Path, dir: &str) -> io::Result<Vec<RelPath>> {
+    let mut paths = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let entries = match fs::read_dir(root.join(&dir)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let path = format!("{dir}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                pending.push(path);
+            } else {
+                paths.push(RelPath::new(path));
+            }
+        }
+    }
+    paths.sort();
+    Ok(paths)
+}

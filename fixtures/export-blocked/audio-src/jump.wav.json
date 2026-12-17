@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat audio for audio-src/jump.wav",
+  "created": "2026-12-16T10:00:00Z",
+  "content_hash": "b2b85057b5b5a3020ab7081a60e39a07d0c272b1f9cf5e264aada299c983b8bb"
+}

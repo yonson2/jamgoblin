@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat audio for audio-src/theme.wav",
+  "created": "2026-12-16T10:00:00Z",
+  "content_hash": "f0705342f17ba9596df1de30e0e9b7373c37cf02f34dddbb2225b8d6cdd8a872"
+}

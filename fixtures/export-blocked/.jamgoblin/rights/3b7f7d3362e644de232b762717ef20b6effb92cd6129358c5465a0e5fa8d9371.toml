@@ -1,0 +1,8 @@
+path = "game/sprites/tiles.png"
+content_hash = "3b7f7d3362e644de232b762717ef20b6effb92cd6129358c5465a0e5fa8d9371"
+sources = ["art-src/tiles.png"]
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-16T10:00:00Z

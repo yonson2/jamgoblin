@@ -39,6 +39,17 @@ jobs:
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: xvfb-run -a just check
 
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-llvm-cov
+      - run: just coverage
+
   # Linux is not in this matrix: the driver screenshots a real window with render_to_image, and GPUI 0.3
   # implements that for macOS (Metal) and Windows (D3D11) only, not for X11 or Wayland windows.
   shots:

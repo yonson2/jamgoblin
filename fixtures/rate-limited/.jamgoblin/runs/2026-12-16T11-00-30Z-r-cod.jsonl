@@ -1,0 +1,4 @@
+{"v":0,"ts":"2026-12-16T11:00:30Z","run":"r-cod","seq":1,"kind":"run_started","task":"0002","role":"worker","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-sonnet-5-5"}
+{"v":0,"ts":"2026-12-16T11:00:30Z","run":"r-cod","seq":2,"kind":"state","state":"working"}
+{"v":0,"ts":"2026-12-16T11:02:00Z","run":"r-cod","seq":3,"kind":"rate_limited","until":"2026-12-16T14:00:00Z","source":"Claude subscription: 5-hour limit"}
+{"v":0,"ts":"2026-12-16T11:02:01Z","run":"r-cod","seq":4,"kind":"state","state":"paused","reason":"The subscription limit was reached"}
