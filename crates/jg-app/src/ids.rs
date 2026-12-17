@@ -55,3 +55,11 @@ pub fn check(index: usize) -> String {
 pub fn blocked(path: &RelPath) -> String {
     format!("blocked-{path}")
 }
+
+pub fn approve(id: TaskId) -> String {
+    format!("approve-{id}")
+}
+
+pub fn column(name: &str) -> String {
+    format!("column-{name}")
+}

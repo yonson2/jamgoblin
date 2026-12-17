@@ -16,6 +16,7 @@ use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
+use crate::views::tasks::TasksView;
 use crate::words;
 
 pub struct RootView {
@@ -23,6 +24,7 @@ pub struct RootView {
     pub audio: Audio,
     studio: Option<Entity<StudioView>>,
     chat: Option<Entity<ChatView>>,
+    tasks: Option<Entity<TasksView>>,
 }
 
 impl RootView {
@@ -33,6 +35,7 @@ impl RootView {
             audio,
             studio: None,
             chat: None,
+            tasks: None,
         }
     }
 
@@ -50,6 +53,9 @@ impl RootView {
         if screen != Screen::Chat {
             self.chat = None;
         }
+        if screen != Screen::Tasks {
+            self.tasks = None;
+        }
         match screen {
             Screen::Studio => {
                 let state = self.state.clone();
@@ -62,6 +68,13 @@ impl RootView {
                 let state = self.state.clone();
                 self.chat
                     .get_or_insert_with(|| cx.new(|cx| ChatView::new(state, window, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            Screen::Tasks => {
+                let state = self.state.clone();
+                self.tasks
+                    .get_or_insert_with(|| cx.new(|cx| TasksView::new(state, cx)))
                     .clone()
                     .into_any_element()
             }

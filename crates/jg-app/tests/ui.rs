@@ -12,8 +12,8 @@ use jg_app::clock::AnimationClock;
 use jg_app::ids;
 use jg_app::models::AppState;
 use jg_app::models::project::{
-    CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel, badge_word,
-    blocker_words, column_word, media_kind,
+    COLUMNS, CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel,
+    badge_word, blocker_words, column_word, media_kind,
 };
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
@@ -486,6 +486,17 @@ fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
         assert_eq!(decide.description(), Some(jg_app::words::NEEDS_AGENTS));
     })
     .unwrap();
+
+    let (window, state) = open(cx, "review-findings");
+    show(cx, window, &state, Screen::Tasks);
+    let reviewed = project("review-findings").tasks().next().unwrap().id;
+    cx.update_window(window, |_, window, _| {
+        let approve = window.find(SharedString::from(ids::approve(reviewed)));
+        assert_eq!(approve.label(), Some(jg_app::words::APPROVE));
+        assert_eq!(approve.disabled(), Some(true));
+        assert_eq!(approve.description(), Some(jg_app::words::NEEDS_AGENTS));
+    })
+    .unwrap();
 }
 
 // 4e: needs you.
@@ -554,4 +565,29 @@ fn needs_you_says_when_nothing_waits(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "decision-waiting");
     show(cx, window, &state, Screen::NeedsYou);
     assert_eq!(label(cx, window, ids::NOTHING_NEEDS_YOU.into()), None);
+}
+
+// 4f: the tasks board.
+
+#[gpui_kit::test]
+fn the_board_puts_each_task_in_its_column(cx: &mut TestAppContext) {
+    for name in ["studio-busy", "decision-waiting", "review-findings"] {
+        let (window, state) = open(cx, name);
+        show(cx, window, &state, Screen::Tasks);
+        let model = project(name);
+        for column in COLUMNS {
+            let word = column_word(column);
+            let tasks = model.column(column);
+            assert_eq!(
+                label(cx, window, ids::column(&word.to_lowercase())),
+                Some(format!("{word}: {}", tasks.len()))
+            );
+            for task in tasks {
+                assert_eq!(
+                    label(cx, window, ids::task(task.id)),
+                    Some(format!("{}: {word}", task.title))
+                );
+            }
+        }
+    }
 }

@@ -4,9 +4,10 @@ use std::fmt::Write as _;
 
 use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blockers};
 use jg_protocol::jg_domain::check::CheckFailure;
-use jg_protocol::jg_domain::common::{DateTime, Entry, ProjectId, RunId};
+use jg_protocol::jg_domain::common::{DateTime, Entry, ProjectId, RunId, TaskId};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine};
+use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState, department};
 use jg_protocol::jg_domain::task::{Column, Department, Task, board_column};
 use time::UtcOffset;
@@ -191,6 +192,16 @@ impl ProjectModel {
         decisions.chain(checks).chain(blocked).collect()
     }
 
+    /// The latest second-opinion verdict on a task.
+    pub fn verdict(&self, task: TaskId) -> Option<Verdict> {
+        self.snapshot
+            .reviews
+            .iter()
+            .filter_map(Entry::ok)
+            .rfind(|review| review.task == task)
+            .map(|review| review.verdict)
+    }
+
     pub fn task_column(&self, task: &Task) -> Column {
         board_column(task, &self.snapshot.tasks, &self.snapshot.decisions)
     }
@@ -370,6 +381,14 @@ pub fn blocker_words(reason: &BlockerReason) -> (String, &'static str) {
             format!("{}: {source}", words::SOURCE_BLOCKED),
             words::SOURCE_BLOCKED_ACTION,
         ),
+    }
+}
+
+pub fn verdict_word(verdict: Verdict) -> &'static str {
+    match verdict {
+        Verdict::Pass => words::NO_FINDINGS,
+        Verdict::Findings => words::HAS_FINDINGS,
+        Verdict::Blocked => words::REVIEW_BLOCKED,
     }
 }
 

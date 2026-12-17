@@ -90,6 +90,12 @@ pub const RIGHTS_UNKNOWN_ACTION: &str = "Ask the producer to read the provider's
 pub const SOURCE_BLOCKED: &str = "A file it was made from cannot be sold";
 pub const SOURCE_BLOCKED_ACTION: &str = "Fix that file first";
 
+// Tasks board.
+pub const APPROVE: &str = "Approve";
+pub const NO_FINDINGS: &str = "Second opinion: no findings";
+pub const HAS_FINDINGS: &str = "Second opinion: findings";
+pub const REVIEW_BLOCKED: &str = "Second opinion: blocked";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

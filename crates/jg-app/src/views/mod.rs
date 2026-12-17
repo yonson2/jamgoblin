@@ -5,6 +5,7 @@ pub mod department;
 pub mod nav;
 pub mod needs_you;
 pub mod root;
+pub mod tasks;
 
 use jg_protocol::jg_domain::task::Department;
 
