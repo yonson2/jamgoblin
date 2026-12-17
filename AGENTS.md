@@ -31,7 +31,9 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | :--- | :--- |
 | `just test` | `cargo test --workspace` |
 | `just check` | fmt check, clippy with `-D warnings`, tests, `cargo deny check licenses` |
-| `just shots` | Builds `jg-app` with the `driver` feature, then runs `jg-shots` |
+| `just shots [fixture]` | Builds `jg-app` with the `driver` feature and `jg-service`, then runs `jg-shots`: every screen of every fixture (or one; `first-run` is the two first-run screens) to `shots/<os>/<fixture>/<screen>.png` |
+| `just shots-compare [fixture]` | As `shots`, then writes `shots/<os>/changed.txt`: screens new or changed against `shots-baseline/macos/` (more than 0.1% of pixels off by more than 8). CI macOS only |
+| `just shots-accept <run-id>` | Downloads the `shots-macos` artifact of a CI run and copies it over `shots-baseline/macos/`. Only after the owner approves the screens |
 | `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |
 | `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |
 | `just fixtures-check` | `cargo test -p jg-store --test fixtures` |

@@ -59,8 +59,10 @@ jobs:
         include:
           - os: macos-15
             name: macos
+            recipe: shots-compare
           - os: windows-2025
             name: windows
+            recipe: shots
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +71,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just
-      - run: just shots
+      # Only the macOS job compares with shots-baseline/macos/ and writes changed.txt.
+      - run: just ${{ matrix.recipe }}
       - uses: actions/upload-artifact@v4
         with:
           name: shots-${{ matrix.name }}

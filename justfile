@@ -1,4 +1,4 @@
-# Jam Goblin developer commands. Later steps add dev, shots-compare and the art recipes.
+# Jam Goblin developer commands. Later steps add dev and the art recipes.
 
 # Run every test.
 test:
@@ -24,6 +24,20 @@ fixtures-check:
     cargo test -p jg-store --test fixtures
 
 # Build the debug app with the GPUI Kit driver and save screenshots to shots/<os>/.
-shots:
+shots fixture="":
     cargo build -p jg-service -p jg-app --features jg-app/driver
-    cargo run -p jg-shots
+    cargo run -p jg-shots -- {{ if fixture != "" { "--fixture " + fixture } else { "" } }}
+
+# As shots, then list the screens that differ from shots-baseline/macos/ in shots/<os>/changed.txt.
+shots-compare fixture="":
+    cargo build -p jg-service -p jg-app --features jg-app/driver
+    cargo run -p jg-shots -- --compare {{ if fixture != "" { "--fixture " + fixture } else { "" } }}
+
+# Download the macOS shots of a CI run and make them the baseline.
+shots-accept run-id:
+    rm -rf shots/macos
+    gh run download {{ run-id }} -n shots-macos -D shots/macos
+    rm -rf shots-baseline/macos
+    mkdir -p shots-baseline
+    cp -R shots/macos shots-baseline/macos
+    rm -f shots-baseline/macos/changed.txt
