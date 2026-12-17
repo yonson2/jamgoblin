@@ -1,17 +1,28 @@
-//! First run: the welcome text, the tool check and "Make a new game" (disabled in M1).
+//! First run: the producer, the welcome text, the tool check and "Make a new game" (disabled
+//! in M1).
 
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{
-    App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
-    Role, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    App, Entity, FontWeight, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ParentElement as _, RenderOnce, Role, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window, div, img, px,
 };
 
+use crate::assets::Studio;
 use crate::ids;
 use crate::models::AppState;
+use crate::views::parts::{Tone, notice, section_title};
 use crate::views::settings::tool_list;
 use crate::words;
+
+/// The producer's first idle frame greets the director.
+const PRODUCER: &str = "producer/idle/00.png";
 
 #[derive(IntoElement)]
 pub struct FirstRunView {
@@ -24,6 +35,8 @@ impl RenderOnce for FirstRunView {
         let tools = &self.state.read(cx).tools;
         let missing = tools.none_found();
         let list = tool_list(tools, cx);
+        let producer = Studio::get(PRODUCER)
+            .map(|file| Arc::new(Image::from_bytes(ImageFormat::Png, file.data.into_owned())));
         let mut column = div()
             .id(ids::FIRST_RUN)
             .w_full()
@@ -31,36 +44,57 @@ impl RenderOnce for FirstRunView {
             .flex()
             .flex_col()
             .gap_6()
-            .child(div().text_2xl().child(words::WELCOME))
             .child(
                 div()
-                    .text_color(theme.muted_foreground)
-                    .child(words::WELCOME_TEXT),
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .children(producer.map(|image| img(image).size(px(88.)).flex_none()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(28.))
+                                    .line_height(px(34.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(words::WELCOME),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme.muted_foreground)
+                                    .child(words::WELCOME_TEXT),
+                            ),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .gap_2()
+                    .child(section_title(words::AGENT_TOOLS_HERE, &theme))
                     .child(
                         div()
-                            .pb_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words::CONNECTED_TOOLS),
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(words::AGENT_TOOLS_TEXT),
                     )
-                    .children(list),
+                    .child(list),
             );
         if missing {
             column = column.child(
-                div()
+                notice(Tone::Warning, &theme)
                     .id(ids::NEEDS_AGENT_TOOL)
                     .role(Role::Alert)
                     .test_support()
                     .aria_label(words::NEEDS_AGENT_TOOL)
-                    .py_1()
-                    .pl_3()
-                    .border_l_4()
-                    .border_color(theme.danger)
-                    .child(words::NEEDS_AGENT_TOOL),
+                    .child(Icon::new(IconName::TriangleAlert).size(px(16.)))
+                    .child(div().flex_1().min_w_0().child(words::NEEDS_AGENT_TOOL)),
             );
         }
         div()

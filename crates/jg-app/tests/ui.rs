@@ -112,7 +112,7 @@ fn status_lines_follow_the_run_states() {
         status(&limited, Department::Code),
         DepartmentStatus {
             character: CharacterState::Waiting,
-            line: "Paused until 14:00 UTC: The subscription limit was reached".to_owned()
+            line: "Paused until 14:00".to_owned()
         }
     );
     let decided = project("decision-waiting");
@@ -671,7 +671,7 @@ fn playing_a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
 fn usage_rights_list_the_game_files_and_the_summary(cx: &mut TestAppContext) {
     for (name, summary) in [
         ("export-blocked", "Blocked: 3 files"),
-        ("studio-busy", "Ready to sell"),
+        ("studio-busy", "No files in the game yet"),
     ] {
         let (window, state) = open(cx, name);
         show(cx, window, &state, Screen::Rights);

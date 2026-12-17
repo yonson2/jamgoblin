@@ -30,6 +30,8 @@ const NAV: [&str; 7] = [
 ];
 const DEPARTMENTS: [&str; 6] = ["producer", "art", "audio", "story", "code", "qa"];
 const FIRST_RUN: &str = "first-run";
+/// These runs are also shot in dark mode, into `<folder>-dark`.
+const DARK: [&str; 2] = ["studio-busy", FIRST_RUN];
 
 /// A pixel differs when a channel moves by more than this.
 const CHANNEL_TOLERANCE: u8 = 8;
@@ -39,6 +41,7 @@ const CHANGED_ONE_IN: usize = 1000;
 /// One app start: an optional project, whether the agent tools are found, and the screens to capture.
 struct Run {
     folder: String,
+    dark: bool,
     open: Option<PathBuf>,
     tools_found: bool,
     screens: Vec<(String, Vec<String>)>,
@@ -131,6 +134,7 @@ fn runs(root: &Path, only: Option<&str>) -> Result<Vec<Run>> {
             open: Some(root.join("fixtures").join(&name)),
             tools_found: name != "cli-missing",
             screens: project_screens(),
+            dark: false,
             folder: name,
         })
         .collect();
@@ -138,12 +142,25 @@ fn runs(root: &Path, only: Option<&str>) -> Result<Vec<Run>> {
         for (screen, tools_found) in [(FIRST_RUN, true), ("first-run-cli-missing", false)] {
             runs.push(Run {
                 folder: FIRST_RUN.to_owned(),
+                dark: false,
                 open: None,
                 tools_found,
                 screens: vec![(screen.to_owned(), Vec::new())],
             });
         }
     }
+    let dark: Vec<Run> = runs
+        .iter()
+        .filter(|run| DARK.contains(&run.folder.as_str()))
+        .map(|run| Run {
+            folder: format!("{}-dark", run.folder),
+            dark: true,
+            open: run.open.clone(),
+            tools_found: run.tools_found,
+            screens: run.screens.clone(),
+        })
+        .collect();
+    runs.extend(dark);
     Ok(runs)
 }
 
@@ -232,7 +249,12 @@ fn capture(app: &Path, run: &Run, tools: [&Path; 2], folder: &Path) -> Result<Ve
 }
 
 fn visit(driver: &mut Driver, run: &Run, folder: &Path) -> Result<Vec<String>> {
-    for command in ["appearance light", "frame 3", "wait 1500", "frame 3"] {
+    let appearance = if run.dark {
+        "appearance dark"
+    } else {
+        "appearance light"
+    };
+    for command in [appearance, "frame 3", "wait 1500", "frame 3"] {
         driver
             .send(command)
             .with_context(|| format!("{}: start", run.folder))?;

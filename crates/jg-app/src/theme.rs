@@ -29,7 +29,12 @@ fn tokens() -> toml::Table {
 const COLOURS: &[(&str, &[&str])] = &[
     (
         "bg",
-        &["background", "title_bar.background", "tab_bar.background"],
+        &[
+            "background",
+            "title_bar.background",
+            "tab_bar.background",
+            "sidebar.background",
+        ],
     ),
     (
         "surface",
@@ -38,7 +43,6 @@ const COLOURS: &[(&str, &[&str])] = &[
             "list.background",
             "table.background",
             "tab.active.background",
-            "sidebar.background",
         ],
     ),
     (
@@ -59,6 +63,7 @@ const COLOURS: &[(&str, &[&str])] = &[
             "secondary.hover.background",
             "table.row.border",
             "title_bar.border",
+            "switch.background",
         ],
     ),
     (
@@ -90,7 +95,6 @@ const COLOURS: &[(&str, &[&str])] = &[
             "primary.active.background",
             "sidebar.primary.background",
             "button.primary.background",
-            "switch.background",
             "progress.bar.background",
             "success.background",
         ],

@@ -1,41 +1,112 @@
-//! Settings: the connected tools, as the service reports them, and the "Reduce motion" switch.
+//! Settings: the agent tools, as the service reports them, and the "Reduce motion" switch.
 
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div,
+    TestSupportExt as _, Window, div, px,
 };
 
 use crate::ids;
 use crate::models::AppState;
 use crate::models::tools::{API_KEYS, KNOWN, ToolsModel};
+use crate::views::parts::{Tone, card, chip, page, section_title};
 use crate::words;
 
-/// One line per agent tool, then the API-key path. First run shows the same list.
-pub fn tool_list(tools: &ToolsModel, cx: &App) -> Vec<AnyElement> {
+/// One row per agent tool, then the API-key path, in a card. First run shows the same list.
+pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    KNOWN
-        .iter()
-        .map(|(runtime, name)| (*runtime, *name, tools.status_text(runtime)))
-        .chain([(API_KEYS, words::API_KEYS, words::LATER_VERSION.to_owned())])
-        .map(|(runtime, name, status)| {
-            div()
-                .id(SharedString::from(ids::tool(runtime)))
-                .role(Role::ListItem)
-                .test_support()
-                .aria_label(format!("{name}: {status}"))
+    let row = |runtime: &str, name: &str, maker: &str, label: String| {
+        div()
+            .id(SharedString::from(ids::tool(runtime)))
+            .role(Role::ListItem)
+            .test_support()
+            .aria_label(label)
+            .flex()
+            .items_center()
+            .gap_4()
+            .px_4()
+            .py_2p5()
+            .border_b_1()
+            .border_color(theme.border.opacity(0.6))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(name.to_owned()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(maker.to_owned()),
+                    ),
+            )
+    };
+    let mut list = card(theme).flex().flex_col();
+    for known in &KNOWN {
+        let status = tools.status_text(known.runtime);
+        let label = format!("{}: {status}", known.name);
+        let tool = tools.get(known.runtime);
+        let state: AnyElement = match tool {
+            None => chip(words::CHECKING, Tone::Neutral, theme).into_any_element(),
+            Some(tool) if tool.installed => div()
                 .flex()
-                .justify_between()
-                .py_2()
-                .border_b_1()
-                .border_color(theme.border)
-                .child(name)
-                .child(div().text_color(theme.muted_foreground).child(status))
-                .into_any_element()
-        })
-        .collect()
+                .items_center()
+                .gap_2()
+                .child(chip(words::INSTALLED, Tone::Good, theme))
+                .children(tool.version.clone().map(|version| {
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(version)
+                }))
+                .into_any_element(),
+            Some(_) => {
+                let url = known.install;
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(chip(words::NOT_INSTALLED, Tone::Warning, theme))
+                    .child(
+                        Button::new(SharedString::from(format!("install-{}", known.runtime)))
+                            .outline()
+                            .xsmall()
+                            .icon(IconName::ExternalLink)
+                            .label(words::HOW_TO_INSTALL)
+                            .on_click(move |_, _, cx| cx.open_url(url)),
+                    )
+                    .into_any_element()
+            }
+        };
+        list = list.child(row(known.runtime, known.name, known.maker, label).child(state));
+    }
+    list.child(
+        row(
+            API_KEYS,
+            words::API_KEYS,
+            words::ANY_PROVIDER,
+            format!("{}: {}", words::API_KEYS, words::LATER_VERSION),
+        )
+        .text_color(theme.muted_foreground)
+        .border_b_0()
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(words::LATER_VERSION),
+        ),
+    )
+    .into_any_element()
 }
 
 #[derive(IntoElement)]
@@ -45,51 +116,64 @@ pub struct SettingsView {
 
 impl RenderOnce for SettingsView {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme().clone();
         let app = self.state.read(cx);
         let reduce = app.settings.reduce_motion;
         let tools = tool_list(&app.tools, cx);
         let state = self.state.clone();
-        div()
-            .size_full()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .max_w(gpui_kit::px(640.))
-            .child(div().text_xl().child(words::SETTINGS))
+        page("settings", words::SETTINGS)
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .pb_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(words::CONNECTED_TOOLS),
-                    )
-                    .children(tools),
-            )
-            .child(
-                div()
+                    .max_w(px(560.))
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(words::MOTION))
+                    .child(section_title(words::AGENT_TOOLS, &theme))
+                    .child(tools),
+            )
+            .child(
+                div()
+                    .max_w(px(560.))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(section_title(words::ACCESSIBILITY, &theme))
                     .child(
-                        Switch::new(ids::REDUCE_MOTION)
-                            .checked(reduce)
-                            .label(words::REDUCE_MOTION)
-                            .on_click(move |checked, _, cx| {
-                                let checked = *checked;
-                                state.update(cx, |state, cx| state.set_reduce_motion(checked, cx));
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(words::REDUCE_MOTION_HINT),
+                        card(&theme)
+                            .px_4()
+                            .py_3()
+                            .flex()
+                            .items_center()
+                            .gap_4()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(words::REDUCE_MOTION),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(words::REDUCE_MOTION_HINT),
+                                    ),
+                            )
+                            .child(
+                                Switch::new(ids::REDUCE_MOTION)
+                                    .checked(reduce)
+                                    .accessibility_label(words::REDUCE_MOTION)
+                                    .on_click(move |checked, _, cx| {
+                                        let checked = *checked;
+                                        state.update(cx, |state, cx| {
+                                            state.set_reduce_motion(checked, cx);
+                                        });
+                                    }),
+                            ),
                     ),
             )
     }

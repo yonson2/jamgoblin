@@ -4,8 +4,30 @@ use jg_protocol::PushEvent;
 
 use crate::words;
 
-/// The runtimes the service checks, with their names.
-pub const KNOWN: [(&str, &str); 2] = [("claude-code", words::CLAUDE_CODE), ("codex", words::CODEX)];
+/// A runtime the service checks.
+pub struct Known {
+    pub runtime: &'static str,
+    pub name: &'static str,
+    pub maker: &'static str,
+    /// The install page, opened from "How to install".
+    pub install: &'static str,
+}
+
+/// The runtimes the service checks.
+pub const KNOWN: [Known; 2] = [
+    Known {
+        runtime: "claude-code",
+        name: words::CLAUDE_CODE,
+        maker: words::FROM_ANTHROPIC,
+        install: "https://code.claude.com/docs/en/setup",
+    },
+    Known {
+        runtime: "codex",
+        name: words::CODEX,
+        maker: words::FROM_OPENAI,
+        install: "https://developers.openai.com/codex/cli",
+    },
+];
 
 /// The path through API keys or `OpenRouter`. It has no check yet.
 pub const API_KEYS: &str = "api-keys";
@@ -51,7 +73,7 @@ impl ToolsModel {
     pub fn none_found(&self) -> bool {
         KNOWN
             .iter()
-            .all(|(runtime, _)| self.get(runtime).is_some_and(|tool| !tool.installed))
+            .all(|known| self.get(known.runtime).is_some_and(|tool| !tool.installed))
     }
 
     /// "Installed 2.1.0", "Installed, version unknown", "Not installed", or "Checking…" before

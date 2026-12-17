@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use jg_protocol::jg_domain::event::{Event, EventLine};
 use jg_protocol::jg_domain::snapshot::{LogRef, RunSummary};
 
+use crate::words;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     Message { role: String, text: String },
@@ -103,12 +105,28 @@ impl RunModel {
                     text.push_str("\n\n");
                 }
                 Said::Tool { tool, summary } => {
-                    let _ = write!(text, "`{tool}` {summary}\n\n");
+                    let _ = write!(text, "_{}_\n\n", tool_line(tool, summary));
                 }
             }
         }
         text.push_str(&self.streaming);
         text
+    }
+}
+
+/// A tool call in plain words: "Looked at idle-03.png", "Ran godot --headless test".
+pub fn tool_line(tool: &str, summary: &str) -> String {
+    // A path shows as its file name.
+    let name = if summary.contains('/') && !summary.contains(' ') {
+        summary.rsplit('/').next().unwrap_or(summary)
+    } else {
+        summary
+    };
+    match tool {
+        "Read" => format!("{} {name}", words::LOOKED_AT),
+        "Write" | "Edit" | "MultiEdit" => format!("{} {name}", words::CHANGED),
+        "Bash" => format!("{} {name}", words::RAN),
+        _ => format!("{tool}: {name}"),
     }
 }
 

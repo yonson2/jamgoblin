@@ -6,6 +6,7 @@ pub mod department;
 pub mod first_run;
 pub mod nav;
 pub mod needs_you;
+pub mod parts;
 pub mod rights;
 pub mod root;
 pub mod settings;

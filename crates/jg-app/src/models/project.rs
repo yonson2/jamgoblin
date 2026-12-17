@@ -4,12 +4,12 @@ use std::fmt::Write as _;
 
 use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blockers};
 use jg_protocol::jg_domain::check::CheckFailure;
-use jg_protocol::jg_domain::common::{DateTime, Entry, ProjectId, RunId, TaskId};
+use jg_protocol::jg_domain::common::{DateTime, Entry, ItemRef, ProjectId, RunId, TaskId};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState, department};
-use jg_protocol::jg_domain::task::{Column, Department, Task, board_column};
+use jg_protocol::jg_domain::task::{Column, Department, Task, board_column, is_finished};
 use time::UtcOffset;
 
 use crate::models::chat::ChatModel;
@@ -192,6 +192,43 @@ impl ProjectModel {
         decisions.chain(checks).chain(blocked).collect()
     }
 
+    /// A failed check in plain words: what broke, and what it means for the game.
+    pub fn check_words(&self, check: &CheckFailure) -> (String, &'static str) {
+        let path = check.file.as_str();
+        let titled = |kind: &str, title: Option<&str>| {
+            format!(
+                "{kind}: {}",
+                title.map_or_else(|| slug_title(path), str::to_owned)
+            )
+        };
+        if path.starts_with(".jamgoblin/tasks/") {
+            let title = self
+                .snapshot
+                .tasks
+                .iter()
+                .find(|entry| entry.path == check.file)
+                .and_then(Entry::ok)
+                .map(|task| task.title.as_str());
+            (titled(words::TASK, title), words::TASK_BROKEN)
+        } else if path.starts_with(".jamgoblin/decisions/") {
+            let title = self
+                .snapshot
+                .decisions
+                .iter()
+                .find(|entry| entry.path == check.file)
+                .and_then(Entry::ok)
+                .map(|decision| decision.title.as_str());
+            (titled(words::DECISION, title), words::DECISION_BROKEN)
+        } else if path.starts_with(".jamgoblin/rights/") {
+            (words::RIGHTS_RECORD.to_owned(), words::RIGHTS_RECORD_BROKEN)
+        } else if path.starts_with(".jamgoblin/") {
+            (words::WORK_LOG.to_owned(), words::WORK_LOG_BROKEN)
+        } else {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            (name.to_owned(), words::NO_RECORD_SENTENCE)
+        }
+    }
+
     /// The latest second-opinion verdict on a task.
     pub fn verdict(&self, task: TaskId) -> Option<Verdict> {
         self.snapshot
@@ -227,6 +264,27 @@ impl ProjectModel {
         self.tasks()
             .filter(|task| {
                 board_column(task, &self.snapshot.tasks, &self.snapshot.decisions) == column
+            })
+            .collect()
+    }
+
+    /// What a blocked task waits for: its unfinished dependencies, in words.
+    pub fn waits_for(&self, task: &Task) -> Vec<String> {
+        task.depends_on
+            .iter()
+            .filter(|&&item| !is_finished(item, &self.snapshot.tasks, &self.snapshot.decisions))
+            .map(|&item| match item {
+                ItemRef::Task(id) => self
+                    .tasks()
+                    .find(|task| task.id == id)
+                    .map_or_else(|| words::MISSING_TASK.to_owned(), |task| task.title.clone()),
+                ItemRef::Decision(id) => self
+                    .decisions()
+                    .find(|decision| decision.id == id)
+                    .map_or_else(
+                        || words::MISSING_DECISION.to_owned(),
+                        |decision| format!("{}: {}", words::DECISION, decision.title),
+                    ),
             })
             .collect()
     }
@@ -268,9 +326,9 @@ impl ProjectModel {
             .filter(move |run| run.summary.department == department)
     }
 
-    /// The most urgent run of a department: waiting, paused, working, failed, done, cancelled.
-    /// Ties go to the latest start.
-    pub fn department_status(&self, department: Department, offset: UtcOffset) -> DepartmentStatus {
+    /// A department's runs, most urgent first: waiting, paused, working, failed, done,
+    /// cancelled. Ties go to the latest start.
+    fn urgent_runs(&self, department: Department) -> Vec<&RunModel> {
         let mut runs: Vec<&RunModel> = self.department_runs(department).collect();
         runs.sort_by_key(|run| {
             (
@@ -278,11 +336,24 @@ impl ProjectModel {
                 std::cmp::Reverse(run.summary.started),
             )
         });
+        runs
+    }
+
+    /// The state of a department's most urgent run.
+    pub fn department_state(&self, department: Department) -> Option<RunState> {
+        self.urgent_runs(department)
+            .first()
+            .map(|run| run.summary.state)
+    }
+
+    pub fn department_status(&self, department: Department, offset: UtcOffset) -> DepartmentStatus {
+        let runs = self.urgent_runs(department);
+        let idle = || DepartmentStatus {
+            character: CharacterState::Idle,
+            line: words::IDLE.to_owned(),
+        };
         let Some(run) = runs.first() else {
-            return DepartmentStatus {
-                character: CharacterState::Idle,
-                line: words::IDLE.to_owned(),
-            };
+            return idle();
         };
         let summary = &run.summary;
         let reason = || {
@@ -307,17 +378,9 @@ impl ProjectModel {
                 )
             }
             RunState::Paused => {
-                let why = summary
-                    .reason
-                    .clone()
-                    .unwrap_or_else(|| words::PLAN_LIMIT.to_owned());
                 let line = match summary.until {
-                    Some(until) => format!(
-                        "{} {}: {why}",
-                        words::PAUSED_UNTIL,
-                        clock_time(until, offset)
-                    ),
-                    None => format!("{}: {why}", words::PAUSED),
+                    Some(until) => format!("{} {}", words::PAUSED_UNTIL, clock_time(until, offset)),
+                    None => words::PAUSED.to_owned(),
                 };
                 (CharacterState::Waiting, line)
             }
@@ -329,6 +392,8 @@ impl ProjectModel {
                 CharacterState::Idle,
                 format!("{}: {}", words::CANCELLED, self.task_title(run)),
             ),
+            // A finished chat is no finished work: the producer is free.
+            RunState::Done if summary.task.is_none() => return idle(),
             RunState::Done => (
                 CharacterState::Done,
                 format!("{}: {}", words::DONE, self.task_title(run)),
@@ -343,6 +408,50 @@ impl ProjectModel {
         }
         DepartmentStatus { character, line }
     }
+
+    /// Which departments are paused, until when, and why, in one sentence.
+    pub fn paused_summary(&self, offset: UtcOffset) -> Option<String> {
+        let paused: Vec<&RunModel> = DEPARTMENTS
+            .iter()
+            .filter_map(|&department| self.urgent_runs(department).first().copied())
+            .filter(|run| run.summary.state == RunState::Paused)
+            .collect();
+        let first = paused.first()?;
+        let names: Vec<&str> = paused
+            .iter()
+            .map(|run| crate::views::department_name(run.summary.department))
+            .collect();
+        let names = match names.split_last() {
+            Some((last, [])) => (*last).to_owned(),
+            Some((last, rest)) => format!("{} {} {last}", rest.join(", "), words::AND),
+            None => String::new(),
+        };
+        let mut text = match paused.iter().filter_map(|run| run.summary.until).min() {
+            Some(until) => format!(
+                "{names}: {} {}.",
+                words::PAUSED_UNTIL.to_lowercase(),
+                clock_time(until, offset)
+            ),
+            None => format!("{names}: {}.", words::PAUSED.to_lowercase()),
+        };
+        if let Some(reason) = &first.summary.reason {
+            let _ = write!(text, " {}.", reason.trim_end_matches('.'));
+        }
+        let _ = write!(text, " {}", words::START_AGAIN);
+        Some(text)
+    }
+}
+
+/// `.jamgoblin/tasks/0002-broken-header.md` reads as "Broken header".
+fn slug_title(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let stem = name.split('.').next().unwrap_or(name);
+    let slug = stem.trim_start_matches(|c: char| c.is_ascii_digit() || c == '-');
+    let text = slug.replace('-', " ");
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -436,13 +545,8 @@ fn urgency(state: RunState) -> u8 {
     }
 }
 
-/// `HH:MM UTC` in UTC, else `HH:MM` local time.
+/// `HH:MM` in the shown time zone.
 pub fn clock_time(time: DateTime, offset: UtcOffset) -> String {
     let local = time.to_offset(offset);
-    let text = format!("{:02}:{:02}", local.hour(), local.minute());
-    if offset == UtcOffset::UTC {
-        format!("{text} {}", words::UTC)
-    } else {
-        text
-    }
+    format!("{:02}:{:02}", local.hour(), local.minute())
 }

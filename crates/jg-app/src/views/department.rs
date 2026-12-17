@@ -1,43 +1,58 @@
-//! One department: its status line, its tasks, its runs (with streamed text) and its files.
+//! One department: its status, its tasks, its runs (with streamed text) and its files.
 
-use gpui_kit::component::ActiveTheme as _;
+use std::fmt::Write as _;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::TextView;
+use gpui_kit::component::theme::Theme;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div,
+    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
+use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Department;
 use time::UtcOffset;
 
 use crate::ids;
-use crate::models::project::{ProjectModel, badge_word, column_word, run_state_word};
-use crate::views::department_name;
+use crate::models::AppState;
+use crate::models::project::{ProjectModel, badge_word, clock_time, column_word, run_state_word};
+use crate::views::parts::{
+    CONTENT_WIDTH, badge_tone, card, chip, column_tone, counted_title, empty_state, file_name,
+    folder, open_button, page_title, pill, run_tone,
+};
+use crate::views::{Screen, department_name};
 use crate::words;
 
 #[derive(IntoElement)]
 pub struct DepartmentView {
+    pub state: Entity<AppState>,
     pub project: Entity<ProjectModel>,
     pub department: Department,
     pub offset: UtcOffset,
 }
 
 impl RenderOnce for DepartmentView {
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let project = self.project.read(cx);
         let department = self.department;
         let status = project.department_status(department, self.offset);
+        let tone = run_tone(project.department_state(department));
 
         let tasks: Vec<AnyElement> = project
             .department_tasks(department)
             .map(|task| {
-                let column = column_word(project.task_column(task));
+                let column = project.task_column(task);
+                let word = column_word(column);
                 row(
                     ids::task(task.id),
-                    format!("{}: {column}", task.title),
-                    task.title.clone(),
-                    column,
+                    format!("{}: {word}", task.title),
+                    div().child(task.title.clone()),
+                    chip(word, column_tone(column), &theme).text_color(theme.muted_foreground),
                 )
             })
             .collect();
@@ -49,8 +64,25 @@ impl RenderOnce for DepartmentView {
             .map(|run| {
                 let id = ids::run(&run.summary.run);
                 let title = project.task_title(run);
+                let shown = if department == Department::Qa && run.summary.task.is_some() {
+                    format!("{}: {title}", words::SECOND_OPINION)
+                } else {
+                    title.clone()
+                };
                 let state = run_state_word(run.summary.state);
-                div()
+                let mut text = run.markdown();
+                if run.summary.state == RunState::Paused {
+                    if let Some(until) = run.summary.until {
+                        let _ = write!(
+                            text,
+                            "{} {}. ",
+                            words::PAUSED_UNTIL,
+                            clock_time(until, self.offset)
+                        );
+                    }
+                    text.push_str(words::STARTS_AGAIN);
+                }
+                card(&theme)
                     .id(SharedString::from(id.clone()))
                     .role(Role::Group)
                     .test_support()
@@ -58,28 +90,34 @@ impl RenderOnce for DepartmentView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(theme.border)
+                    .px_4()
+                    .py_3()
                     .child(
                         div()
                             .flex()
-                            .justify_between()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .items_center()
+                            .gap_3()
                             .child(
                                 div()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(format!("{state} · {}", run.summary.model)),
-                            ),
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(shown),
+                            )
+                            .child(chip(state, run_tone(Some(run.summary.state)), &theme))
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                format!(
+                                    "{} · {}",
+                                    clock_time(run.summary.started, self.offset),
+                                    run.summary.model
+                                ),
+                            )),
                     )
                     .child(
-                        TextView::markdown(
-                            SharedString::from(format!("{id}-text")),
-                            run.markdown(),
-                        )
-                        .stream_fade(true),
+                        TextView::markdown(SharedString::from(format!("{id}-text")), text)
+                            .stream_fade(true),
                     )
                     .into_any_element()
             })
@@ -92,59 +130,147 @@ impl RenderOnce for DepartmentView {
                 row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),
-                    asset.media.to_string(),
-                    badge,
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap_2()
+                        .child(file_name(&asset.media))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(folder(&asset.media)),
+                        ),
+                    pill(badge, badge_tone(asset.badge), &theme),
                 )
             })
             .collect();
 
-        div()
+        let state = self.state.clone();
+        let header = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div().flex().child(
+                    Button::new("department-back")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ChevronLeft)
+                        .label(words::STUDIO)
+                        .on_click(move |_, _, cx| {
+                            state.update(cx, |state, cx| state.show(Screen::Studio, cx));
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(page_title(department_name(department)))
+                    .child(
+                        chip(status.line.clone(), tone, &theme)
+                            .id("department-status")
+                            .role(Role::Status)
+                            .test_support()
+                            .aria_label(status.line)
+                            .text_color(theme.muted_foreground),
+                    ),
+            );
+        let page = div()
             .id("department")
             .size_full()
             .overflow_y_scroll()
-            .p_6()
+            .px_8()
+            .py_6()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(div().text_xl().child(department_name(department)))
-            .child(
-                div()
-                    .id("department-status")
-                    .role(Role::Status)
-                    .test_support()
-                    .aria_label(status.line.clone())
-                    .text_color(theme.muted_foreground)
-                    .child(status.line),
-            )
-            .child(section(words::TASKS, words::NO_TASKS, tasks))
-            .child(section(words::RUNS, words::NO_RUNS, runs))
-            .child(section(words::ASSETS, words::NO_ASSETS, assets))
+            .gap_6()
+            .child(header);
+        if tasks.is_empty() && runs.is_empty() && assets.is_empty() {
+            return page.child(empty_state(
+                "department-empty",
+                words::NO_WORK,
+                words::NO_WORK_TEXT,
+                IconName::Hourglass,
+                Some(open_button(
+                    "department-open-chat",
+                    words::OPEN_CHAT,
+                    Screen::Chat,
+                    &self.state,
+                )),
+                &theme,
+            ));
+        }
+        page.child(section(words::TASKS, words::NO_TASKS, tasks, true, &theme))
+            .child(section(words::RUNS, words::NO_RUNS, runs, false, &theme))
+            .child(section(
+                words::ASSETS,
+                words::NO_ASSETS,
+                assets,
+                true,
+                &theme,
+            ))
     }
 }
 
-fn section(title: &'static str, empty: &'static str, items: Vec<AnyElement>) -> impl IntoElement {
-    let mut list = div().flex().flex_col().gap_2();
-    if items.is_empty() {
-        list = list.child(div().text_sm().child(empty));
-    }
+/// A titled list. Rows sit in one card; runs are cards of their own.
+fn section(
+    title: &'static str,
+    empty: &'static str,
+    items: Vec<AnyElement>,
+    in_card: bool,
+    theme: &Theme,
+) -> impl IntoElement {
+    let count = items.len();
+    let body = if items.is_empty() {
+        div()
+            .text_color(theme.muted_foreground)
+            .child(empty)
+            .into_any_element()
+    } else if in_card {
+        card(theme)
+            .flex()
+            .flex_col()
+            .children(items.into_iter().enumerate().map(|(index, item)| {
+                div()
+                    .when(index > 0, |row| {
+                        row.border_t_1().border_color(theme.border.opacity(0.6))
+                    })
+                    .child(item)
+            }))
+            .into_any_element()
+    } else {
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .children(items)
+            .into_any_element()
+    };
     div()
+        .max_w(px(CONTENT_WIDTH))
         .flex()
         .flex_col()
         .gap_2()
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-        .child(list.children(items))
+        .child(counted_title(title, count, theme))
+        .child(body)
 }
 
-fn row(id: String, label: String, name: String, value: &'static str) -> AnyElement {
+fn row(id: String, label: String, name: impl IntoElement, value: impl IntoElement) -> AnyElement {
     div()
         .id(SharedString::from(id))
         .role(Role::ListItem)
         .test_support()
         .aria_label(label)
         .flex()
+        .items_center()
         .justify_between()
         .gap_4()
+        .px_4()
+        .py_2p5()
         .child(name)
-        .child(div().text_sm().child(value))
+        .child(value)
         .into_any_element()
 }

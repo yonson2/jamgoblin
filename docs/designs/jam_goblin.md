@@ -142,6 +142,7 @@ Later parts of this document tag a component with its stage when it does not arr
 *   **Q12. Media metering route.** Every paid media call goes through the service, so it can enforce budgets (Q3) and stamp usage rights. Should the service proxy the providers' MCP servers, or offer its own media tools that call the providers' APIs? This decides how much each provider costs to add.
 *   **Q13. Service lifetime.** When the director quits the app (not just closes the window), does the service keep running agents in the background until the work is done, or does it pause everything?
 *   **Q14. Licence of the app's own art.** The studio characters and rooms are generated art committed in a GPL repository. Which licence covers them (for example CC-BY-SA-4.0, which is compatible one way with GPLv3), and do the output terms of the image, image-to-3D and rigging providers allow it?
+*   **Q15. Usage and spend screen.** M1 has no dashboard: the Studio shows a summary row. Which milestone (M2 to M4) adds a screen for subscription use, media spend against the budgets (Q3) and agent time per department, and what does it show first?
 
 ## Critical User Journeys (CUJs)
 
@@ -669,6 +670,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - 4h. usage rights;
     - 4i. settings;
     - 4j. first run.
+    - 4k. UX pass (added by the owner, 2026-12-17). Fresh-context reviewers score every screen from the shots, with Mobbin references, and the implementer fixes and re-shoots until each screen scores at least 9 of 10 with no open major issue. It adds dark-mode shots. It covers the studio layout and labels; the studio art itself comes from steps 6d and 7.
 5.  **`jg-shots`** for every screen, the screenshot job in CI, and the first macOS baseline.
 
 **Art track** (it starts after step 1, because it needs the repository and Git LFS)
@@ -695,9 +697,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - each character's key image goes through all 3 image-to-3D models (9 meshes);
         - the owner picks the best mesh of each character, and it goes through both riggers (6 rigs);
         - the best rig of each character gets 2 loops: idle from a Tripo v1.0 preset, and working from HY-Motion.
-      - **Agent comparison:** the pilot compares two agents on the Blender scripts (`import_clean.py`, `loops.py`): Claude Code (Opus 5.5) and Codex (GPT-6.3 Astra). Both agents write the scripts for the painter character, each on its own branch (`pilot/claude-code` and `pilot/codex`). The owner picks the agent for step 6d.
+      - **Agent (owner decision, 2026-12-17):** every 3D model, rig, loop and Blender script (`import_clean.py`, `loops.py`) in 6c and 6d is made with Codex on GPT-6.3 Astra at high reasoning effort. Claude models (Fable, Opus) are not used for 3D work. Reason: in the Pec build, the owner judged Astra better at 3D modelling (`docs/research/pec/`). The earlier two-agent comparison is dropped.
       - **Human fix:** one hand edit by the owner or the implementer to a mesh, rig, script or frame before the loop is approved.
-      - **Measures:** `pilot.py` (file 49) measures and writes the CSV. The agent comparison and the human fixes are manual work, entered by hand.
+      - **Measures:** `pilot.py` (file 49) measures and writes the CSV. The human fixes are manual work, entered by hand.
       - **Acceptance rule:** in the Verification Plan.
       - **Budget cap:** $40 of API spend. The paid scripts refuse a call that would pass the cap, and the owner decides.
       - **Output:** the result is written to `docs/art/pilot.md`.

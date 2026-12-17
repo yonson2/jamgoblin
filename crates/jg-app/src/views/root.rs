@@ -98,14 +98,17 @@ impl RootView {
                     .into_any_element()
             }
             Screen::Rights => RightsView {
+                state: self.state.clone(),
                 project: project.clone(),
             }
             .into_any_element(),
             Screen::NeedsYou => NeedsYouView {
+                state: self.state.clone(),
                 project: project.clone(),
             }
             .into_any_element(),
             Screen::Department(department) => DepartmentView {
+                state: self.state.clone(),
                 project: project.clone(),
                 department,
                 offset: self.state.read(cx).clock.offset(),
@@ -138,6 +141,7 @@ impl Render for RootView {
         let root = div()
             .size_full()
             .flex()
+            .text_sm()
             .bg(theme.background)
             .text_color(theme.foreground);
         let state = self.state.read(cx);

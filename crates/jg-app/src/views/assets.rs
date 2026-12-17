@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, RenderImage, Role, SharedString, StatefulInteractiveElement as _,
@@ -19,9 +20,12 @@ use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{MediaKind, badge_word, media_kind};
 use crate::studio::sprites::decode_png;
+use crate::views::parts::{
+    CONTENT_WIDTH, badge_tone, counted_title, empty_state, file_name, page, pill,
+};
 use crate::words;
 
-const TILE: f32 = 180.;
+const TILE: f32 = 160.;
 const PLAY_WIDTH: f32 = 72.;
 
 enum Thumb {
@@ -146,6 +150,7 @@ impl AssetsView {
         let picture = match self.thumbs.get(&asset.media) {
             Some(Thumb::Ready(image)) => img(image.clone())
                 .size_full()
+                .rounded_lg()
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
             _ => div().size_full().bg(theme.muted).into_any_element(),
@@ -163,18 +168,32 @@ impl AssetsView {
             .child(
                 div()
                     .size(px(TILE))
-                    .rounded_md()
+                    .rounded_lg()
                     .overflow_hidden()
                     .border_1()
                     .border_color(theme.border)
                     .child(picture),
             )
-            .child(div().text_sm().truncate().child(asset.media.to_string()))
             .child(
                 div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(badge),
+                    .mt_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+                    .child(file_name(&asset.media)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(place(&asset.media)),
+                    )
+                    .child(pill(badge, badge_tone(asset.badge), theme)),
             )
             .into_any_element()
     }
@@ -195,11 +214,13 @@ impl AssetsView {
             .aria_label(format!("{path}: {badge}"))
             .flex()
             .flex_col()
-            .gap_1()
-            .p_3()
-            .rounded_md()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .rounded_lg()
             .border_1()
             .border_color(theme.border)
+            .bg(theme.popover)
             .child(
                 div()
                     .flex()
@@ -208,7 +229,8 @@ impl AssetsView {
                     .child(
                         div().w(px(PLAY_WIDTH)).flex_none().child(
                             Button::new(SharedString::from(ids::play(&path)))
-                                .primary()
+                                .outline()
+                                .small()
                                 .w_full()
                                 .label(label)
                                 .on_click(cx.listener({
@@ -217,13 +239,28 @@ impl AssetsView {
                                 })),
                         ),
                     )
-                    .child(div().flex_1().truncate().child(path.to_string()))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(badge),
-                    ),
+                            .flex_1()
+                            .min_w_0()
+                            .min_w_0()
+                            .flex()
+                            .items_baseline()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(file_name(&path)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(place(&path)),
+                            ),
+                    )
+                    .child(pill(badge, badge_tone(asset.badge), &theme)),
             );
         let status = match (&self.notice, playing) {
             (Some((notice, text)), _) if *notice == path => Some((*text).to_owned()),
@@ -262,6 +299,15 @@ impl AssetsView {
     }
 }
 
+/// Where a file is: in the game, or a source it was made from.
+fn place(path: &RelPath) -> &'static str {
+    if path.is_in("game") {
+        words::IN_THE_GAME
+    } else {
+        words::SOURCE_FILE
+    }
+}
+
 /// `m:ss.d`: short sounds need the tenths.
 fn clock(time: std::time::Duration) -> String {
     let tenths = time.as_millis() / 100;
@@ -288,17 +334,17 @@ impl Render for AssetsView {
                 None => {}
             }
         }
-        let mut page = div()
-            .id("assets")
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
-            .flex()
-            .flex_col()
-            .gap_6()
-            .child(div().text_xl().child(words::ASSETS));
+        let theme = cx.theme().clone();
+        let mut page = page("assets", words::ASSETS);
         if tiles.is_empty() && sounds.is_empty() {
-            return page.child(words::NO_ASSETS);
+            return page.child(empty_state(
+                "assets-empty",
+                words::NO_ASSETS,
+                words::NO_ASSETS_TEXT,
+                IconName::Image,
+                None,
+                &theme,
+            ));
         }
         if !tiles.is_empty() {
             page = page.child(
@@ -306,17 +352,18 @@ impl Render for AssetsView {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(words::IMAGES))
+                    .child(counted_title(words::IMAGES, tiles.len(), &theme))
                     .child(div().flex().flex_wrap().gap_4().children(tiles)),
             );
         }
         if !sounds.is_empty() {
             page = page.child(
                 div()
+                    .max_w(px(CONTENT_WIDTH))
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(words::SOUNDS))
+                    .gap_2()
+                    .child(counted_title(words::SOUNDS, sounds.len(), &theme))
                     .children(sounds),
             );
         }
