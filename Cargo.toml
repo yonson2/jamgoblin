@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+# Steps 2 and 3 add jg-domain, jg-store, jg-protocol and jg-service.
+members = ["crates/jg-app", "crates/jg-shots"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/yonson2/jamgoblin"
+
+[workspace.dependencies]
+# Each step adds the dependencies it uses (design doc, file 1), so none is unused.
+anyhow = "1.0"
+gpui-kit = "=1.0.0"
+rodio = "0.23"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"

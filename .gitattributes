@@ -1,3 +1,10 @@
+*.md text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+*.png binary
+*.ogg binary
+*.wav binary
 art-src/**/*.blend filter=lfs diff=lfs merge=lfs -text
 art-src/**/*.glb filter=lfs diff=lfs merge=lfs -text
 art-src/**/*.fbx filter=lfs diff=lfs merge=lfs -text

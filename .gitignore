@@ -1,1 +1,4 @@
+target/
+shots/
+tools/art/out/
 .env

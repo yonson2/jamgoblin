@@ -1,0 +1,23 @@
+[package]
+name = "jg-app"
+description = "The Jam Goblin desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "jamgoblin"
+path = "src/main.rs"
+
+[features]
+# Debug builds only: GPUI Kit ignores the driver in release builds.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit.workspace = true
+rodio.workspace = true
+
+[lints]
+workspace = true

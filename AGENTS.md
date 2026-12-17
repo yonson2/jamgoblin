@@ -1,0 +1,75 @@
+# Rules for coding agents
+
+These rules are for agents that work on Jam Goblin itself. The design is in [docs/designs/jam_goblin.md](docs/designs/jam_goblin.md).
+
+## Rules
+
+- Run `just check` before every commit.
+- Never commit a key. Keys come from the environment or from `.env`, which git ignores. Never print them.
+- UI words come from `words.rs`.
+- Take screenshots before and after every UI change (`just shots`).
+- Art is made only with `tools/art/`, and each file keeps its sidecar.
+
+## Crates
+
+| Crate | Kind | Job |
+| :--- | :--- | :--- |
+| `jg-domain` | library | Project format v0 and the event log. Types, parse, write, rules. No I/O. |
+| `jg-store` | library | Reads a project folder into a `ProjectSnapshot`. Reads and appends logs. |
+| `jg-protocol` | library | Messages between the app and the service. Uses only `jg-domain` types. |
+| `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
+| `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
+| `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
+
+Step 1 has only `jg-app` and `jg-shots`. Steps 2 and 3 add the others.
+
+Dependency rule: only `jg-service` depends on `jg-store`. Tests may use it as a dev-dependency. So `jg-app` has no code to read project files, and only the service writes them.
+
+Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warns about unused entries.
+
+## Commands
+
+| Command | What it does |
+| :--- | :--- |
+| `just test` | `cargo test --workspace` |
+| `just check` | fmt check, clippy with `-D warnings`, tests, `cargo deny check licenses` |
+| `just shots` | Builds `jg-app` with the `driver` feature, then runs `jg-shots` |
+
+`JAMGOBLIN_AUDIO=none` starts the app without an audio device.
+
+## GPUI source
+
+- `gpui-kit = "=1.0.0"` from crates.io (Apache-2.0). Its default features use `gpui 0.3.0` from crates.io (`registry+https://github.com/rust-lang/crates.io-index` in `Cargo.lock`), not a Zed git revision.
+- `gpui_kit::*` re-exports all of `gpui`. The components are under `gpui_kit::component` and come from `gpui-component 1.0.0` and `gpui-base 1.0.0`, re-exported by GPUI Kit.
+
+## GPUI Kit signatures (checked in step 1)
+
+- Start: `gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx| { gpui_kit::init(cx); ... })`.
+- Window: `gpui_kit::open_window(WindowOptions, cx, |window, cx| cx.new(..))` returns `Task<Result<(AnyWindowHandle, Entity<V>)>>`. `.detach_and_log_err(cx)` needs `gpui_kit::TaskExt` in scope.
+- Label: `gpui_kit::component::label::Label::new(text)`.
+- Streaming Markdown: `TextView::markdown(id, text)`. Add text with `set_text` or `push_str`. `stream_fade(bool)` fades in new text.
+- Theme (`gpui_kit::component::theme`): `ThemeRegistry::global_mut(cx).load_themes_from_str(json)` loads a theme set (JSON, schema in `gpui-component/src/theme/schema.rs`). `Theme::global_mut(cx).apply_config(&config)` applies one. `Theme::change(mode, window, cx)` switches light and dark. Read tokens with `Theme::global(cx)`.
+- Images: `img(source)` takes any `Into<ImageSource>`. For embedded or in-memory bytes, use `Arc::new(Image::from_bytes(ImageFormat::Png, bytes))`. An `ImageSource::Image` is decoded once and cached. Keep decoded frames with `image_cache(retain_all(id))` on a parent element. Free one with `cx.drop_image(image, Some(window))`.
+- Headless UI tests: `#[gpui_kit::test]` with the dev-dependency feature `test-support`, and `gpui_kit::test::TestWindowExt` (`find`, `try_find`, `click`, `hover`, `press`, `input`). With `test-support`, `gpui_kit::*` also exports GPUI's `test` macro, so test modules import Kit types by name, not with a glob.
+
+## GPUI Kit driver
+
+- Feature `driver = ["gpui-kit/driver"]` in `jg-app`. It works in debug builds only.
+- Environment: `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`, Unix only), `GPUI_KIT_DRIVER_SIZE=WxH`, `GPUI_KIT_DRIVER_FOREGROUND=1`.
+- Protocol: one command per line on stdin. Each command gets one JSON line on stdout, `{"ok":true,...}` or an error. Skip stdout lines that do not start with `{`.
+- Commands: `windows`, `target`, `find`, `move`, `click`, `down`, `up`, `drag`, `scroll`, `key`, `type`, `wait <ms>`, `frame [n]`, `screenshot <file.png>`, `record start|stop`, `resize`, `appearance light|dark`, `foreground on|off`, `quit`.
+- Selectors: `id:`, `label:`, `role:`, with `within=` and `nth=`.
+- There is no "wait for idle" command. Use `frame N`.
+- Inside quotes, a backslash escapes the next character.
+- `jg-shots` uses the stdin transport, so it works on all 3 systems.
+- Screenshots need the GPUI offscreen renderer: Metal on macOS, WGPU on Linux. Windows has none, so CI takes shots on macOS and Linux only.
+
+## Linux
+
+Packages (Ubuntu 24.04):
+
+```
+gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1
+```
+
+CI adds `mesa-vulkan-drivers` and `xvfb`, runs under `xvfb-run -a`, and uses lavapipe with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`.

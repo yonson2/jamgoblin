@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Mesa lavapipe: Vulkan in software, so Linux renders with no GPU.
+  LINUX_PACKAGES: >-
+    gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev
+    libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev
+    vulkan-validationlayers libvulkan1 mesa-vulkan-drivers xvfb
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-deny
+      - name: just check
+        if: runner.os != 'Linux'
+        run: just check
+      - name: just check (xvfb)
+        if: runner.os == 'Linux'
+        env:
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: xvfb-run -a just check
+
+  # Windows is not in this matrix: GPUI has no offscreen renderer on Windows, so the driver cannot take
+  # screenshots there (GPUI Kit 1.0 driver docs).
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            name: macos
+          - os: ubuntu-24.04
+            name: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: just shots
+        if: runner.os != 'Linux'
+        run: just shots
+      - name: just shots (xvfb, lavapipe)
+        if: runner.os == 'Linux'
+        env:
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+        run: xvfb-run -a just shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots/${{ matrix.name }}/
+          if-no-files-found: error

@@ -3,7 +3,7 @@
 *   **Author:** Peter
 *   **Status:** Proposed
 *   **Date:** 2026-12-16
-*   **Predecessor:** [concepts_brief.md](../../concepts_brief.md), [research_findings.md](../../research_findings.md)
+*   **Predecessor:** [jam_goblin_brief.md](jam_goblin_brief.md), [2026-12-16-findings.md](../research/2026-12-16-findings.md)
 *   **Scope of this document:** the architecture, goals and user journeys of the whole product (stages R1 to R4), and a file-by-file implementation plan for **Milestone 1 (M1)** only. M1 is the project format and event log, a read-only service and its protocol, the desktop UI running on seed data, the screenshot loop, and the studio art (as a parallel track). Later milestones (M2 to M4, listed under Goals) get their own detailed plans.
 
 --------------------------------------------------------------------------------
@@ -597,8 +597,8 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 
 ### Additional Resources
 
-*   [concepts_brief.md](../../concepts_brief.md): the brainstorm brief and the Goldfish review.
-*   [research_findings.md](../../research_findings.md): all research with sources. Sections 2 (subscriptions), 6b (GPUI Kit and the UI survey), 6c (engines), 8 (image models) and 9 (3D sprite pipeline) are the most relevant here.
+*   [jam_goblin_brief.md](jam_goblin_brief.md): the brainstorm brief and the Goldfish review.
+*   [2026-12-16-findings.md](../research/2026-12-16-findings.md): all research with sources. Sections 2 (subscriptions), 6b (GPUI Kit and the UI survey), 6c (engines), 8 (image models) and 9 (3D sprite pipeline) are the most relevant here.
 *   The owner's template `yonson2/bevy_new_mobile_game_2d`: `AGENTS.md`, `docs/fresh-read.md`, `docs/assets.md`, `docs/research/models.md` and `tools/`.
 *   GPUI Kit 1.0 docs: application setup, `gpui_kit::driver`, animation and `canvas` (read through Context7, 2026-12-16).
 *   T3 Code `docs/internals/` (provider drivers) and pixel-agents (hooks, transcripts, animation driven by activity).
