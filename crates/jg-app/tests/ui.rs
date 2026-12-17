@@ -630,3 +630,28 @@ fn playing_a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
         Some(jg_app::words::NO_AUDIO_DEVICE)
     );
 }
+
+// 4h: usage rights.
+
+#[gpui_kit::test]
+fn usage_rights_list_the_game_files_and_the_summary(cx: &mut TestAppContext) {
+    for (name, summary) in [
+        ("export-blocked", "Blocked: 3 files"),
+        ("studio-busy", "Ready to sell"),
+    ] {
+        let (window, state) = open(cx, name);
+        show(cx, window, &state, Screen::Rights);
+        assert_eq!(
+            label(cx, window, ids::RIGHTS_SUMMARY.into()).as_deref(),
+            Some(summary)
+        );
+        let model = project(name);
+        for asset in &model.snapshot.assets {
+            let expected = asset
+                .media
+                .is_in("game")
+                .then(|| format!("{}: {}", asset.media, badge_word(asset.badge)));
+            assert_eq!(label(cx, window, ids::rights(&asset.media)), expected);
+        }
+    }
+}

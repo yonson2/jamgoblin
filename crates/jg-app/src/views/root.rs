@@ -17,6 +17,7 @@ use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
+use crate::views::rights::RightsView;
 use crate::views::tasks::TasksView;
 use crate::words;
 
@@ -94,6 +95,10 @@ impl RootView {
                     .clone()
                     .into_any_element()
             }
+            Screen::Rights => RightsView {
+                project: project.clone(),
+            }
+            .into_any_element(),
             Screen::NeedsYou => NeedsYouView {
                 project: project.clone(),
             }
@@ -104,7 +109,7 @@ impl RootView {
                 offset: self.state.read(cx).clock.offset(),
             }
             .into_any_element(),
-            other => div()
+            other @ Screen::Settings => div()
                 .p_6()
                 .text_xl()
                 .child(other.title())

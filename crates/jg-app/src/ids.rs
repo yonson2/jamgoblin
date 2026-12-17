@@ -5,6 +5,7 @@ use jg_protocol::jg_domain::task::Department;
 
 pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
 pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
+pub const RIGHTS_SUMMARY: &str = "rights-summary";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
@@ -71,4 +72,8 @@ pub fn play(path: &RelPath) -> String {
 /// The line under a sound: its progress, or why it cannot play.
 pub fn sound_status(path: &RelPath) -> String {
     format!("sound-status-{path}")
+}
+
+pub fn rights(path: &RelPath) -> String {
+    format!("rights-{path}")
 }

@@ -105,6 +105,22 @@ pub const AUDIO_READY: &str = "Audio ready";
 pub const NO_AUDIO_DEVICE: &str = "No audio device";
 pub const CANNOT_PLAY: &str = "This sound cannot be played";
 
+// Usage rights.
+pub const READY_TO_SELL: &str = "Ready to sell";
+pub const BLOCKED_FILE: &str = "file";
+pub const BLOCKED_FILES: &str = "files";
+pub const FILE: &str = "File";
+pub const SOURCES: &str = "Made from";
+pub const PLAN: &str = "Plan";
+pub const CAN_BE_SOLD: &str = "Can be sold";
+pub const EVIDENCE: &str = "Evidence";
+pub const STATUS: &str = "Status";
+pub const YES: &str = "Yes";
+pub const NO: &str = "No";
+pub const UNKNOWN: &str = "Unknown";
+pub const NONE: &str = "None";
+pub const NO_GAME_FILES: &str = "The game has no media files yet";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

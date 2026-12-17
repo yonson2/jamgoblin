@@ -5,6 +5,7 @@ pub mod chat;
 pub mod department;
 pub mod nav;
 pub mod needs_you;
+pub mod rights;
 pub mod root;
 pub mod tasks;
 

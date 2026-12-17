@@ -202,6 +202,23 @@ impl ProjectModel {
             .map(|review| review.verdict)
     }
 
+    /// The media files of the game, which an export would ship.
+    pub fn game_files(&self) -> impl Iterator<Item = &AssetEntry> {
+        self.snapshot
+            .assets
+            .iter()
+            .filter(|asset| asset.media.is_in("game"))
+    }
+
+    /// "Ready to sell", or "Blocked: N files".
+    pub fn rights_summary(&self) -> String {
+        match export_blockers(&self.snapshot.assets).len() {
+            0 => words::READY_TO_SELL.to_owned(),
+            1 => format!("{}: 1 {}", words::BLOCKED, words::BLOCKED_FILE),
+            count => format!("{}: {count} {}", words::BLOCKED, words::BLOCKED_FILES),
+        }
+    }
+
     pub fn task_column(&self, task: &Task) -> Column {
         board_column(task, &self.snapshot.tasks, &self.snapshot.decisions)
     }
