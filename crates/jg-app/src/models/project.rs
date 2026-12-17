@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use jg_protocol::jg_domain::asset::{AssetEntry, Badge, export_blockers};
+use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blockers};
 use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{DateTime, Entry, ProjectId, RunId};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
@@ -350,6 +350,26 @@ pub fn column_word(column: Column) -> &'static str {
         Column::Blocked => words::BLOCKED,
         Column::Active => words::ACTIVE,
         Column::Done => words::DONE,
+    }
+}
+
+/// Why a file cannot be sold, and the one suggested action.
+pub fn blocker_words(reason: &BlockerReason) -> (String, &'static str) {
+    match reason {
+        BlockerReason::NoRecord => (words::NO_RECORD.to_owned(), words::NO_RECORD_ACTION),
+        BlockerReason::StaleRecord => (words::STALE_RECORD.to_owned(), words::STALE_RECORD_ACTION),
+        BlockerReason::NotCommercial => (
+            words::NOT_COMMERCIAL.to_owned(),
+            words::NOT_COMMERCIAL_ACTION,
+        ),
+        BlockerReason::RightsUnknown => (
+            words::RIGHTS_UNKNOWN.to_owned(),
+            words::RIGHTS_UNKNOWN_ACTION,
+        ),
+        BlockerReason::SourceBlocked(source) => (
+            format!("{}: {source}", words::SOURCE_BLOCKED),
+            words::SOURCE_BLOCKED_ACTION,
+        ),
     }
 }
 

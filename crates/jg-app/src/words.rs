@@ -68,6 +68,28 @@ pub const SEND: &str = "Send";
 pub const NO_MESSAGES: &str = "No messages yet";
 pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
 
+// Needs you.
+pub const DECISIONS: &str = "Decisions";
+pub const FILES_TO_FIX: &str = "Files to fix";
+pub const BLOCKED_FROM_SALE: &str = "Blocked from sale";
+pub const NOTHING_NEEDS_YOU: &str = "Nothing needs you right now";
+pub const DECIDE: &str = "Decide";
+pub const RECOMMENDED: &str = "Recommended";
+pub const LINE: &str = "line";
+pub const CHECK_ACTION: &str = "Ask the producer to fix this file";
+
+// Why a file cannot be sold, and what to do (design file 19).
+pub const NO_RECORD: &str = "Nobody recorded where this file came from";
+pub const NO_RECORD_ACTION: &str = "Ask the producer to record its source and plan";
+pub const STALE_RECORD: &str = "The file changed after its usage rights were recorded";
+pub const STALE_RECORD_ACTION: &str = "Ask the producer to check the usage rights again";
+pub const NOT_COMMERCIAL: &str = "The plan it was made with does not allow selling";
+pub const NOT_COMMERCIAL_ACTION: &str = "Replace the file, or make it again on a paid plan";
+pub const RIGHTS_UNKNOWN: &str = "Nobody knows yet whether this file may be sold";
+pub const RIGHTS_UNKNOWN_ACTION: &str = "Ask the producer to read the provider's terms";
+pub const SOURCE_BLOCKED: &str = "A file it was made from cannot be sold";
+pub const SOURCE_BLOCKED_ACTION: &str = "Fix that file first";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

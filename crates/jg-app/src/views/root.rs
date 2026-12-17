@@ -15,6 +15,7 @@ use crate::views::Screen;
 use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
+use crate::views::needs_you::NeedsYouView;
 use crate::words;
 
 pub struct RootView {
@@ -64,6 +65,10 @@ impl RootView {
                     .clone()
                     .into_any_element()
             }
+            Screen::NeedsYou => NeedsYouView {
+                project: project.clone(),
+            }
+            .into_any_element(),
             Screen::Department(department) => DepartmentView {
                 project: project.clone(),
                 department,

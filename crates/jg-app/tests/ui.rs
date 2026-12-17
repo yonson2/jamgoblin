@@ -12,8 +12,8 @@ use jg_app::clock::AnimationClock;
 use jg_app::ids;
 use jg_app::models::AppState;
 use jg_app::models::project::{
-    CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, ProjectModel, badge_word,
-    column_word, media_kind,
+    CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel, badge_word,
+    blocker_words, column_word, media_kind,
 };
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
@@ -471,4 +471,87 @@ fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
         assert_eq!(send.description(), Some(jg_app::words::NEEDS_AGENTS));
     })
     .unwrap();
+
+    let (window, state) = open(cx, "decision-waiting");
+    show(cx, window, &state, Screen::NeedsYou);
+    let waiting = project("decision-waiting")
+        .decisions()
+        .find(|decision| decision.choice.is_none())
+        .unwrap()
+        .id;
+    cx.update_window(window, |_, window, _| {
+        let decide = window.find(SharedString::from(ids::decide(waiting)));
+        assert_eq!(decide.label(), Some(jg_app::words::DECIDE));
+        assert_eq!(decide.disabled(), Some(true));
+        assert_eq!(decide.description(), Some(jg_app::words::NEEDS_AGENTS));
+    })
+    .unwrap();
+}
+
+// 4e: needs you.
+
+#[gpui_kit::test]
+fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
+    for name in ["decision-waiting", "check-failed", "export-blocked"] {
+        let (window, state) = open(cx, name);
+        show(cx, window, &state, Screen::NeedsYou);
+        let model = project(name);
+        let mut checks = 0;
+        for item in model.needs_you() {
+            let (id, expected, action) = match item {
+                NeedsYou::Decision(decision) => {
+                    (ids::decision(decision.id), decision.title.clone(), None)
+                }
+                NeedsYou::Check(check) => {
+                    checks += 1;
+                    (
+                        ids::check(checks - 1),
+                        format!("{}: {}", check_place(check), sentence(&check.problem)),
+                        Some(jg_app::words::CHECK_ACTION),
+                    )
+                }
+                NeedsYou::Blocked(asset) => {
+                    let (why, action) = blocker_words(asset.reason.as_ref().unwrap());
+                    (
+                        ids::blocked(&asset.media),
+                        format!("{}: {why}", asset.media),
+                        Some(action),
+                    )
+                }
+            };
+            cx.update_window(window, |_, window, _| {
+                let found = window.find(SharedString::from(id));
+                assert_eq!(found.label(), Some(expected.as_str()));
+                assert_eq!(found.description(), action);
+            })
+            .unwrap();
+        }
+    }
+}
+
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+fn check_place(check: &jg_protocol::jg_domain::check::CheckFailure) -> String {
+    match check.line {
+        Some(line) => format!("{} (line {line})", check.file),
+        None => check.file.to_string(),
+    }
+}
+
+#[gpui_kit::test]
+fn needs_you_says_when_nothing_waits(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::NeedsYou);
+    assert_eq!(
+        label(cx, window, ids::NOTHING_NEEDS_YOU.into()).as_deref(),
+        Some(jg_app::words::NOTHING_NEEDS_YOU)
+    );
+    let (window, state) = open(cx, "decision-waiting");
+    show(cx, window, &state, Screen::NeedsYou);
+    assert_eq!(label(cx, window, ids::NOTHING_NEEDS_YOU.into()), None);
 }

@@ -1,9 +1,10 @@
 //! Stable element ids for the driver and the tests. Screen ids are those of design file 46.
 
-use jg_protocol::jg_domain::common::{RelPath, RunId, TaskId};
+use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId, TaskId};
 use jg_protocol::jg_domain::task::Department;
 
 pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
+pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
@@ -36,4 +37,21 @@ pub fn run(id: &RunId) -> String {
 
 pub fn asset(path: &RelPath) -> String {
     format!("asset-{path}")
+}
+
+pub fn decision(id: DecisionId) -> String {
+    format!("decision-{id}")
+}
+
+pub fn decide(id: DecisionId) -> String {
+    format!("decide-{id}")
+}
+
+/// One failed check, counted from 0.
+pub fn check(index: usize) -> String {
+    format!("check-{index}")
+}
+
+pub fn blocked(path: &RelPath) -> String {
+    format!("blocked-{path}")
 }
