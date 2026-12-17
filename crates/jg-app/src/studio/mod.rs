@@ -4,7 +4,6 @@
 pub mod character;
 pub mod sprites;
 
-use std::fmt::Write as _;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -21,7 +20,9 @@ use crate::models::AppState;
 use crate::models::project::{CharacterState, DEPARTMENTS};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
-use crate::views::parts::{Tone, chip, count_pill, dot, notice, open_button, page_title, run_tone};
+use crate::views::parts::{
+    Tone, chip, count_pill, dot, notice, open_button, page_title, status_tone, waiting_text,
+};
 use crate::views::{Screen, department_name};
 use crate::words;
 use jg_protocol::jg_domain::task::Department;
@@ -37,7 +38,7 @@ const PAD_Y: f32 = 24.;
 const TITLE_HEIGHT: f32 = 28. + 16.;
 const NOTICE_HEIGHT: f32 = 50. + 16.;
 /// How much of the room's top (the empty wall above the window) may be cut.
-const MAX_CROP: f32 = 0.035;
+const MAX_CROP: f32 = 0.13;
 
 pub struct StudioView {
     state: Entity<AppState>,
@@ -151,7 +152,7 @@ impl StudioView {
 
 impl StudioView {
     /// The title row with what runs, and a notice for what needs the director.
-    fn header(&self, counts: [usize; 3], cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
+    fn header(&self, counts: [usize; 2], cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
         let theme = cx.theme();
         let state = self.state.read(cx);
         let needs_you = state.needs_you_count(cx);
@@ -166,13 +167,9 @@ impl StudioView {
             )
         });
         let mut counts_row = div().flex().items_center().gap_4();
-        for ((word, tone), count) in [
-            (words::WORKING, Tone::Good),
-            (words::PAUSED, Tone::Warning),
-            (words::DONE, Tone::Good),
-        ]
-        .into_iter()
-        .zip(counts)
+        for ((word, tone), count) in [(words::WORKING, Tone::Good), (words::PAUSED, Tone::Warning)]
+            .into_iter()
+            .zip(counts)
         {
             if count > 0 {
                 counts_row =
@@ -195,17 +192,8 @@ impl StudioView {
             .child(counts_row)
             .into_any_element();
         let alert = if needs_you > 0 {
-            let mut text = format!(
-                "{}: {}",
-                words::WAITING_FOR_YOU,
-                first
-                    .clone()
-                    .unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
-            );
-            if needs_you > 1 {
-                let _ = write!(text, " (+{} {})", needs_you - 1, words::AND_MORE);
-            }
-            let button = if first.is_some() {
+            let text = waiting_text(needs_you, first.clone());
+            let button = if needs_you > 1 || first.is_some() {
                 open_button(
                     "studio-open-needs-you",
                     words::OPEN_NEEDS_YOU,
@@ -267,11 +255,7 @@ impl Render for StudioView {
                     .iter()
                     .map(|&department| {
                         let status = project.department_status(department, clock.offset());
-                        let tone = if status.line == words::IDLE {
-                            Tone::Neutral
-                        } else {
-                            run_tone(project.department_state(department))
-                        };
+                        let tone = status_tone(&status, project.department_state(department));
                         (status, tone)
                     })
                     .collect()
@@ -281,11 +265,10 @@ impl Render for StudioView {
         let Some(room_layer) = self.store.manifest.room.layers.first().cloned() else {
             return div().into_any_element();
         };
-        let mut counts = [0; 3];
+        let mut counts = [0; 2];
         for (status, _) in &statuses {
             match status.character {
                 CharacterState::Working => counts[0] += 1,
-                CharacterState::Done => counts[2] += 1,
                 _ if status.line.starts_with(words::PAUSED) => counts[1] += 1,
                 _ => {}
             }

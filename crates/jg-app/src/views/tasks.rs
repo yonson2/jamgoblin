@@ -7,7 +7,6 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::v_virtual_list;
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Render, Role, SharedString, Size, StatefulInteractiveElement as _,
@@ -20,7 +19,9 @@ use jg_protocol::jg_domain::task::Column;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{COLUMNS, clock_time, column_word, run_state_word, verdict_word};
+use crate::models::project::{
+    COLUMNS, NeedsYou, clock_time, column_word, run_state_word, verdict_line,
+};
 use crate::views::parts::{
     Tone, card, chip, count_pill, empty_state, open_button, page_title, run_tone, section_title,
     verdict_tone,
@@ -44,6 +45,7 @@ struct Card {
     column: Column,
     waits_for: Option<String>,
     verdict: Option<Verdict>,
+    problems: usize,
     /// The latest run's state in words, for active tasks.
     run: Option<(String, Tone)>,
 }
@@ -63,10 +65,20 @@ impl Card {
             let lines = (text as f32 * 6.5 / (width - 26.)).ceil().clamp(1., 2.);
             height += 4. + lines * META_LINE;
         }
+        if self.status().is_some() {
+            height += 4. + META_LINE;
+        }
         if self.verdict.is_some() {
-            height += 8. + 2. * META_LINE + 8. + 24.;
+            height += 8. + 2. * META_LINE + 8. + 32.;
         }
         height
+    }
+
+    /// A run state worth a line: not the plain "Working" that the Active column already says.
+    fn status(&self) -> Option<&(String, Tone)> {
+        self.run.as_ref().filter(|(_, tone)| {
+            self.column == Column::Active && self.verdict.is_none() && *tone != Tone::Good
+        })
     }
 }
 
@@ -88,23 +100,6 @@ impl TasksView {
         let theme = cx.theme();
         let card_data = &self.columns[column][index];
         let word = column_word(card_data.column);
-        let state = match card_data.column {
-            Column::Active if card_data.verdict.is_some() => None,
-            Column::Active => card_data
-                .run
-                .as_ref()
-                .map(|(text, tone)| chip(text.clone(), *tone, theme).into_any_element()),
-            Column::Done => Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(Icon::new(IconName::Check).size(px(12.)))
-                    .child(words::DONE)
-                    .into_any_element(),
-            ),
-            _ => None,
-        };
         let mut body = card(theme)
             .id(SharedString::from(ids::task(card_data.id)))
             .role(Role::ListItem)
@@ -130,16 +125,16 @@ impl TasksView {
             )
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
                     .text_xs()
                     .line_height(px(META_LINE))
                     .text_color(theme.muted_foreground)
-                    .child(div().min_w_0().truncate().child(card_data.department))
-                    .children(state.map(|state| div().flex_none().child(state))),
-            );
+                    .child(card_data.department),
+            )
+            .children(card_data.status().map(|(text, tone)| {
+                chip(text.clone(), *tone, theme)
+                    .text_xs()
+                    .line_height(px(META_LINE))
+            }));
         if let Some(waits) = &card_data.waits_for {
             body = body.child(
                 div()
@@ -147,7 +142,7 @@ impl TasksView {
                     .line_height(px(META_LINE))
                     .line_clamp(2)
                     .child(chip(
-                        format!("{}: {waits}", words::WAITS_FOR),
+                        format!("{} {waits}", words::WAITS_FOR),
                         Tone::Warning,
                         theme,
                     )),
@@ -157,7 +152,7 @@ impl TasksView {
             let tone = verdict_tone(verdict);
             body = body
                 .child(
-                    chip(verdict_word(verdict), tone, theme)
+                    chip(verdict_line(verdict, card_data.problems), tone, theme)
                         .mt_1()
                         .text_xs()
                         .line_height(px(META_LINE)),
@@ -166,7 +161,6 @@ impl TasksView {
                     div().mt_1().flex().justify_end().child(
                         Button::new(SharedString::from(ids::approve(card_data.id)))
                             .primary()
-                            .small()
                             .label(words::APPROVE)
                             .tooltip(words::NEEDS_AGENTS)
                             .disabled(true),
@@ -181,8 +175,13 @@ impl Render for TasksView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let offset = self.state.read(cx).clock.offset();
+        let mut decision_waits = false;
         if let Some(project) = self.state.read(cx).project.clone() {
             let project = project.read(cx);
+            decision_waits = project
+                .needs_you()
+                .iter()
+                .any(|item| matches!(item, NeedsYou::Decision(_)));
             for (slot, column) in COLUMNS.iter().enumerate() {
                 self.columns[slot] = project
                     .column(*column)
@@ -196,6 +195,7 @@ impl Render for TasksView {
                             .then(|| project.waits_for(task).join(", "))
                             .filter(|waits| !waits.is_empty()),
                         verdict: project.verdict(task.id),
+                        problems: project.findings(task.id).len(),
                         run: project.task_run(task).map(|run| {
                             let summary = &run.summary;
                             match (summary.state, summary.until) {
@@ -220,19 +220,37 @@ impl Render for TasksView {
         let title = div().px(px(PAD_X)).pt_6().child(page_title(words::TASKS));
         if self.columns.iter().all(Vec::is_empty) {
             return div().size_full().flex().flex_col().child(title).child(
-                div().flex_1().flex().child(empty_state(
-                    "tasks-empty",
-                    words::NO_TASKS,
-                    words::NO_TASKS_TEXT,
-                    IconName::SquareKanban,
-                    Some(open_button(
-                        "tasks-open-chat",
-                        words::OPEN_CHAT,
-                        Screen::Chat,
-                        &self.state,
-                    )),
-                    &theme,
-                )),
+                div().flex_1().flex().child(if decision_waits {
+                    empty_state(
+                        "tasks-empty",
+                        words::NO_TASKS,
+                        words::NO_TASKS_DECIDE_TEXT,
+                        IconName::SquareKanban,
+                        Some(open_button(
+                            "tasks-open-needs-you",
+                            words::OPEN_NEEDS_YOU,
+                            Screen::NeedsYou,
+                            &self.state,
+                        )),
+                        &theme,
+                    )
+                    .into_any_element()
+                } else {
+                    empty_state(
+                        "tasks-empty",
+                        words::NO_TASKS,
+                        words::NO_TASKS_TEXT,
+                        IconName::SquareKanban,
+                        Some(open_button(
+                            "tasks-open-chat",
+                            words::OPEN_CHAT,
+                            Screen::Chat,
+                            &self.state,
+                        )),
+                        &theme,
+                    )
+                    .into_any_element()
+                }),
             );
         }
         let board_width = f32::from(window.viewport_size().width)

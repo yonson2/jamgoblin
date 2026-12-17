@@ -19,11 +19,11 @@ use time::UtcOffset;
 use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{
-    ProjectModel, badge_word, blocker_words, clock_time, column_word, run_state_word,
+    ProjectModel, badge_word, blocker_words, clock_time, column_word, run_state_word, verdict_line,
 };
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, badge_tone, card, chip, column_tone, counted_title, empty_state,
-    file_name, folder, open_button, page_title, pill, run_tone,
+    file_name, folder, open_button, page_title, pill, run_tone, status_tone, verdict_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
@@ -43,26 +43,37 @@ impl RenderOnce for DepartmentView {
         let project = self.project.read(cx);
         let department = self.department;
         let status = project.department_status(department, self.offset);
-        let tone = if status.line == words::IDLE {
-            Tone::Neutral
-        } else {
-            run_tone(project.department_state(department))
-        };
+        let tone = status_tone(&status, project.department_state(department));
 
         let tasks: Vec<AnyElement> = project
             .department_tasks(department)
             .map(|task| {
                 let column = project.task_column(task);
                 let word = column_word(column);
-                let (shown, tone) = match (column, project.task_run(task)) {
-                    (Column::Active, Some(run)) => match (run.summary.state, run.summary.until) {
-                        (RunState::Paused, Some(until)) => (
-                            format!("{} {}", words::PAUSED_UNTIL, clock_time(until, self.offset)),
-                            Tone::Warning,
-                        ),
-                        (state, _) => (run_state_word(state).to_owned(), run_tone(Some(state))),
-                    },
-                    _ => (word.to_owned(), column_tone(column)),
+                let verdict = project
+                    .verdict(task.id)
+                    .filter(|_| column == Column::Active);
+                let (shown, tone) = if let Some(verdict) = verdict {
+                    (
+                        verdict_line(verdict, project.findings(task.id).len()),
+                        verdict_tone(verdict),
+                    )
+                } else {
+                    match (column, project.task_run(task)) {
+                        (Column::Active, Some(run)) => match (run.summary.state, run.summary.until)
+                        {
+                            (RunState::Paused, Some(until)) => (
+                                format!(
+                                    "{} {}",
+                                    words::PAUSED_UNTIL,
+                                    clock_time(until, self.offset)
+                                ),
+                                Tone::Warning,
+                            ),
+                            (state, _) => (run_state_word(state).to_owned(), run_tone(Some(state))),
+                        },
+                        _ => (word.to_owned(), column_tone(column)),
+                    }
                 };
                 let waits = (column == Column::Blocked)
                     .then(|| project.waits_for(task).join(", "))
@@ -78,7 +89,7 @@ impl RenderOnce for DepartmentView {
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(format!("{}: {waits}", words::WAITS_FOR))
+                                .child(format!("{} {waits}", words::WAITS_FOR))
                         })),
                     chip(shown, tone, &theme).text_color(theme.muted_foreground),
                 )

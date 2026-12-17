@@ -53,6 +53,15 @@ impl CharacterState {
 pub struct DepartmentStatus {
     pub character: CharacterState,
     pub line: String,
+    pub flag: StatusFlag,
+}
+
+/// What a department status needs from the director, beyond its runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusFlag {
+    None,
+    NeedsYou,
+    Blocked,
 }
 
 /// One entry of the needs-you list.
@@ -264,6 +273,36 @@ impl ProjectModel {
             .max_by_key(|run| run.summary.started)
     }
 
+    /// The problems listed under "## Findings" in the latest second opinion on a task.
+    pub fn findings(&self, task: TaskId) -> Vec<String> {
+        let Some(review) = self
+            .snapshot
+            .reviews
+            .iter()
+            .filter_map(Entry::ok)
+            .rfind(|review| review.task == task)
+        else {
+            return Vec::new();
+        };
+        review
+            .body
+            .lines()
+            .skip_while(|line| line.trim() != "## Findings")
+            .skip(1)
+            .take_while(|line| !line.starts_with("## "))
+            .filter_map(|line| {
+                let line = line.trim();
+                let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+                if rest.len() < line.len() {
+                    rest.strip_prefix(". ")
+                } else {
+                    line.strip_prefix("- ").or_else(|| line.strip_prefix("* "))
+                }
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+
     /// The latest second-opinion verdict on a task.
     pub fn verdict(&self, task: TaskId) -> Option<Verdict> {
         self.snapshot
@@ -318,10 +357,70 @@ impl ProjectModel {
                     .find(|decision| decision.id == id)
                     .map_or_else(
                         || words::MISSING_DECISION.to_owned(),
-                        |decision| format!("{}: {}", words::DECISION, decision.title),
+                        |decision| format!("{}: {}", words::YOUR_DECISION, decision.title),
                     ),
             })
             .collect()
+    }
+
+    /// The needs-you items that belong to a department. A decision belongs to the departments
+    /// whose tasks wait for it, or to the producer.
+    pub fn department_needs_you(&self, department: Department) -> Vec<NeedsYou<'_>> {
+        self.needs_you()
+            .into_iter()
+            .filter(|item| match item {
+                NeedsYou::Decision(decision) => {
+                    let mut waiting = self
+                        .tasks()
+                        .filter(|task| task.depends_on.contains(&ItemRef::Decision(decision.id)));
+                    match waiting.next() {
+                        Some(first) => {
+                            first.department == department
+                                || waiting.any(|task| task.department == department)
+                        }
+                        None => department == Department::Producer,
+                    }
+                }
+                NeedsYou::Approval(task) => task.department == department,
+                NeedsYou::Check(check) => {
+                    let path = check.file.as_str();
+                    if path.starts_with(".jamgoblin/tasks/") {
+                        self.snapshot
+                            .tasks
+                            .iter()
+                            .find(|entry| entry.path == check.file)
+                            .and_then(Entry::ok)
+                            .is_some_and(|task| task.department == department)
+                    } else if path.starts_with(".jamgoblin/") {
+                        department == Department::Producer
+                    } else {
+                        self.snapshot
+                            .assets
+                            .iter()
+                            .find(|asset| asset.media == check.file)
+                            .and_then(|asset| self.asset_department(asset))
+                            == Some(department)
+                    }
+                }
+                NeedsYou::Blocked(asset) => self.asset_department(asset) == Some(department),
+            })
+            .collect()
+    }
+
+    /// A needs-you item in a few words, for a status line.
+    fn needs_you_name(&self, item: &NeedsYou<'_>) -> String {
+        match item {
+            NeedsYou::Decision(decision) => decision.title.clone(),
+            NeedsYou::Approval(task) => format!("{} {}", words::APPROVE, task.title),
+            NeedsYou::Check(check) => self.check_words(check).0,
+            NeedsYou::Blocked(asset) => asset
+                .media
+                .as_str()
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+        }
     }
 
     pub fn department_tasks(&self, department: Department) -> impl Iterator<Item = &Task> {
@@ -382,10 +481,36 @@ impl ProjectModel {
     }
 
     pub fn department_status(&self, department: Department, offset: UtcOffset) -> DepartmentStatus {
+        let needs = self.department_needs_you(department);
+        if let Some(first) = needs.first() {
+            let what = if needs.len() > 1 {
+                format!("{} {}", needs.len(), words::THINGS)
+            } else {
+                self.needs_you_name(first)
+            };
+            return DepartmentStatus {
+                character: CharacterState::Waiting,
+                line: format!("{}: {what}", words::NEEDS_YOU),
+                flag: StatusFlag::NeedsYou,
+            };
+        }
         let runs = self.urgent_runs(department);
-        let idle = || DepartmentStatus {
-            character: CharacterState::Idle,
-            line: words::IDLE.to_owned(),
+        let idle = || {
+            let blocked = self
+                .department_tasks(department)
+                .find(|task| self.task_column(task) == Column::Blocked);
+            match blocked.map(|task| self.waits_for(task)) {
+                Some(waits) if !waits.is_empty() => DepartmentStatus {
+                    character: CharacterState::Idle,
+                    line: format!("{} {}", words::WAITS_FOR, waits.join(", ")),
+                    flag: StatusFlag::Blocked,
+                },
+                _ => DepartmentStatus {
+                    character: CharacterState::Idle,
+                    line: words::IDLE.to_owned(),
+                    flag: StatusFlag::None,
+                },
+            }
         };
         let Some(run) = runs.first() else {
             return idle();
@@ -441,7 +566,11 @@ impl ProjectModel {
         if more > 0 {
             let _ = write!(line, " +{more} {}", words::MORE);
         }
-        DepartmentStatus { character, line }
+        DepartmentStatus {
+            character,
+            line,
+            flag: StatusFlag::None,
+        }
     }
 
     /// Which departments are paused, until when, and why, in one sentence.
@@ -550,6 +679,22 @@ pub fn verdict_word(verdict: Verdict) -> &'static str {
         Verdict::Pass => words::NO_FINDINGS,
         Verdict::Findings => words::HAS_FINDINGS,
         Verdict::Blocked => words::REVIEW_BLOCKED,
+    }
+}
+
+/// "Second opinion found 3 problems", or the plain verdict word.
+pub fn verdict_line(verdict: Verdict, problems: usize) -> String {
+    match verdict {
+        Verdict::Findings if problems > 0 => format!(
+            "{} {problems} {}",
+            words::FOUND,
+            if problems == 1 {
+                words::PROBLEM
+            } else {
+                words::PROBLEMS
+            }
+        ),
+        _ => verdict_word(verdict).to_owned(),
     }
 }
 

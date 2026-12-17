@@ -13,7 +13,7 @@ use jg_app::ids;
 use jg_app::models::AppState;
 use jg_app::models::project::{
     COLUMNS, CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel,
-    badge_word, blocker_words, column_word, media_kind, verdict_word,
+    StatusFlag, badge_word, blocker_words, column_word, media_kind, verdict_line,
 };
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
@@ -80,6 +80,7 @@ fn working(line: &str) -> DepartmentStatus {
     DepartmentStatus {
         character: CharacterState::Working,
         line: line.to_owned(),
+        flag: StatusFlag::None,
     }
 }
 
@@ -104,7 +105,8 @@ fn status_lines_follow_the_run_states() {
         status(&busy, Department::Story),
         DepartmentStatus {
             character: CharacterState::Idle,
-            line: "Idle".to_owned()
+            line: "Idle".to_owned(),
+            flag: StatusFlag::None,
         }
     );
     let limited = project("rate-limited");
@@ -112,7 +114,8 @@ fn status_lines_follow_the_run_states() {
         status(&limited, Department::Code),
         DepartmentStatus {
             character: CharacterState::Waiting,
-            line: "Paused until 14:00".to_owned()
+            line: "Paused until 14:00".to_owned(),
+            flag: StatusFlag::None,
         }
     );
     let decided = project("decision-waiting");
@@ -120,6 +123,12 @@ fn status_lines_follow_the_run_states() {
         status(&decided, Department::Code).character,
         CharacterState::Done
     );
+    let art = status(&decided, Department::Art);
+    assert_eq!(art.flag, StatusFlag::NeedsYou);
+    assert_eq!(art.line, "Needs you: Art style");
+    let findings = status(&project("review-findings"), Department::Code);
+    assert_eq!(findings.flag, StatusFlag::NeedsYou);
+    assert_eq!(findings.line, "Needs you: Approve Shadow swap");
 }
 
 #[test]
@@ -557,7 +566,10 @@ fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
                     format!(
                         "{}: {}",
                         task.title,
-                        verdict_word(model.verdict(task.id).unwrap())
+                        verdict_line(
+                            model.verdict(task.id).unwrap(),
+                            model.findings(task.id).len()
+                        )
                     ),
                     Some(jg_app::words::APPROVE_NEXT),
                 ),

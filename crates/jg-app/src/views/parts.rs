@@ -16,7 +16,9 @@ use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Column;
 
 use crate::models::AppState;
+use crate::models::project::{DepartmentStatus, StatusFlag};
 use crate::views::Screen;
+use crate::words;
 
 /// The width of text content: lists, tables and forms.
 pub const CONTENT_WIDTH: f32 = 720.;
@@ -147,6 +149,15 @@ pub fn notice(tone: Tone, theme: &Theme) -> Div {
         .bg(color.opacity(0.12))
 }
 
+/// The one line that says what waits for the director.
+pub fn waiting_text(count: usize, first: Option<String>) -> String {
+    if count > 1 {
+        format!("{count} {}", words::THINGS_WAIT)
+    } else {
+        first.unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
+    }
+}
+
 /// A button that opens another screen.
 pub fn open_button(
     id: impl Into<SharedString>,
@@ -177,11 +188,10 @@ pub fn empty_state(
         .aria_label(title)
         .flex_1()
         .min_w_0()
-        .min_h(px(240.))
+        .pt(px(96.))
         .flex()
         .flex_col()
         .items_center()
-        .justify_center()
         .gap_2()
         .child(
             div()
@@ -231,6 +241,16 @@ pub fn verdict_tone(verdict: Verdict) -> Tone {
         Verdict::Pass => Tone::Good,
         Verdict::Findings => Tone::Warning,
         Verdict::Blocked => Tone::Danger,
+    }
+}
+
+/// How a department status reads: what needs the director first, then the run state.
+pub fn status_tone(status: &DepartmentStatus, state: Option<RunState>) -> Tone {
+    match status.flag {
+        StatusFlag::NeedsYou => Tone::Danger,
+        StatusFlag::Blocked => Tone::Warning,
+        StatusFlag::None if status.line == words::IDLE => Tone::Neutral,
+        StatusFlag::None => run_tone(state),
     }
 }
 

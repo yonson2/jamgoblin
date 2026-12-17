@@ -84,9 +84,9 @@ const COLOURS: &[(&str, &[&str])] = &[
             "muted.foreground",
             "tab.foreground",
             "table.head.foreground",
-            "switch.background",
         ],
     ),
+    ("control-off", &["switch.background"]),
     (
         "primary",
         &[

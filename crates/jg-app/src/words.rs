@@ -85,9 +85,9 @@ pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
 pub const DECISIONS: &str = "Decisions";
 pub const FILES_TO_FIX: &str = "Files to fix";
 pub const APPROVALS: &str = "To approve";
-pub const APPROVE_NEXT: &str = "Read the second opinion on the board, then approve the task";
+pub const APPROVE_NEXT: &str = "Read the problems, then approve the task in Tasks";
 pub const OPEN_TASKS: &str = "Open Tasks";
-pub const ASK_PRODUCER: &str = "Ask the producer";
+pub const OPEN_ASSETS: &str = "Open Assets";
 pub const AGENT_TOOL: &str = "Agent tool";
 pub const INSTALL_AGENT_TOOL: &str = "Install an agent tool";
 pub const OPEN_SETTINGS: &str = "Open Settings";
@@ -126,15 +126,22 @@ pub const SOURCE_BLOCKED_ACTION: &str = "Fix that file first";
 pub const APPROVE: &str = "Approve";
 pub const NO_FINDINGS: &str = "Second opinion found no problems";
 pub const HAS_FINDINGS: &str = "Second opinion found problems";
+pub const FOUND: &str = "Second opinion found";
+pub const PROBLEM: &str = "problem";
+pub const PROBLEMS: &str = "problems";
 pub const REVIEW_BLOCKED: &str = "Second opinion could not finish";
 pub const WAITS_FOR: &str = "Waits for";
+pub const YOUR_DECISION: &str = "your decision";
 pub const MISSING_TASK: &str = "a task that does not exist";
 pub const MISSING_DECISION: &str = "a decision that does not exist";
 pub const NO_COLUMN_TASKS: &str = "No tasks";
+pub const NO_TASKS_DECIDE_TEXT: &str =
+    "The producer plans the tasks after you decide what game to make.";
 pub const NO_TASKS_TEXT: &str = "Tell the producer what game you want. It plans the tasks.";
 
 // Assets and audio.
 pub const IN_THE_GAME: &str = "In the game";
+pub const NO_GAME_FILES_YET: &str = "No files are in the game yet. Source files are not sold.";
 pub const SOURCE_FILES: &str = "Source files";
 pub const OPEN_USAGE_RIGHTS: &str = "Open Usage rights";
 pub const NO_ASSETS_TEXT: &str = "The Art and Audio departments put their images and sounds here.";
@@ -191,8 +198,8 @@ pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 /// The same, said once under the chat input.
 pub const NOTHING_RUNNING: &str = "Nobody is working right now";
 pub const NEEDS_TOOL_HINT: &str = "Install Claude Code or Codex to start. Settings shows how.";
-pub const WAITING_FOR_YOU: &str = "Waiting for you";
-pub const AND_MORE: &str = "more";
+pub const THINGS: &str = "things";
+pub const THINGS_WAIT: &str = "things wait for you";
 pub const NEEDS_AGENTS_HINT: &str =
     "You can look around now. Sending, deciding and approving come when agents are connected.";
 

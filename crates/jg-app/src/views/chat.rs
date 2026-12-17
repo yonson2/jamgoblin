@@ -1,7 +1,5 @@
 //! The producer chat: the chat log, the reply as it streams, and the input (disabled in M1).
 
-use std::fmt::Write as _;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
@@ -20,7 +18,9 @@ use gpui_kit::{
 use crate::ids;
 use crate::models::AppState;
 use crate::views::Screen;
-use crate::views::parts::{CONTENT_WIDTH, Tone, empty_state, notice, open_button, page_title};
+use crate::views::parts::{
+    CONTENT_WIDTH, Tone, empty_state, notice, open_button, page_title, waiting_text,
+};
 use crate::words;
 
 pub struct ChatView {
@@ -58,12 +58,11 @@ fn message(id: &str, who: &'static str, text: String, fade: bool, theme: &Theme)
         .px_4()
         .py_2p5()
         .rounded_xl();
-    let bubble = if !director {
-        bubble.bg(theme.muted)
-    } else if theme.mode.is_dark() {
-        bubble.bg(theme.primary.opacity(0.3))
-    } else {
-        bubble.bg(theme.accent)
+    let bubble = match (director, theme.mode.is_dark()) {
+        (false, false) => bubble.bg(theme.muted),
+        (false, true) => bubble.bg(theme.foreground.opacity(0.08)),
+        (true, false) => bubble.bg(theme.accent),
+        (true, true) => bubble.bg(theme.primary.opacity(0.35)),
     };
     div()
         .flex()
@@ -143,23 +142,30 @@ impl Render for ChatView {
                 .into_any_element()
         };
         let strip = (needs_you > 0).then(|| {
-            let mut text = format!(
-                "{}: {}",
-                words::WAITING_FOR_YOU,
-                first.unwrap_or_else(|| words::INSTALL_AGENT_TOOL.to_owned())
-            );
-            if needs_you > 1 {
-                let _ = write!(text, " (+{} {})", needs_you - 1, words::AND_MORE);
-            }
-            notice(Tone::Warning, &theme)
-                .child(Icon::new(IconName::Inbox).size(px(16.)))
-                .child(div().flex_1().min_w_0().child(text))
-                .child(open_button(
+            let button = if needs_you == 1 && first.is_none() {
+                open_button(
+                    "chat-strip-open-settings",
+                    words::OPEN_SETTINGS,
+                    Screen::Settings,
+                    &self.state,
+                )
+            } else {
+                open_button(
                     "chat-strip-open-needs-you",
                     words::OPEN_NEEDS_YOU,
                     Screen::NeedsYou,
                     &self.state,
-                ))
+                )
+            };
+            notice(Tone::Warning, &theme)
+                .child(Icon::new(IconName::Inbox).size(px(16.)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(waiting_text(needs_you, first)),
+                )
+                .child(button)
         });
 
         div()

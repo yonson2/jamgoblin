@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, RenderImage, Role, SharedString, StatefulInteractiveElement as _,
@@ -29,7 +29,7 @@ use crate::views::parts::{
 use crate::words;
 
 const TILE: f32 = 168.;
-const PLAY_WIDTH: f32 = 72.;
+const PLAY_WIDTH: f32 = 96.;
 
 enum Thumb {
     Loading,
@@ -192,9 +192,9 @@ impl AssetsView {
         let theme = cx.theme().clone();
         let path = asset.media.clone();
         let playing = self.playback.as_ref().filter(|now| now.path == path);
-        let label = match playing {
-            Some(now) if !now.paused => words::PAUSE,
-            _ => words::PLAY,
+        let (label, icon) = match playing {
+            Some(now) if !now.paused => (words::PAUSE, IconName::Pause),
+            _ => (words::PLAY, IconName::Play),
         };
         let badge = badge_word(asset.badge);
         let mut row = div()
@@ -220,8 +220,8 @@ impl AssetsView {
                         div().w(px(PLAY_WIDTH)).flex_none().child(
                             Button::new(SharedString::from(ids::play(&path)))
                                 .outline()
-                                .small()
                                 .w_full()
+                                .icon(icon)
                                 .label(label)
                                 .on_click(cx.listener({
                                     let path = path.clone();
@@ -289,14 +289,14 @@ impl AssetsView {
     }
 }
 
-/// Blocked files are red. Source files are not sold, so their badge stays grey.
+/// Source files are not sold, so their badge stays grey. Blocked game files are red.
 fn tone(asset: &AssetEntry) -> Tone {
-    if asset.reason.is_some() {
-        Tone::Danger
-    } else if asset.media.is_in("game") {
-        badge_tone(asset.badge)
-    } else {
+    if !asset.media.is_in("game") {
         Tone::Neutral
+    } else if asset.reason.is_some() {
+        Tone::Danger
+    } else {
+        badge_tone(asset.badge)
     }
 }
 
@@ -308,6 +308,7 @@ fn clock(time: std::time::Duration) -> String {
 }
 
 impl Render for AssetsView {
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let assets: Vec<AssetEntry> = self
             .state
@@ -360,7 +361,10 @@ impl Render for AssetsView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(format!("{summary}. {}", words::BLOCKED_TEXT)),
+                            .flex()
+                            .flex_col()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(summary))
+                            .child(words::BLOCKED_TEXT),
                     )
                     .child(open_button(
                         "assets-open-rights",
@@ -370,8 +374,25 @@ impl Render for AssetsView {
                     )),
             );
         }
-        for (title, tiles, sounds) in groups {
+        for (index, (title, tiles, sounds)) in groups.into_iter().enumerate() {
             let count = tiles.len() + sounds.len();
+            if count == 0 && index == 0 {
+                page = page.child(
+                    div()
+                        .max_w(px(CONTENT_WIDTH))
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(counted_title(title, 0, &theme))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(words::NO_GAME_FILES_YET),
+                        ),
+                );
+                continue;
+            }
             if count == 0 {
                 continue;
             }

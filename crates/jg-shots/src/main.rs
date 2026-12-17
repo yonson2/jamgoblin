@@ -31,7 +31,14 @@ const NAV: [&str; 7] = [
 const DEPARTMENTS: [&str; 6] = ["producer", "art", "audio", "story", "code", "qa"];
 const FIRST_RUN: &str = "first-run";
 /// These runs are also shot in dark mode, into `<folder>-dark`.
-const DARK: [&str; 2] = ["studio-busy", FIRST_RUN];
+const DARK: [&str; 6] = [
+    "studio-busy",
+    FIRST_RUN,
+    "decision-waiting",
+    "check-failed",
+    "export-blocked",
+    "review-findings",
+];
 
 /// A pixel differs when a channel moves by more than this.
 const CHANNEL_TOLERANCE: u8 = 8;

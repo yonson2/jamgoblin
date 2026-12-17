@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -80,7 +80,6 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
                     .child(
                         Button::new(SharedString::from(format!("install-{}", known.runtime)))
                             .outline()
-                            .xsmall()
                             .icon(IconName::ExternalLink)
                             .label(words::HOW_TO_INSTALL)
                             .on_click(move |_, _, cx| cx.open_url(url)),
@@ -98,6 +97,7 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
             format!("{}: {}", words::API_KEYS, words::LATER_VERSION),
         )
         .text_color(theme.muted_foreground)
+        .opacity(0.7)
         .border_b_0()
         .child(
             div()
@@ -120,6 +120,10 @@ impl RenderOnce for SettingsView {
         let app = self.state.read(cx);
         let reduce = app.settings.reduce_motion;
         let missing = app.tools.none_found();
+        let paused = app
+            .project
+            .as_ref()
+            .and_then(|project| project.read(cx).paused_summary(app.clock.offset()));
         let tools = tool_list(&app.tools, cx);
         let state = self.state.clone();
         page("settings", words::SETTINGS)
@@ -137,7 +141,12 @@ impl RenderOnce for SettingsView {
                                 .child(Icon::new(IconName::TriangleAlert).size(px(16.)))
                                 .child(div().flex_1().min_w_0().child(words::NEEDS_AGENT_TOOL)),
                         )
-                    }),
+                    })
+                    .children(paused.map(|text| {
+                        notice(Tone::Warning, &theme)
+                            .child(Icon::new(IconName::Clock).size(px(16.)))
+                            .child(div().flex_1().min_w_0().child(text))
+                    })),
             )
             .child(
                 div()

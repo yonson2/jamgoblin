@@ -3,10 +3,10 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::theme::Theme;
-use gpui_kit::component::{Icon, Sizable as _};
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
@@ -16,13 +16,16 @@ use jg_protocol::jg_domain::decision::Decision;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{NeedsYou, ProjectModel, blocker_words, verdict_word};
+use crate::models::project::{NeedsYou, ProjectModel, blocker_words, verdict_line};
 use crate::views::Screen;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, card, counted_title, empty_state, file_name, folder, open_button, page,
     pill, verdict_tone,
 };
 use crate::words;
+
+/// Problems shown on an approval card before "+N more".
+const MAX_FINDINGS: usize = 3;
 
 #[derive(IntoElement)]
 pub struct NeedsYouView {
@@ -56,12 +59,12 @@ impl RenderOnce for NeedsYouView {
                 )
                 .child(footer(
                     None,
-                    open_button(
+                    Some(open_button(
                         "needs-you-open-settings",
                         words::OPEN_SETTINGS,
                         Screen::Settings,
                         &self.state,
-                    ),
+                    )),
                     &theme,
                 ))
                 .into_any_element(),
@@ -73,7 +76,10 @@ impl RenderOnce for NeedsYouView {
                 NeedsYou::Approval(task) => {
                     let verdict = project.verdict(task.id);
                     let tone = verdict.map_or(Tone::Neutral, verdict_tone);
-                    let verdict = verdict.map_or("", verdict_word);
+                    let findings = project.findings(task.id);
+                    let verdict =
+                        verdict.map_or_else(String::new, |v| verdict_line(v, findings.len()));
+                    let more = findings.len().saturating_sub(MAX_FINDINGS);
                     sections[2].1.push(
                         problem_card(
                             ids::approval(task.id),
@@ -88,14 +94,45 @@ impl RenderOnce for NeedsYouView {
                             (tone, Some(words::APPROVE_NEXT)),
                             &theme,
                         )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .py_1()
+                                .text_sm()
+                                .children(findings.iter().take(MAX_FINDINGS).enumerate().map(
+                                    |(index, finding)| {
+                                        div()
+                                            .flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .w(px(16.))
+                                                    .flex_none()
+                                                    .text_color(theme.muted_foreground)
+                                                    .child(format!("{}.", index + 1)),
+                                            )
+                                            .child(div().flex_1().min_w_0().child(finding.clone()))
+                                    },
+                                ))
+                                .when(more > 0, |list| {
+                                    list.child(
+                                        div()
+                                            .pl(px(24.))
+                                            .text_color(theme.muted_foreground)
+                                            .child(format!("+{more} {}", words::MORE)),
+                                    )
+                                }),
+                        )
                         .child(footer(
                             Some(words::APPROVE_NEXT),
-                            open_button(
+                            Some(open_button(
                                 format!("approval-open-{}", task.id),
                                 words::OPEN_TASKS,
                                 Screen::Tasks,
                                 &self.state,
-                            ),
+                            )),
                             &theme,
                         ))
                         .into_any_element(),
@@ -134,7 +171,13 @@ impl RenderOnce for NeedsYouView {
                                 .text_color(theme.muted_foreground)
                                 .child(format!("{shown} · {}", check.problem)),
                         )
-                        .child(footer(None, ask_button(&id), &theme))
+                        .child(footer(
+                            Some(words::CHECK_ACTION),
+                            check_screen(check.file.as_str()).map(|(label, to)| {
+                                open_button(format!("{id}-open"), label, to, &self.state)
+                            }),
+                            &theme,
+                        ))
                         .into_any_element(),
                     );
                 }
@@ -165,7 +208,16 @@ impl RenderOnce for NeedsYouView {
                             (Tone::Danger, Some(action)),
                             &theme,
                         )
-                        .child(footer(Some(action), ask_button(&id), &theme))
+                        .child(footer(
+                            Some(action),
+                            Some(open_button(
+                                format!("{id}-open"),
+                                words::OPEN_USAGE_RIGHTS,
+                                Screen::Rights,
+                                &self.state,
+                            )),
+                            &theme,
+                        ))
                         .into_any_element(),
                     );
                 }
@@ -242,7 +294,7 @@ fn problem_card(
 }
 
 /// The next step in words, and a button for it.
-fn footer(next: Option<&'static str>, button: Button, theme: &Theme) -> Div {
+fn footer(next: Option<&'static str>, button: Option<Button>, theme: &Theme) -> Div {
     div()
         .mt_1()
         .flex()
@@ -256,16 +308,20 @@ fn footer(next: Option<&'static str>, button: Button, theme: &Theme) -> Div {
                 .text_color(theme.muted_foreground)
                 .children(next.map(|next| format!("{}: {next}.", words::NEXT))),
         )
-        .child(button)
+        .children(button)
 }
 
-fn ask_button(id: &str) -> Button {
-    Button::new(SharedString::from(format!("{id}-ask")))
-        .outline()
-        .small()
-        .label(words::ASK_PRODUCER)
-        .tooltip(words::NEEDS_AGENTS)
-        .disabled(true)
+/// Where the director can see the file of a failed check.
+fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
+    if path.starts_with(".jamgoblin/tasks/") {
+        Some((words::OPEN_TASKS, Screen::Tasks))
+    } else if path.starts_with(".jamgoblin/rights/") {
+        Some((words::OPEN_USAGE_RIGHTS, Screen::Rights))
+    } else if path.starts_with(".jamgoblin/") {
+        None
+    } else {
+        Some((words::OPEN_ASSETS, Screen::Assets))
+    }
 }
 
 /// Long file names (record hashes) shortened: `b63eb418…f.toml`.
