@@ -62,6 +62,12 @@ pub const NO_TASKS: &str = "No tasks yet";
 pub const NO_RUNS: &str = "No runs yet";
 pub const NO_ASSETS: &str = "No files yet";
 
+// Chat.
+pub const YOU: &str = "You";
+pub const SEND: &str = "Send";
+pub const NO_MESSAGES: &str = "No messages yet";
+pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
+
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 

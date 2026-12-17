@@ -4,6 +4,14 @@ use jg_protocol::jg_domain::common::{RelPath, RunId, TaskId};
 use jg_protocol::jg_domain::task::Department;
 
 pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
+pub const CHAT_INPUT: &str = "chat-input";
+pub const CHAT_SEND: &str = "chat-send";
+pub const CHAT_STREAMING: &str = "chat-streaming";
+
+/// One chat message, counted from 0.
+pub fn message(index: usize) -> String {
+    format!("message-{index}")
+}
 
 pub fn nav(screen: &str) -> String {
     format!("nav-{screen}")

@@ -12,6 +12,7 @@ use crate::models::project::ProjectModel;
 use crate::models::{AppState, Connection, ErrorScreen};
 use crate::studio::StudioView;
 use crate::views::Screen;
+use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::nav::Nav;
 use crate::words;
@@ -20,6 +21,7 @@ pub struct RootView {
     pub state: Entity<AppState>,
     pub audio: Audio,
     studio: Option<Entity<StudioView>>,
+    chat: Option<Entity<ChatView>>,
 }
 
 impl RootView {
@@ -29,6 +31,7 @@ impl RootView {
             state,
             audio,
             studio: None,
+            chat: None,
         }
     }
 
@@ -36,17 +39,28 @@ impl RootView {
         &mut self,
         screen: Screen,
         project: &Entity<ProjectModel>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if screen != Screen::Studio {
             // The studio decodes its frames only while it is shown.
             self.studio = None;
         }
+        if screen != Screen::Chat {
+            self.chat = None;
+        }
         match screen {
             Screen::Studio => {
                 let state = self.state.clone();
                 self.studio
                     .get_or_insert_with(|| cx.new(|cx| StudioView::new(state, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            Screen::Chat => {
+                let state = self.state.clone();
+                self.chat
+                    .get_or_insert_with(|| cx.new(|cx| ChatView::new(state, window, cx)))
                     .clone()
                     .into_any_element()
             }
@@ -79,7 +93,7 @@ fn message_screen(text: &'static str, action: &'static str) -> AnyElement {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let root = div()
             .size_full()
@@ -123,7 +137,7 @@ impl Render for RootView {
         if let Some(notice) = notice {
             main = main.child(banner(notice, &theme));
         }
-        let content = self.screen(screen, &project, cx);
+        let content = self.screen(screen, &project, window, cx);
         root.child(Nav {
             state: self.state.clone(),
             current: screen,

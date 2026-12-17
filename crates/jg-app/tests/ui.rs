@@ -420,3 +420,55 @@ fn a_department_lists_its_files_with_badges(cx: &mut TestAppContext) {
     let sound = RelPath::new("game/audio/jump.wav");
     assert_eq!(label(cx, window, ids::asset(&sound)), None);
 }
+
+// 4d: the producer chat.
+
+#[gpui_kit::test]
+fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Chat);
+    assert_eq!(
+        label(cx, window, ids::message(0)).as_deref(),
+        Some("You: Start everything that is ready.")
+    );
+    assert_eq!(
+        label(cx, window, ids::message(1)).as_deref(),
+        Some("Producer: Started 4 desks: art, audio, code, and a second opinion on movement.")
+    );
+    assert_eq!(label(cx, window, ids::CHAT_STREAMING.into()), None);
+
+    let delta = parse_line(
+        &RelPath::new("test.jsonl"),
+        1,
+        r#"{"v":0,"ts":"2026-12-16T10:09:00Z","run":"c-1002","seq":2,"kind":"text_delta","text":"On it"}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        let project = state.read(cx).project.clone().unwrap();
+        let log = project.read(cx).chat.as_ref().unwrap().cursor.log.clone();
+        project.update(cx, |model, cx| {
+            model.apply_run_event(&log, None, &delta);
+            cx.notify();
+        });
+    });
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    assert_eq!(
+        label(cx, window, ids::CHAT_STREAMING.into()).as_deref(),
+        Some("Producer: On it")
+    );
+}
+
+/// The actions that need agents (design file 42), with the screen that holds each.
+#[gpui_kit::test]
+fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Chat);
+    cx.update_window(window, |_, window, _| {
+        let send = window.find(ids::CHAT_SEND);
+        assert_eq!(send.label(), Some(jg_app::words::SEND));
+        assert_eq!(send.disabled(), Some(true));
+        assert_eq!(send.description(), Some(jg_app::words::NEEDS_AGENTS));
+    })
+    .unwrap();
+}

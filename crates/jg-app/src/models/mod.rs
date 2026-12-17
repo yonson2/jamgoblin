@@ -88,6 +88,9 @@ impl AppState {
         let Some(project) = &self.project else {
             return;
         };
+        if self.screen == Screen::Chat {
+            self.load_chat_history(cx);
+        }
         if let Screen::Department(department) = self.screen {
             let runs: Vec<RunId> = project
                 .read(cx)
