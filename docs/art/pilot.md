@@ -1,7 +1,7 @@
 # Step 6c pilot: results
 
 * **Date:** 2026-12-18
-* **Status:** in progress. Art is approved. Audio and Code are building.
+* **Status:** in progress. Art is approved. Audio and Code are built and wait for the owner's review.
 
 ## Pipeline
 
@@ -32,8 +32,8 @@ a clean loop, much more than 1 is a jump.
 | Character | IoU front | IoU left | IoU back | IoU right | Seam idle | Seam working | Render s/frame | Agent minutes (model, rig, loops) | Human fixes |
 |---|---|---|---|---|---|---|---|---|---|
 | Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.77 | 0.93 | 1.45 | 28 (Codex) + 12 + 34 (Fable: idle arms, style fixes) | 2 agent edits, see Art notes |
-| Audio | | | | | | | | | |
-| Code | | | | | | | | | |
+| Audio | 0.929 | 0.877 | 0.922 | 0.879 | 0.67 | 0.92 | 1.27 | 11 (Codex, active; 16:48 to 17:14 UTC) | 0 so far |
+| Code | 0.835 | 0.848 | 0.826 | 0.851 | 0.73 | 1.09 | 1.62 | 16 (Codex, active; 12:08 to 16:47 UTC with a pause) | 0 so far |
 
 Reference: Pec, built in the same way before the pilot, scores 0.927, 0.865, 0.911 and 0.868 with the same tool.
 

@@ -1,0 +1,10 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/audio/build.py",
+  "prompt": "Audio, back rest view",
+  "created": "2026-12-18T16:58:29Z",
+  "sources": [
+    "art-src/studio/audio/audio.blend"
+  ],
+  "content_hash": "2daa7df5ab8dc3aa2071bb336628b4780f740d7442cb94cff8fc12ae680cb0eb"
+}
