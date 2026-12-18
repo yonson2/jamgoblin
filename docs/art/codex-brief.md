@@ -49,7 +49,7 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
   - Code: holds the open laptop on the left forearm, types with the right hand, looks at the screen.
 - Name the actions `<C>_Idle` and `<C>_Working`, for example `Art_Idle`.
 
-## Sprite camera (proposal, the owner confirms)
+## Sprite camera (approved by the owner, 2026-12-18)
 
 Orthographic, facing the character's front, 15 degrees above horizontal. The whole body and props stay inside
 the frame in every frame of every loop. Render with the 4-light rig and the settings of style.md section 3.

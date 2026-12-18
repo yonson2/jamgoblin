@@ -104,7 +104,7 @@ controls stay in Blender. NOTES.md has the export command and checks.
 - Render sprites from the rigged model in Blender with the settings in section 3. Do not use the GLB for
   sprites.
 - The design doc's `render.py` settings still apply:
-  - a fixed orthographic sprite camera;
+  - a fixed orthographic sprite camera, facing the character's front, 15 degrees above horizontal (owner, 2026-12-18);
   - transparent film;
   - 384 × 384 frames;
   - 12 frames per loop at 12 fps.
