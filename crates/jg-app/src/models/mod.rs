@@ -70,7 +70,7 @@ impl AppState {
         let items = project.map_or_else(Vec::new, ProjectModel::needs_you);
         match items.len() + usize::from(tool_missing) {
             0 => None,
-            1 if tool_missing => Some(words::INSTALL_AGENT_TOOL.to_owned()),
+            1 if tool_missing => Some(words::NO_AGENT_TOOL.to_owned()),
             1 => project.map(|project| project.needs_you_title(&items[0])),
             _ => Some(format!(
                 "{} {}",

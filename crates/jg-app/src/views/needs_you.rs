@@ -16,7 +16,9 @@ use jg_protocol::jg_domain::decision::Decision;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{NeedsYou, ProjectModel, blocker_words, kind, verdict_line};
+use crate::models::project::{
+    NeedsYou, ProjectModel, blocker_words, kind, record_id, verdict_line,
+};
 use crate::views::Screen;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, card, counted_title, empty_state, file_name, folder, open_button, page,
@@ -50,10 +52,10 @@ impl RenderOnce for NeedsYouView {
             sections[0].1.push(
                 problem_card(
                     ids::NEEDS_AGENT_TOOL.to_owned(),
-                    words::INSTALL_AGENT_TOOL.to_owned(),
-                    IconName::Plug,
-                    div().child(words::INSTALL_AGENT_TOOL),
-                    words::TOOL_NEEDED.to_owned(),
+                    words::NO_AGENT_TOOL.to_owned(),
+                    IconName::TriangleAlert,
+                    div().child(words::NO_AGENT_TOOL),
+                    words::WORK_CANNOT_START.to_owned(),
                     (Tone::Warning, Some(words::INSTALL_TOOL_NEXT)),
                     &theme,
                 )
@@ -176,7 +178,7 @@ impl RenderOnce for NeedsYouView {
                     let (_, effect) = project.check_words(check);
                     let path = check.file.as_str();
                     let (label, action) = if path.starts_with(".jamgoblin/rights/") {
-                        (String::new(), words::CHECK_ACTION_RECORD)
+                        (record_id(path).to_owned(), words::CHECK_ACTION_RECORD)
                     } else if path.starts_with(".jamgoblin/tasks/") {
                         (
                             sentence(kind(&NeedsYou::Check(check))[0]),
@@ -357,8 +359,9 @@ fn footer(next: Option<&'static str>, button: Option<Button>, theme: &Theme) -> 
 fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     if path.starts_with(".jamgoblin/tasks/") {
         Some((words::OPEN_TASKS, Screen::Tasks))
+    } else if path.starts_with(".jamgoblin/rights/") {
+        Some((words::OPEN_USAGE_RIGHTS, Screen::Rights))
     } else if path.starts_with(".jamgoblin/") {
-        // A broken usage-rights record shows nowhere else, so there is no screen to open.
         None
     } else {
         Some((words::OPEN_ASSETS, Screen::Assets))
@@ -436,7 +439,7 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
         .pl(px(44.))
         .pr_4()
         .py_3()
-        .gap_3()
+        .gap_2()
         .role(Role::Group)
         .test_support()
         .aria_label(decision.title.clone())

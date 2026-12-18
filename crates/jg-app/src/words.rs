@@ -97,7 +97,6 @@ pub const APPROVE_NEXT: &str = "Read the problems, then approve the task";
 pub const OPEN_TASKS: &str = "Open Tasks";
 pub const OPEN_ASSETS: &str = "Open Assets";
 pub const AGENT_TOOL: &str = "Agent tool";
-pub const INSTALL_AGENT_TOOL: &str = "Install an agent tool";
 pub const OPEN_SETTINGS: &str = "Open Settings";
 pub const BLOCKED_FROM_SALE: &str = "Blocked from sale";
 pub const NOTHING_NEEDS_YOU: &str = "Nothing needs you right now";
@@ -125,7 +124,13 @@ pub const RIGHTS_RECORD: &str = "A usage-rights record";
 pub const RECORD_UNREADABLE: &str = "usage-rights record cannot be read";
 pub const RECORDS_UNREADABLE: &str = "usage-rights records cannot be read";
 pub const RIGHTS_RECORD_BROKEN: &str =
-    "Its file cannot be checked until the record is fixed. Needs you says which one.";
+    "The studio cannot read this record, so the file it covers cannot be checked.";
+pub const RECORD_FILE_UNCHECKED: &str = "Its file cannot be checked until the record is fixed.";
+pub const RECORDS_FILES_UNCHECKED: &str =
+    "Their files cannot be checked until the records are fixed. Needs you lists them.";
+pub const RECORD: &str = "Record";
+pub const SOURCE_FIX_EFFECT: &str = "Files made from it cannot be checked.";
+pub const NO_TOOL_NO_WORK: &str = "No agent tool, so no task can start";
 pub const WORK_LOG: &str = "A work log";
 pub const WORK_LOG_BROKEN: &str = "Part of the studio's work history cannot be read.";
 pub const NO_RECORD_SENTENCE: &str = "Nobody recorded where this file came from.";
@@ -222,8 +227,7 @@ pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studi
 pub const MAKE_NEW_GAME: &str = "Make a new game";
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
 pub const WORK_CANNOT_START: &str = "Work cannot start until you install one.";
-pub const NEEDS_AGENT_TOOL: &str = "Your studio works through an agent tool: Claude Code or Codex. Each one needs an account with its maker. Install one, then open Jam Goblin again.";
-pub const TOOL_NEEDED: &str = "Jam Goblin needs an agent tool to make games.";
+pub const NEEDS_AGENT_TOOL: &str = "Install one, then open Jam Goblin again.";
 pub const INSTALL_TOOL_NEXT: &str = "Install Claude Code or Codex, then open Jam Goblin again";
 pub const API_KEY_LATER: &str = "Your own API key, from any provider: coming in a later version.";
 

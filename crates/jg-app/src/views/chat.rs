@@ -18,6 +18,7 @@ use gpui_kit::{
 use crate::ids;
 use crate::models::AppState;
 use crate::views::Screen;
+use crate::views::parts::needs_you_icon;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, banner, empty_state, notice, open_button, page_title,
 };
@@ -145,6 +146,7 @@ impl Render for ChatView {
         let paused = project
             .as_ref()
             .and_then(|project| project.read(cx).paused_summary(state.clock.offset()));
+        let kind_icon = needs_you_icon(project.as_ref().map(|project| project.read(cx)));
         let strip = (needs_you > 0).then(|| {
             let button = if tool_only {
                 open_button(
@@ -164,9 +166,9 @@ impl Render for ChatView {
             notice(Tone::Warning, &theme)
                 .child(
                     Icon::new(if tool_only {
-                        IconName::Plug
+                        IconName::TriangleAlert
                     } else {
-                        IconName::Inbox
+                        kind_icon
                     })
                     .size(px(16.)),
                 )

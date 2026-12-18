@@ -20,6 +20,7 @@ use crate::models::AppState;
 use crate::models::project::{CharacterState, DEPARTMENTS};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
+use crate::views::parts::needs_you_icon;
 use crate::views::parts::{
     Tone, banner, chip, count_pill, dot, notice, open_button, page_title, status_tone,
 };
@@ -39,6 +40,8 @@ const TITLE_HEIGHT: f32 = 28. + 16.;
 const NOTICE_HEIGHT: f32 = 50. + 16.;
 /// The pause banner has a title and a sentence.
 const BANNER_HEIGHT: f32 = 74.5 + 16.;
+/// Extra space under a banner, so its deeper wall cut misses the wall bars.
+const BANNER_GAP: f32 = 2.;
 /// How much of the room's top (the empty wall above the window) may be cut.
 const MAX_CROP: f32 = 0.13;
 /// The room art's wall and floor colours, and the floor's top edge in room pixels. They fill the
@@ -234,13 +237,14 @@ impl StudioView {
             ))
         } else if needs_you > 0 {
             let text = state.needs_you_text(cx).unwrap_or_default();
+            let icon = needs_you_icon(state.project.as_ref().map(|project| project.read(cx)));
             Some((
                 notice(Tone::Warning, theme)
                     .id(ids::STUDIO_ALERT)
                     .role(Role::Alert)
                     .test_support()
                     .aria_label(text.clone())
-                    .child(Icon::new(IconName::Inbox).size(px(16.)))
+                    .child(Icon::new(icon).size(px(16.)))
                     .child(
                         div()
                             .flex_1()
@@ -324,7 +328,10 @@ impl Render for StudioView {
             None => (TITLE_HEIGHT, TITLE_HEIGHT),
             Some((_, false)) => (TITLE_HEIGHT + NOTICE_HEIGHT, TITLE_HEIGHT + NOTICE_HEIGHT),
             // A taller banner cuts more wall, so the figures keep the size they have with a notice.
-            Some((_, true)) => (TITLE_HEIGHT + BANNER_HEIGHT, TITLE_HEIGHT + NOTICE_HEIGHT),
+            Some((_, true)) => (
+                TITLE_HEIGHT + BANNER_HEIGHT + BANNER_GAP,
+                TITLE_HEIGHT + NOTICE_HEIGHT,
+            ),
         };
         let free_h = f32::from(viewport.height) - 2. * PAD_Y - above;
         let scale_h = f32::from(viewport.height) - 2. * PAD_Y - scale_above;
@@ -340,8 +347,14 @@ impl Render for StudioView {
         let left = (frame_width - room_width) / 2.;
 
         let theme = cx.theme().clone();
+        let banner_gap = if matches!(alert, Some((_, true))) {
+            BANNER_GAP
+        } else {
+            0.
+        };
         let mut frame = div()
             .relative()
+            .mt(px(banner_gap))
             .w(px(frame_width))
             .h(px(frame_height))
             .flex_none()

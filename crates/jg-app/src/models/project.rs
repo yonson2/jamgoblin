@@ -664,6 +664,16 @@ const MAX_LABEL_NAME: usize = 20;
 
 /// One needs-you item's kind, as `[one, many]`.
 /// The kind of a thing that waits, in the words of the Needs you sections.
+/// "b63eb418": a usage-rights record by the start of its file name.
+pub fn record_id(path: &str) -> &str {
+    let stem = path
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+        .trim_end_matches(".toml");
+    stem.get(..8).unwrap_or(stem)
+}
+
 pub fn kind_label(item: &NeedsYou<'_>) -> &'static str {
     match item {
         NeedsYou::Decision(_) => words::DECISION,

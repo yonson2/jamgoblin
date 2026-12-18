@@ -21,8 +21,8 @@ use time::UtcOffset;
 use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{
-    ProjectModel, blocker_words, clock_time, column_word, kind_label, run_state_word, short_title,
-    verdict_line,
+    NeedsYou, ProjectModel, blocker_words, clock_time, column_word, kind_label, run_state_word,
+    short_title, verdict_line,
 };
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, asset_badge, banner, card, chip, column_tone, counted_title, dot,
@@ -298,7 +298,13 @@ impl RenderOnce for DepartmentView {
                     .reason
                     .as_ref()
                     .filter(|_| to_fix || asset.media.is_in("game"))
-                    .map(|reason| format!("{}.", blocker_words(reason).0));
+                    .map(|reason| {
+                        if asset.media.is_in("game") {
+                            format!("{}.", blocker_words(reason).0)
+                        } else {
+                            format!("{}. {}", blocker_words(reason).0, words::SOURCE_FIX_EFFECT)
+                        }
+                    });
                 assets.push(row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),
@@ -428,18 +434,28 @@ impl RenderOnce for DepartmentView {
                     _ => words::NO_WORK_TEXT,
                 },
                 IconName::Users,
-                Some(open_button(
-                    "department-open-chat",
-                    words::OPEN_CHAT,
-                    Screen::Chat,
-                    &self.state,
-                )),
+                // With no agent tool the producer cannot answer, so the banner's button is the step.
+                (!self.state.read(cx).tools.none_found()).then(|| {
+                    open_button(
+                        "department-open-chat",
+                        words::OPEN_CHAT,
+                        Screen::Chat,
+                        &self.state,
+                    )
+                }),
                 &theme,
             ));
         }
         let mut empty = Vec::new();
         let mut page = page;
         let (task_count, run_count) = (tasks.len(), runs.len());
+        // The second opinion's results wait for approval in Needs you.
+        let approvals = department == Department::Qa
+            && count_needs == 0
+            && project
+                .needs_you()
+                .iter()
+                .any(|item| matches!(item, NeedsYou::Approval(_)));
         for (title, items, count, in_card) in [
             (words::TASKS, tasks, task_count, true),
             (words::RUNS, runs, run_count, false),
@@ -448,7 +464,16 @@ impl RenderOnce for DepartmentView {
             if items.is_empty() {
                 empty.push(title.to_lowercase());
             } else {
-                page = page.child(section(title, items, count, in_card, &theme));
+                let action = (approvals && title == words::TASKS).then(|| {
+                    open_button(
+                        "department-open-needs-you",
+                        words::OPEN_NEEDS_YOU,
+                        Screen::NeedsYou,
+                        &self.state,
+                    )
+                    .into_any_element()
+                });
+                page = page.child(section(title, items, count, in_card, action, &theme));
             }
         }
         page.when(!empty.is_empty(), |page| {
@@ -469,6 +494,7 @@ fn section(
     items: Vec<AnyElement>,
     count: usize,
     in_card: bool,
+    action: Option<AnyElement>,
     theme: &Theme,
 ) -> impl IntoElement {
     let body = if in_card {
@@ -496,7 +522,14 @@ fn section(
         .flex()
         .flex_col()
         .gap_2()
-        .child(counted_title(title, count, theme))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(counted_title(title, count, theme))
+                .children(action),
+        )
         .child(body)
 }
 

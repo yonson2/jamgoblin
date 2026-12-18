@@ -17,7 +17,7 @@ use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Column;
 
 use crate::models::AppState;
-use crate::models::project::{DepartmentStatus, StatusFlag, badge_word};
+use crate::models::project::{DepartmentStatus, NeedsYou, ProjectModel, StatusFlag, badge_word};
 use crate::views::Screen;
 use crate::words;
 
@@ -377,4 +377,24 @@ pub fn asset_badge(asset: &AssetEntry, to_fix: bool) -> (&'static str, Tone) {
     } else {
         (badge_word(asset.badge), badge_tone(asset.badge))
     }
+}
+
+/// The icon of what waits in Needs you: the kind's own icon when all items are of one kind.
+pub fn needs_you_icon(project: Option<&ProjectModel>) -> IconName {
+    let icon = |item: &NeedsYou<'_>| match item {
+        NeedsYou::Decision(_) => IconName::Signpost,
+        NeedsYou::Approval(_) => IconName::ListChecks,
+        NeedsYou::Check(_) => IconName::TriangleAlert,
+        NeedsYou::Blocked(_) => IconName::Lock,
+    };
+    project
+        .and_then(|project| {
+            let items = project.needs_you();
+            let first = items.first()?;
+            items
+                .iter()
+                .all(|item| std::mem::discriminant(item) == std::mem::discriminant(first))
+                .then(|| icon(first))
+        })
+        .unwrap_or(IconName::Inbox)
 }

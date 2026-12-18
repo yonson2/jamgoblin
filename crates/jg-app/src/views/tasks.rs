@@ -250,7 +250,7 @@ impl Render for TasksView {
             }))
             .when(no_tool, |title| {
                 title.child(
-                    chip(words::NO_AGENT_TOOL, Tone::Warning, &theme)
+                    chip(words::NO_TOOL_NO_WORK, Tone::Warning, &theme)
                         .id("tasks-no-tool")
                         .text_color(theme.muted_foreground),
                 )

@@ -94,6 +94,12 @@ impl RenderOnce for FirstRunView {
                     .flex_col()
                     .gap_2()
                     .child(section_title(words::AGENT_TOOLS_HERE, &theme))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(words::AGENT_TOOLS_TEXT),
+                    )
                     .when(missing, |section| {
                         section.child(
                             banner(
@@ -107,14 +113,6 @@ impl RenderOnce for FirstRunView {
                             .role(Role::Alert)
                             .test_support()
                             .aria_label(words::NEEDS_AGENT_TOOL),
-                        )
-                    })
-                    .when(!missing, |section| {
-                        section.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(words::AGENT_TOOLS_TEXT),
                         )
                     })
                     .child(list)

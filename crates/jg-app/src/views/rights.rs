@@ -3,6 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::theme::Theme;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, App, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
@@ -13,7 +14,7 @@ use jg_protocol::jg_domain::common::Entry;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{ProjectModel, badge_word, blocker_words};
+use crate::models::project::{ProjectModel, badge_word, blocker_words, record_id};
 use crate::views::Screen;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, badge_tone, banner, card, counted_title, empty_state, file_name, folder,
@@ -84,12 +85,20 @@ fn file_row(asset: &AssetEntry, theme: &Theme) -> AnyElement {
                 .as_ref()
                 .map(|reason| format!("{}.", blocker_words(reason).0)),
         )
-        .child(
+        // One line keeps rows short; the full text shows on hover.
+        .child({
+            let full = evidence.clone();
             div()
+                .id(SharedString::from(format!(
+                    "{}-evidence",
+                    ids::rights(&asset.media)
+                )))
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(evidence),
-        );
+                .truncate()
+                .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+                .child(evidence)
+        });
     row(file, plan, pill(badge, tone, theme))
         .items_start()
         .id(SharedString::from(ids::rights(&asset.media)))
@@ -122,12 +131,14 @@ impl RenderOnce for RightsView {
         let summary = project.rights_summary();
         let blocked_files: Vec<&AssetEntry> = export_blockers(&project.snapshot.assets);
         let files: Vec<&AssetEntry> = project.game_files().collect();
-        let unreadable = project
+        let records: Vec<&str> = project
             .snapshot
             .checks
             .iter()
-            .filter(|check| check.file.as_str().starts_with(".jamgoblin/rights/"))
-            .count();
+            .map(|check| check.file.as_str())
+            .filter(|path| path.starts_with(".jamgoblin/rights/"))
+            .collect();
+        let unreadable = records.len();
         let page = page("rights", words::USAGE_RIGHTS).when(unreadable > 0, |page| {
             page.child(
                 banner(
@@ -141,7 +152,15 @@ impl RenderOnce for RightsView {
                             words::RECORDS_UNREADABLE
                         }
                     ),
-                    Some(words::RIGHTS_RECORD_BROKEN.to_owned()),
+                    Some(match records.as_slice() {
+                        [one] => format!(
+                            "{} {}. {}",
+                            words::RECORD,
+                            record_id(one),
+                            words::RECORD_FILE_UNCHECKED
+                        ),
+                        _ => words::RECORDS_FILES_UNCHECKED.to_owned(),
+                    }),
                     &theme,
                 )
                 .max_w(px(CONTENT_WIDTH))
@@ -158,13 +177,16 @@ impl RenderOnce for RightsView {
                 ids::RIGHTS_SUMMARY,
                 words::NO_GAME_FILES,
                 words::NO_GAME_FILES_TEXT,
-                if unreadable > 0 {
-                    IconName::Shield
+                IconName::Shield,
+                // Assets is empty too when the game has no files at all: files come from Chat.
+                Some(if project.snapshot.assets.is_empty() {
+                    open_button(
+                        "rights-open-chat",
+                        words::OPEN_CHAT,
+                        Screen::Chat,
+                        &self.state,
+                    )
                 } else {
-                    IconName::ShieldCheck
-                },
-                // Assets is empty too when the game has no files at all.
-                (!project.snapshot.assets.is_empty()).then(|| {
                     open_button(
                         "rights-open-assets",
                         words::OPEN_ASSETS,
