@@ -1,0 +1,24 @@
+# The dated picks that the art tools read. docs/research/models.md has the reasons and the date of each.
+# A re-check updates both files together.
+
+# OpenRouter image presets (`image.py --preset NAME`). Each key except price_usd is a field of the request.
+# price_usd is the expected price of one image, so a script can check the cap before the call.
+
+# Key image: one character, front view, A-pose.
+[openrouter.key]
+model = "openai/gpt-image-2.6-sunburst"
+quality = "high"
+aspect_ratio = "2:3"
+price_usd = 0.07
+
+# Turnaround sheet: four views in one row.
+[openrouter.turnaround]
+model = "openai/gpt-image-2.6-sunburst"
+quality = "high"
+aspect_ratio = "16:9"
+price_usd = 0.07
+
+# Cheap drafts for style exploration.
+[openrouter.draft]
+model = "microsoft/mai-image-2.7-flash"
+price_usd = 0.02

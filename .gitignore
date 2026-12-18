@@ -2,3 +2,4 @@ target/
 shots/
 tools/art/out/
 .env
+__pycache__/

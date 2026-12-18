@@ -679,7 +679,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **6a. Model re-check.**
       - The implementer repeats the image, image-to-3D and rigging investigation if the last dated section in `docs/research/models.md` is older than 14 days. This is a rule of this plan.
       - 6a is done when `models.md` has a dated section that is 14 days old or less.
-    - **6b. Style.** Done on 2026-12-17: the owner accepted the Pec model as the style decision (`docs/art/style.md`), so no producer candidates are made. The 6b scripts in the table below (`image.py`, `to3d.py`, `review.py`, `blender/shader.py`) move to 6c, the first step that runs them. The original plan follows.
+    - **6b. Style.** Done on 2026-12-17: the owner accepted the Pec model as the style decision (`docs/art/style.md`), so no producer candidates are made. The 6b scripts in the table below (`image.py`, `review.py`, `blender/shader.py`) move to 6c, the first step that runs them, and `to3d.py` is dropped with the 2026-12-18 pipeline. The original plan follows.
 
       The implementer makes 4 style candidates, each made of:
       - one key image of the producer in a neutral A-pose, made with the generation model;
@@ -687,21 +687,18 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
       The owner picks one. The choice, the shader settings and the theme tokens are written to `docs/art/style.md`.
       - **Budget cap:** $10 of API spend.
-    - **6c. 3D pipeline pilot.** The pilot is defined here in full.
-      - **Characters (3):** a painter with a brush, a character in a striped costume, and a goblin creature. These types come from the image-model pilot design in research section 8.
-      - **Image-to-3D models (3):** Tripo H3.5, Meshy 7.5 and Seed3D 3.0.
-      - **Riggers (2):** Hyper3D Rigging and Tripo rig.
+    - **6c. 3D pipeline pilot.** Changed by the owner on 2026-12-18. The pilot is defined here in full.
+      - **Pipeline (owner decision, settled):** key image, then turnaround sheet, then a Blender build from the turnaround.
+        1. `image.py` makes one key image per character: front view, A-pose, nothing in the hands, with Pec's Round D sheet as the reference. The owner picks one of 2 candidates on a review page.
+        2. `image.py` makes a turnaround sheet (front, left, back, right) from the picked key image. `views.py` cuts it into 4 views at one scale. The owner approves the sheet.
+        3. Codex on GPT-6.3 Astra at high reasoning effort builds the model, the rig and the loops in Blender from the 4 views, starting from Pec's body and rig (`style.md`). The owner runs Codex.
+        No image-to-3D, rigging or motion-clip service is used. Claude models (Fable, Opus) are not used for 3D work. Reason: in the Pec build, Astra made the accepted model, rig and idle loop in about 1.7 hours, and every image-to-3D scan needed more clean-up than a build (`docs/research/3d-character-pipeline.md`).
+      - **Characters (3):** Art, Audio and Code, from `docs/art/characters.md`. They are real studio characters, so step 6d reuses them. Pec, the producer, already has a model, a rig and an idle loop.
       - **Loops:** 2 per character, idle and working.
-      - **Base clip sources:** Tripo v1.0 presets retargeted in Blender, and HY-Motion text-to-motion, fetched with `clip.py`. The pilot records which source each loop used.
-      - **Run list:**
-        - each character's key image goes through all 3 image-to-3D models (9 meshes);
-        - the owner picks the best mesh of each character, and it goes through both riggers (6 rigs);
-        - the best rig of each character gets 2 loops: idle from a Tripo v1.0 preset, and working from HY-Motion.
-      - **Agent (owner decision, 2026-12-17):** every 3D model, rig, loop and Blender script (`import_clean.py`, `loops.py`) in 6c and 6d is made with Codex on GPT-6.3 Astra at high reasoning effort. Claude models (Fable, Opus) are not used for 3D work. Reason: in the Pec build, the owner judged Astra better at 3D modelling (`docs/research/pec/`). The earlier two-agent comparison is dropped.
       - **Human fix:** one hand edit by the owner or the implementer to a mesh, rig, script or frame before the loop is approved.
-      - **Measures:** `pilot.py` (file 49) measures and writes the CSV. The human fixes are manual work, entered by hand.
+      - **Measures:** `pilot.py` (file 49) measures and writes the CSV. Agent time and human fixes are entered by hand.
       - **Acceptance rule:** in the Verification Plan.
-      - **Budget cap:** $40 of API spend. The paid scripts refuse a call that would pass the cap, and the owner decides.
+      - **Budget cap:** $40 of API spend, now only for images. The paid scripts refuse a call that would pass the cap, and the owner decides.
       - **Output:** the result is written to `docs/art/pilot.md`.
     - **Style check.** Before step 6d, a fresh-context reviewer reads `style.md` and one approved pilot loop. This follows the "fresh read" process of the owner's Bevy template.
     - **6d. Full production, one sub-step per character, then the room.**
@@ -727,7 +724,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 | 5 | 7 (`shots-compare`), 11 (the compare step), 46, 47 |
 | 6a | 50 (`models.md`) |
 | 6b | 40 (theme tokens), 44 (`fonts/`, if the style picks a font), 48, 49 (`image.py`, `to3d.py`, `review.py`, `blender/shader.py`), 50 (`style.md`) |
-| 6c | 48, 49 (`rig.py`, `clip.py`, `pilot.py`, `blender/import_clean.py`, `blender/loops.py`, `blender/render.py`), 50 (`pilot.md`) |
+| 6c | 48, 49 (`image.py`, `views.py`, `review.py`, `pilot.py`, `blender/render.py`), 50 (`characters.md`, `pilot.md`) |
 | 6d | 48, 49 (`blender/room.py`) |
 | 7 | 44, 47, 49 (`install_sprites.py`) |
 
@@ -810,7 +807,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - A link to the official homepage, https://jamgoblin.dev, and to the repository, https://github.com/yonson2/jamgoblin.
     - **Requirements:**
       - Rust (from `rust-toolchain.toml`), `just`, `cargo-deny` and `cargo-llvm-cov`;
-      - for art work only: Python 3.11+ with Pillow, Blender 5.3 or later, Git LFS, the `gh` CLI, and the keys `OPENROUTER_API_KEY` and `FAL_KEY` (see `.env.example`).
+      - for art work only: Python 3.11+ with Pillow, Blender 5.3 or later, Git LFS, the `gh` CLI, and the key `OPENROUTER_API_KEY` (see `.env.example`).
     - The commands from the `justfile`.
     - The licence (GPL-3.0-or-later), and a note that games made with Jam Goblin are not covered by it.
 
@@ -884,7 +881,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 *   **Type / Scope**: Key template for art work.
 *   **Proposed Changes**:
-    - Two lines with no values: `OPENROUTER_API_KEY=` and `FAL_KEY=`.
+    - One line with no value: `OPENROUTER_API_KEY=`.
     - The `.env` file itself is git-ignored.
 
 #### 11. `./.github/workflows/ci.yml` (Create)
@@ -1556,18 +1553,18 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 *   **Type / Scope**: Source art for the app's own studio.
 *   **Proposed Changes**:
     - One folder per character, holding:
-      - the key image;
-      - the GLB from image-to-3D;
-      - the rigged FBX or GLB;
-      - the `.blend` file.
+      - the approved key image;
+      - the approved turnaround sheet and its 4 views;
+      - the `.blend` file with the model, the rig and the loops;
+      - `build.py`, the Blender script that Astra wrote, so the build can be read and repeated.
     - Each file has its own `<file>.json` sidecar in the `Sidecar` format (file 19), with `seed`, `url` and `content_hash` filled.
     - The room has its own folder.
 
-#### 49. `./tools/art/` (Create: `image.py`, `to3d.py`, `rig.py`, `review.py`, `pilot.py`, `placeholder.py`, `models.toml`, `README.md`, and `blender/`)
+#### 49. `./tools/art/` (Create: `common.py`, `image.py`, `views.py`, `review.py`, `pilot.py`, `placeholder.py`, `install_sprites.py`, `models.toml`, `README.md`, and `blender/`)
 
 *   **Type / Scope**: Python 3.11 development tools, plus Blender Python scripts.
     - **Dependencies:** Pillow and the standard library.
-    - **Keys:** `OPENROUTER_API_KEY` and `FAL_KEY`, read from the environment or from `.env`, and never printed.
+    - **Keys:** `OPENROUTER_API_KEY`, read from the environment or from `.env`, and never printed.
     - **Spend:** every paid script takes a required `--step 6b|6c|6d`. It reads the call's price from `price_usd` in `models.toml`, and refuses a call that would pass that step's cap: $10 for 6b, $40 for 6c and $100 for 6d. It adds the cost to that step's total in `tools/art/out/spend.json`. The owner can raise a cap with `--cap <usd>`, which is recorded in `spend.json`.
 *   **Proposed Changes**:
     - **Reuse of the owner's Bevy template** (`github.com/yonson2/bevy_new_mobile_game_2d`, `tools/`):
@@ -1580,30 +1577,21 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - `sheet.py`;
         - `ledger.py` (replaced by the rights records here);
         - `check-docs.py`;
-      - **new:** `to3d.py`, `rig.py`, `clip.py`, `pilot.py`, `placeholder.py`, `install_sprites.py` and `blender/`.
+      - **new:** `common.py`, `views.py`, `pilot.py`, `placeholder.py`, `install_sprites.py` and `blender/`.
     - **`models.toml`:** the dated picks, read by the scripts:
-      - key images: `openai/gpt-image-2.6-sunburst` at `high`, through OpenRouter;
-      - image to 3D: Tripo H3.5 on fal, with Meshy 7.5 and Seed3D 3.0 as pilot alternates;
-      - rig: Hyper3D Rigging on fal, with Tripo rig (v3.0 humanoid, v2.5 non-humanoid) as the alternate;
-      - base clips: Tripo v1.0 presets, or HY-Motion text-to-motion;
+      - key images and turnaround sheets: `openai/gpt-image-2.6-sunburst` at `high`, through OpenRouter;
       - drafts: MAI-Image-2.7-Flash;
-      - `price_usd` for each model and call type, so a script knows a call's cost before it makes the call.
-
-      Mixamo is not used: it has no API, and its terms ban AI/ML use.
+      - `price_usd` for each preset, so a script knows a call's cost before it makes the call.
     - **The scripts and their command lines:**
-      - **`image.py <prompt> --out <dir> [--model <role>]`:** generates one key image through the OpenRouter images API, in a neutral A-pose, with props as separate images. It writes the PNG and its sidecar.
-      - **`to3d.py <key image> --model <name> --out art-src/studio/<character>/`:** sends the image to the chosen image-to-3D endpoint on fal, and downloads the GLB with its sidecar.
-      - **`rig.py <mesh> --rigger <name> --skeleton human|quadruped|<text file>`:** sends the mesh to the chosen rigger on fal, and saves the rigged FBX or GLB with its sidecar.
+      - **`image.py <prompt or @file> --out <dir/name> --step 6c [--preset key|turnaround|draft] [--n N] [--ref <image> ...]`:** generates images through the OpenRouter images API, and writes each PNG with its sidecar.
+      - **`views.py <sheet>`:** cuts a turnaround sheet into 4 square views (front, left, back, right) at one scale and one ground line, each with its sidecar. Astra and `pilot.py` compare renders with these views.
       - **`placeholder.py`:** writes the placeholder silhouettes, the manifest and their sidecars (file 44). It needs no network.
-      - **`clip.py <rigged model> --source tripo-preset:<name>|hy-motion:"<text>" --out <dir>`:** gets one base clip, and writes it with its sidecar.
       - **`install_sprites.py`:** copies the approved loops from `tools/art/out/render/` into `crates/jg-app/assets/studio/`, and writes `manifest.toml` and the loop sidecars (step 7).
     - **`blender/`:** Blender Python scripts, run headless with `blender -b <file> -P <script> -- <args>`.
-      - **`import_clean.py`:** imports the rigged model, merges loose parts, fixes normals, sets the scale, and sets the origin to the feet.
-      - **`loops.py`:** builds the 4 loops (idle, working, waiting, done) from the base clip plus procedural keyframes.
-        - Hands use IK onto fixed prop targets: keyboard, brush, desk.
-        - Small noise keeps the motion alive.
-        - Each loop has 12 distinct frames, 0 to 11. The pose that would come after frame 11 equals frame 0, and it is not rendered, so the loop closes with no repeated pose.
-      - **`shader.py`:** applies the look from `style.md`: the soft clay-and-vinyl style of the Pec model (Cycles, the Pec material set, no outline).
+      - Each character's model, rig and loops come from Astra's own `build.py`, kept in `art-src/studio/<character>/`. The loops follow these rules:
+        - 4 loops: idle, working, waiting and done;
+        - hands use IK onto fixed prop targets: keyboard, brush, desk;
+        - each loop has 12 distinct frames, 0 to 11. The pose that would come after frame 11 equals frame 0, and it is not rendered, so the loop closes with no repeated pose.
       - **`render.py`:** renders each loop with these settings:
         - a fixed orthographic sprite camera;
         - the shared 4-light rig from `style.md`;
@@ -1614,10 +1602,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
       These scripts are the reproducible path. The official Blender Lab MCP is used only to explore and to look up the API. Every result must end up in a script.
     - **`pilot.py`:** measures the outputs of the step 6c pilot and writes a CSV. It generates nothing. The measures:
-      - silhouette overlap (IoU) of each mesh against its key image, at the sprite camera;
-      - whether the prop is a separate part;
-      - first-try rig success;
-      - the clip source;
+      - silhouette overlap (IoU) of the model against each of the 4 turnaround views, rendered at the same orthographic angle;
       - the loop seam: the motion from frame 11 to frame 0, against the average motion between neighbouring frames;
       - render seconds per frame;
       - spend;
@@ -1644,7 +1629,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - the theme tokens for `theme.rs`, as a TOML table.
     - **`pilot.md`:** written in step 6c. It holds:
       - the metrics table and the owner's ratings;
-      - the chosen image-to-3D model, rigger, clip source and agent;
+      - the agent and the pipeline that was used;
       - the cost and the time per approved loop.
 
 #### 51. Existing planning files (Move)
@@ -1686,8 +1671,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - the 10,000-item scrolling target is measured in M3, when real task volumes exist.
 *   **Art acceptance:**
     - **Step 6c** is done when `pilot.md` records the choices.
-      - The pipeline goes ahead only if at least 2 of the 3 pilot characters each get 2 approved loops, with 2 or fewer human fixes (defined in step 6c) and at most 1 hour of agent time per loop, within the $40 cap.
-      - If the goblin fails with every rigger, it gets a scripted custom skeleton, or 2D cut-out animation.
+      - The pipeline goes ahead only if at least 2 of the 3 pilot characters each get 2 approved loops, with 2 or fewer human fixes (defined in step 6c), at most 2 hours of agent time for each model and rig, and at most 1 hour of agent time per loop, within the $40 cap.
       - If the pipeline fails the rule, the owner decides again between this method and image-model frames.
     - **Step 6d** is done when:
       - every character and state has a sidecar;
