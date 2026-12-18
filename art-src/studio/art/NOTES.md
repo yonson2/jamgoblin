@@ -130,3 +130,28 @@ check for Pec received a string. Passing a file path fixed it. I tested each joi
 The final Art silhouette scores stayed the same. The loop seam ratios are 0.61 idle and 0.94 working.
 The final sprite render averaged 1.99 seconds per frame. I checked the new clips at 192 px and verified
 the sidecar hashes. The brush still hides the thumb at some angles.
+
+### Idle arms revision
+
+The first idle held the arms in the rest A-pose and moved them 3° with the breath. The new idle relaxes them.
+The upper arms go 2° lower. The elbows go 10° back and bend 22° forward on the left and 25° on the right.
+The forearms and hands turn the palms 50° towards the body. The hands hang 12° at the wrists. The right
+fingers curl 14° and both thumbs close 10°. The arms sway 2° with the breath. The left arm follows the
+chest about 1.5 frames late and the right arm about 2.3 frames late. Each hand follows its forearm.
+
+[The idle arm script](../../../tools/art/blender/art_idle_arms.py) writes these keys. It changes 14 rotation
+channels of `Art_Idle`: the upper arms, forearms, hands, thumbs and the six right finger joints. It sets
+absolute values, so a second run gives the same keys. It does not key the left fingers. `Art_Working` has no
+keys for them, and Blender keeps a pose without keys when the action changes. Add the keys to both actions
+to curl them.
+
+The smock is wider at the hem than the shoulders. The hands cannot hang inside its outline. The first trial
+lowered the arms 9° and the forearms crossed the smock. A 4° trial still crossed it at the elbows. The final pose
+keeps the arms beside the smock and gets its ease from the elbows and wrists. A trial with the palms turned
+80° passed the checks, but the hands looked like paddles from the front.
+
+`build.py` passed the mesh, joint, loop and collision checks. The working frames and the four rest views
+have the same pixels as before. The silhouette scores stayed the same. The idle loop seam ratio went from
+0.61 to 0.77. The working ratio stayed 0.94. The sprite render averaged 1.56 seconds per frame. I checked
+the 12 idle frames at 192 px and 384 px against the old frames. The revision took about 12 minutes on
+18 December 2026, from 13:14 to 13:26 UTC.

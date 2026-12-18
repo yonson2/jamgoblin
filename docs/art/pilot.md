@@ -31,7 +31,7 @@ a clean loop, much more than 1 is a jump.
 
 | Character | IoU front | IoU left | IoU back | IoU right | Seam idle | Seam working | Render s/frame | Agent minutes (model, rig, loops) | Human fixes |
 |---|---|---|---|---|---|---|---|---|---|
-| Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.61 | 0.94 | 1.99 | 28 | open |
+| Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.77 | 0.94 | 1.56 | 28 + 12 (Fable, idle arms) | open, see Art notes |
 | Audio | | | | | | | | | |
 | Code | | | | | | | | | |
 
@@ -57,6 +57,12 @@ all 3 characters (about $0.61 for each character). Codex runs on the owner's sub
   [art-src/studio/art/NOTES.md](../../art-src/studio/art/NOTES.md).
 - Differences from the sheet: the skin is more saturated, the ears hang over the face in the side views, and
   the beret sits lower. The rest pose keeps Pec's joint loops, so the fingers are more curled.
-- The idle arms stay in the A-pose. As a separate test, a Fable 5.2 agent (high effort) edits only the idle
-  arms, through a script, to see if a Claude model can make small Blender animation edits. The design keeps
-  Claude models out of 3D builds; this test does not change that unless the owner decides so.
+- The idle arms stayed in the A-pose. The owner asked for a test: a Fable 5.2 agent (high effort) edited only
+  the idle arms, through the script `tools/art/blender/art_idle_arms.py`, in about 12 minutes with 3 trials.
+  The elbows now bend, the palms turn in, the hands hang at the wrist, and the arms sway a little with the
+  breath. The arms could not move closer to the body without a mesh change: the smock is wider at the hem
+  than at the shoulders. `build.py` passes, and the working loop and the rest pose are unchanged. This is the
+  first evidence that a Claude model can make a small, checked animation edit. The design still keeps Claude
+  models out of 3D builds. Open: whether this edit counts as a human fix, because an agent made it.
+- Trial in the app (not committed): Art's loops in the studio screen read clearly on light and dark, at the
+  same height as the placeholders, with the feet on the anchor.
