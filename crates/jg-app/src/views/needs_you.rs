@@ -359,9 +359,8 @@ fn footer(next: Option<&'static str>, button: Option<Button>, theme: &Theme) -> 
 fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     if path.starts_with(".jamgoblin/tasks/") {
         Some((words::OPEN_TASKS, Screen::Tasks))
-    } else if path.starts_with(".jamgoblin/rights/") {
-        Some((words::OPEN_USAGE_RIGHTS, Screen::Rights))
     } else if path.starts_with(".jamgoblin/") {
+        // Usage rights shows no more of a broken record, and its banner leads back here.
         None
     } else {
         Some((words::OPEN_ASSETS, Screen::Assets))

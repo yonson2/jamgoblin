@@ -534,9 +534,7 @@ fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
     let reviewed = project("review-findings").tasks().next().unwrap().id;
     cx.update_window(window, |_, window, _| {
         let approve = window.find(SharedString::from(ids::approve(reviewed)));
-        assert_eq!(approve.label(), Some(jg_app::words::APPROVE));
-        assert_eq!(approve.disabled(), Some(true));
-        assert_eq!(approve.description(), Some(jg_app::words::NEEDS_AGENTS));
+        assert_eq!(approve.label(), Some(jg_app::words::OPEN_NEEDS_YOU));
     })
     .unwrap();
 

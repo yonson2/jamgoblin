@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::v_virtual_list;
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
@@ -168,12 +168,15 @@ impl TasksView {
                         .line_height(px(META_LINE)),
                 )
                 .child(
-                    div().mt_1().flex().justify_end().child(
-                        Button::new(SharedString::from(ids::approve(id)))
-                            .primary()
-                            .label(words::APPROVE)
-                            .tooltip(words::NEEDS_AGENTS)
-                            .disabled(true),
+                    // Approving happens in Needs you; the card leads there.
+                    div().mt_1().flex().child(
+                        open_button(
+                            ids::approve(id),
+                            words::OPEN_NEEDS_YOU,
+                            Screen::NeedsYou,
+                            &self.state,
+                        )
+                        .w_full(),
                     ),
                 );
         }
@@ -249,15 +252,26 @@ impl Render for TasksView {
                     .text_color(theme.muted_foreground)
             }))
             .when(no_tool, |title| {
-                title.child(
-                    chip(words::NO_TOOL_NO_WORK, Tone::Warning, &theme)
-                        .id("tasks-no-tool")
-                        .text_color(theme.muted_foreground),
-                )
+                title
+                    .child(
+                        chip(words::NO_TOOL_NO_WORK, Tone::Warning, &theme)
+                            .id("tasks-no-tool")
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(
+                        open_button(
+                            "tasks-open-settings",
+                            words::OPEN_SETTINGS,
+                            Screen::Settings,
+                            &self.state,
+                        )
+                        .ghost()
+                        .small(),
+                    )
             });
         if self.columns.iter().all(Vec::is_empty) {
             return div().size_full().flex().flex_col().child(title).child(
-                div().flex_1().flex().child(if decision_waits {
+                div().flex_1().pt_6().flex().child(if decision_waits {
                     empty_state(
                         "tasks-empty",
                         words::NO_TASKS,
