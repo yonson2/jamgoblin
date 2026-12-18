@@ -24,6 +24,7 @@ use crate::models::project::{
     NeedsYou, ProjectModel, blocker_words, clock_time, column_word, kind_label, run_state_word,
     short_title, verdict_line,
 };
+use crate::models::run::RunModel;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, asset_badge, banner, card, chip, column_tone, counted_title, dot,
     empty_state, file_name, open_button, page_title, pill, run_tone, status_tone, verdict_tone,
@@ -33,6 +34,8 @@ use crate::words;
 
 /// Problems from a second opinion shown under a task; Needs you has the rest.
 const MAX_FINDINGS: usize = 3;
+/// Talks with the director shown on the Producer page; Chat has them all.
+const MAX_TALKS: usize = 3;
 /// One height with or without a button, so the first card does not move between departments.
 const SECTION_HEADER: f32 = 32.;
 
@@ -168,45 +171,50 @@ impl RenderOnce for DepartmentView {
             })
             .collect();
 
-        let mut runs: Vec<_> = project.department_runs(department).collect();
+        let mut runs: Vec<&RunModel> = project.department_runs(department).collect();
         runs.sort_by_key(|run| std::cmp::Reverse(run.summary.started));
-        let runs: Vec<AnyElement> = runs
-            .into_iter()
-            .map(|run| {
-                let id = ids::run(&run.summary.run);
-                let title = project.task_title(run);
-                let review = run.summary.task.is_some()
-                    && (run.summary.role == RunRole::Reviewer
-                        || run.summary.department == Department::Qa);
-                let shown = if review {
-                    short_title(Department::Qa, &title)
-                } else {
-                    title.clone()
-                };
-                let state = run_state_word(run.summary.state);
-                let mut text = run.markdown();
-                if run.summary.state == RunState::Paused {
-                    if let Some(until) = run.summary.until {
-                        let _ = write!(
-                            text,
-                            "{} {}. ",
-                            words::PAUSED_UNTIL,
-                            clock_time(until, self.offset)
-                        );
-                    }
-                    if let Some(reason) = &run.summary.reason {
-                        let _ = write!(text, "{}. ", reason.trim_end_matches('.'));
-                    }
-                    text.push_str(words::STARTS_AGAIN);
+        // Talks with the director have no task. They show in one card, oldest at the top.
+        let (chats, runs): (Vec<&RunModel>, Vec<&RunModel>) = runs.into_iter().partition(|run| {
+            run.summary.task.is_none()
+                && run.summary.department == Department::Producer
+                && run.summary.role != RunRole::Reviewer
+        });
+        let offset = self.offset;
+        let run_text = |run: &RunModel, agent: Option<&str>| {
+            let mut text = run.markdown_as(agent);
+            if run.summary.state == RunState::Paused {
+                if let Some(until) = run.summary.until {
+                    let _ = write!(
+                        text,
+                        "{} {}. ",
+                        words::PAUSED_UNTIL,
+                        clock_time(until, offset)
+                    );
                 }
+                if let Some(reason) = &run.summary.reason {
+                    let _ = write!(text, "{}. ", reason.trim_end_matches('.'));
+                }
+                text.push_str(words::STARTS_AGAIN);
+            }
+            text
+        };
+        let mut cards: Vec<AnyElement> = Vec::new();
+        if let Some(latest) = chats.first() {
+            let state = latest.summary.state;
+            let earlier = chats.len().saturating_sub(MAX_TALKS);
+            cards.push(
                 card(&theme)
-                    .id(SharedString::from(id.clone()))
+                    .id("department-chat")
                     .role(Role::Group)
                     .test_support()
-                    .aria_label(format!("{title}: {state}"))
+                    .aria_label(format!(
+                        "{}: {}",
+                        words::CHAT_WITH_YOU,
+                        run_state_word(state)
+                    ))
                     .flex()
                     .flex_col()
-                    .gap_2()
+                    .gap_3()
                     .px_4()
                     .py_3()
                     .child(
@@ -214,36 +222,125 @@ impl RenderOnce for DepartmentView {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .children(
-                                review.then(|| pill(words::SECOND_OPINION, Tone::Neutral, &theme)),
-                            )
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child(shown),
+                                    .child(words::CHAT_WITH_YOU),
                             )
                             .child(
-                                chip(state, run_tone(Some(run.summary.state)), &theme)
+                                chip(run_state_word(state), run_tone(Some(state)), &theme)
                                     .text_color(theme.muted_foreground),
-                            )
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                                format!(
+                            ),
+                    )
+                    .when(earlier > 0, |card| {
+                        let [one, many] = words::EARLIER_TALKS;
+                        card.child(div().text_xs().text_color(theme.muted_foreground).child(
+                            format!("{earlier} {}", if earlier == 1 { one } else { many }),
+                        ))
+                    })
+                    .children(
+                        chats
+                            .iter()
+                            .take(MAX_TALKS)
+                            .rev()
+                            .enumerate()
+                            .map(|(index, run)| {
+                                let id = ids::run(&run.summary.run);
+                                div()
+                                    .when(index > 0, |talk| {
+                                        talk.pt_3()
+                                            .border_t_1()
+                                            .border_color(theme.border.opacity(0.6))
+                                    })
+                                    .flex()
+                                    .items_start()
+                                    .gap_4()
+                                    .child(
+                                        div().flex_1().min_w_0().child(
+                                            TextView::markdown(
+                                                SharedString::from(format!("{id}-text")),
+                                                run_text(run, Some(words::PRODUCER)),
+                                            )
+                                            .stream_fade(true),
+                                        ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_none()
+                                            .pt(px(3.))
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(clock_time(run.summary.started, offset)),
+                                    )
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
+        cards.extend(runs.into_iter().map(|run| {
+            let id = ids::run(&run.summary.run);
+            let title = project.task_title(run);
+            let review = run.summary.task.is_some()
+                && (run.summary.role == RunRole::Reviewer
+                    || run.summary.department == Department::Qa);
+            let shown = if review {
+                short_title(Department::Qa, &title)
+            } else {
+                title.clone()
+            };
+            let state = run_state_word(run.summary.state);
+            let text = run_text(run, None);
+            card(&theme)
+                .id(SharedString::from(id.clone()))
+                .role(Role::Group)
+                .test_support()
+                .aria_label(format!("{title}: {state}"))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .px_4()
+                .py_3()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .children(
+                            review.then(|| pill(words::SECOND_OPINION, Tone::Neutral, &theme)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(shown),
+                        )
+                        .child(
+                            chip(state, run_tone(Some(run.summary.state)), &theme)
+                                .text_color(theme.muted_foreground),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
                                     "{} {}",
                                     words::STARTED,
-                                    clock_time(run.summary.started, self.offset)
-                                ),
-                            )),
-                    )
-                    .child(
-                        TextView::markdown(SharedString::from(format!("{id}-text")), text)
-                            .stream_fade(true),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+                                    clock_time(run.summary.started, offset)
+                                )),
+                        ),
+                )
+                .child(
+                    TextView::markdown(SharedString::from(format!("{id}-text")), text)
+                        .stream_fade(true),
+                )
+                .into_any_element()
+        }));
+        let runs = cards;
 
         let (game, source): (Vec<&AssetEntry>, Vec<&AssetEntry>) = project
             .department_assets(department)

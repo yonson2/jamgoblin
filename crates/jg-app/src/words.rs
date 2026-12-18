@@ -25,6 +25,7 @@ pub const CANCELLED: &str = "Cancelled";
 pub const DONE: &str = "Done";
 pub const MORE: &str = "more";
 pub const CHAT_WITH_YOU: &str = "Chat with you";
+pub const EARLIER_TALKS: [&str; 2] = ["earlier talk is in Chat", "earlier talks are in Chat"];
 pub const NO_REASON: &str = "no reason given";
 pub const AND: &str = "and";
 pub const OR: &str = "or";

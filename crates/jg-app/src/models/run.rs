@@ -97,6 +97,11 @@ impl RunModel {
 
     /// The run's text as Markdown, the streaming text last.
     pub fn markdown(&self) -> String {
+        self.markdown_as(None)
+    }
+
+    /// As `markdown`, with the agent's messages after "**{agent}:**".
+    pub fn markdown_as(&self, agent: Option<&str>) -> String {
         let mut text = String::new();
         let mut tools = false;
         for said in self.transcript() {
@@ -111,6 +116,8 @@ impl RunModel {
                     }
                     if role == "director" {
                         let _ = write!(text, "**{}:** ", words::YOU);
+                    } else if let Some(agent) = agent {
+                        let _ = write!(text, "**{agent}:** ");
                     }
                     text.push_str(message);
                     text.push_str("\n\n");
