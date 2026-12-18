@@ -30,7 +30,9 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
 3. **Look:** soft clay-and-vinyl toy, no outline (style.md). Use the skin and outfit colours of characters.md, with
    the style.md rule that 3D base colours are a little darker and more saturated than the 2D colours.
 4. **Cloth:** cloth has thickness (Solidify). Knit cloth gets a fine knit bump only, not modelled stitches.
-5. **Props:** separate objects, each with its own bone. Nothing is in the hands in the rest pose.
+5. **Props:** separate objects, each with its own bone. Nothing is in the hands in the rest pose. Name each prop
+   object `<C>_Prop_<name>`, for example `Art_Prop_Palette`: the pilot check hides these names, because the
+   turnaround views show no props.
 6. **Topology:** quads, UV maps on every mesh, clean bone weights. Up to 4 bone weights per vertex.
 7. **Facing:** the character faces negative Y, as Pec does.
 8. **Collisions:** test a reach and a forward bend. Check that the cloth, the props and the hands do not pass

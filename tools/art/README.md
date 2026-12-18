@@ -1,12 +1,15 @@
 # Art tools
 
-Python 3.11+ with Pillow. The design is in `docs/designs/jam_goblin.md` (files 44, 48 and 49). The picks and
+Python 3.11+ with Pillow; `pilot.py` also needs NumPy. The `blender/` scripts and `pilot.py` need Blender 5.3 on the path. The design is in `docs/designs/jam_goblin.md` (files 44, 48 and 49). The picks and
 their dates are in `models.toml` and `docs/research/models.md`.
 
 | Tool | Job | Network |
 |---|---|---|
 | `image.py` | Key images and turnaround sheets through OpenRouter. Checks and records the step's spend. | Yes, paid |
 | `views.py` | Cuts a turnaround sheet into 4 square views at one scale. | No |
+| `pilot.py` | Measures one pilot character: silhouette IoU against the 4 views, loop seam, render time, spend. Writes `out/pilot.csv`. | No |
+| `blender/render.py` | Renders the loops to 384 × 384 sprite frames with the approved sprite camera. Writes `out/render/<c>/`. | No |
+| `blender/silhouettes.py` | Renders the rest pose from the 4 turnaround angles, for `pilot.py`. | No |
 | `review.py` | Builds one HTML review page with Approve, Re-roll and a note for each item. | No |
 | `placeholder.py` | Writes the placeholder studio art. | No |
 
@@ -26,3 +29,5 @@ Spend: every paid call needs `--step 6b|6c|6d`. The caps are $10, $40 and $100. 
 4. `views.py <sheet>`, then the owner approves the sheet and its views.
 5. For a character with props: `image.py @props-prompt.txt --out out/candidates/<c>/props --step 6c --preset turnaround --ref <picked key>`, then the owner approves it.
 6. Codex on GPT-6.3 Astra builds the model, the rig and the loops in Blender from the 4 views, with `docs/art/codex-brief.md`.
+7. `blender -b art-src/studio/<c>/<c>.blend --python-exit-code 1 -P tools/art/blender/render.py -- --loops <C>_Idle:idle,<C>_Working:working --out tools/art/out/render/<c>`
+8. `pilot.py <c> --agent-minutes <n> --fixes <n>` (run from `tools/art/`). Props named other than `<C>_Prop_*` need `--hide <text>...`.
