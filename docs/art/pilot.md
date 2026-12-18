@@ -46,7 +46,7 @@ all 3 characters (about $0.61 for each character). Codex runs on the owner's sub
 
 | Character | Model | Idle | Working | Notes |
 |---|---|---|---|---|
-| Art | Approved | Approved | Approved | Owner, 2026-12-18: idle arms could be more natural; approved after the Fable arm edit. |
+| Art | Approved | Approved | Approved | Owner, 2026-12-18: idle arms could be more natural; approved after the Fable arm edit. Approved again after the style fixes, with a 1-frame blink. |
 
 ## Notes by character
 
