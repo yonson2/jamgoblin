@@ -1,7 +1,8 @@
-# Brief for Codex: build one studio character in Blender (step 6c)
+# Brief for Codex: build one studio character in Blender (steps 6c and 6d)
 
 * **Agent:** Codex on GPT-6.3 Astra, high reasoning effort. The owner runs it.
-* **Run:** one character per run: `art`, `audio` or `code`. Replace `<c>` below.
+* **Run:** one character per run. Replace `<c>` below. Step 6c: `art`, `audio`, `code` (done). Step 6d: see the
+  section "Step 6d" at the end.
 * **Blender:** 5.3.1, headless: `blender -b --factory-startup --python-exit-code 1 -P <script>`.
 
 ## Goal
@@ -15,7 +16,7 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
 | `art-src/studio/<c>/turnaround.png` | The approved sheet: front, left, back, right. This is the truth for the shape. |
 | `art-src/studio/<c>/turnaround-front.png`, `-left.png`, `-back.png`, `-right.png` | The 4 views at one scale and one ground line. Compare your renders with these. "left" is the character's left side. |
 | `art-src/studio/<c>/key.png` | The approved front key image: face and colours at a larger size. |
-| `art-src/studio/<c>/props.png` | Art and Code only: the props. |
+| `art-src/studio/<c>/props.png` | Characters with props: the props. |
 | `docs/art/characters.md` | The brief: species traits, individual traits, outfit, colours, props. |
 | `docs/art/style.md` | Materials (section 2), lights and render settings (section 3), sprite rules (section 4). |
 | `art-src/brand/pec/3d/turnaround/pec.blend`, `build.py`, `NOTES.md` | Pec, the producer: the reference build, rig and idle loop. |
@@ -85,3 +86,25 @@ At the end, write in `NOTES.md`:
 - the tokens, if Codex reports them;
 - every step that failed and how it was fixed;
 - every place where the model differs from the turnaround, and why.
+
+## Step 6d (draft, for the owner to approve)
+
+Every character gets 4 loops: idle, working, waiting and done, plus the blink action. Same rules as above.
+Name the new actions `<C>_Waiting` and `<C>_Done`, and render with
+`--loops <C>_Idle:idle,<C>_Working:working,<C>_Waiting:waiting,<C>_Done:done --blink <C>_Blink:idle`.
+
+- **Waiting (all):** the character waits for the director's decision. It looks out at the viewer, raises one
+  hand in a small wave or a "psst", and shifts its weight from foot to foot. Patient, not anxious.
+- **Done (all):** its task is finished. A small happy hop with both fists up, then it lands back in the rest
+  pose by frame 11.
+
+Runs, one character each:
+
+| Run | Character (`<c>`) | Work |
+|---|---|---|
+| 6d-1 | `art` | Add waiting and done to the approved build. Do not change idle, blink or working. |
+| 6d-2 | `audio` | The same. |
+| 6d-3 | `code` | The same. |
+| 6d-4 | `story` | A full build. Working: holds the open book in the left hand and turns one page with the right, reading. |
+| 6d-5 | `qa` | A full build. Working: lifts the magnifying glass to one eye, looks closely, and nods once. |
+| 6d-6 | `producer` (Pec) | Bring Pec to these rules in a copy under `art-src/studio/producer/`: a 12-frame idle without a blink, a blink action, and the 3 other loops. Working: holds the jam jar in one arm and stirs it with the wooden spoon. Pec's model stays as approved. |

@@ -1,7 +1,7 @@
 # Step 6c pilot: results
 
 * **Date:** 2026-12-18
-* **Status:** in progress. Art is approved. Audio and Code are built and wait for the owner's review.
+* **Status:** done. All 3 characters are approved. The pipeline goes ahead to step 6d.
 
 ## Pipeline
 
@@ -23,6 +23,27 @@ human fixes, at most 2 hours of agent time for each model and rig, at most 1 hou
 and within the $40 cap. A human fix is one hand edit by the owner or the implementer to a mesh, rig, script or
 frame before the loop is approved.
 
+## Result
+
+The pipeline passes the acceptance rule: 3 of 3 characters have 2 approved loops (2 are needed).
+
+| Rule | Art | Audio | Code |
+|---|---|---|---|
+| 2 approved loops | Yes | Yes | Yes |
+| 2 or fewer fixes | 2 agent edits (Fable) | 0 | 0 |
+| At most 2 hours of agent time for model and rig | Yes (Codex 28 minutes for all) | Yes | Yes |
+| At most 1 hour of agent time per loop | Yes | Yes | Yes |
+| Within the $40 cap | $1.83 for all 3 | | |
+
+Cost per approved loop: $1.83 / 6 loops, about $0.31 of API spend, all for images. Codex and Fable ran on
+subscriptions. Agent time per approved loop: about 101 minutes / 6, about 17 minutes.
+
+Choices recorded by the owner on 2026-12-18: the pipeline above; one shared sprite scale; the idle without a
+blink plus a blink action; a 72 MiB sprite budget; one jam touch per character, props included; working loops
+show contact and keep the face clear (style.md section 4). Fable may make small scripted fixes to a Codex
+build; Codex still builds the models. Code and Audio keep the A-pose arms in their idle: the owner approved
+them as built.
+
 ## Metrics
 
 IoU is the overlap of the model's rest pose silhouette with each turnaround view (1.0 is a full match). The
@@ -32,8 +53,8 @@ a clean loop, much more than 1 is a jump.
 | Character | IoU front | IoU left | IoU back | IoU right | Seam idle | Seam working | Render s/frame | Agent minutes (model, rig, loops) | Human fixes |
 |---|---|---|---|---|---|---|---|---|---|
 | Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.77 | 0.93 | 1.45 | 28 (Codex) + 12 + 34 (Fable: idle arms, style fixes) | 2 agent edits, see Art notes |
-| Audio | 0.929 | 0.877 | 0.922 | 0.879 | 0.67 | 0.92 | 1.27 | 11 (Codex, active; 16:48 to 17:14 UTC) | 0 so far |
-| Code | 0.835 | 0.848 | 0.826 | 0.851 | 0.73 | 1.09 | 1.62 | 16 (Codex, active; 12:08 to 16:47 UTC with a pause) | 0 so far |
+| Audio | 0.929 | 0.877 | 0.922 | 0.879 | 0.67 | 0.92 | 1.27 | 11 (Codex, active; 16:48 to 17:14 UTC) | 0 |
+| Code | 0.835 | 0.848 | 0.826 | 0.851 | 0.73 | 1.09 | 1.62 | 16 (Codex, active; 12:08 to 16:47 UTC with a pause) | 0 |
 
 Reference: Pec, built in the same way before the pilot, scores 0.927, 0.865, 0.911 and 0.868 with the same tool.
 
@@ -47,6 +68,8 @@ all 3 characters (about $0.61 for each character). Codex runs on the owner's sub
 | Character | Model | Idle | Working | Notes |
 |---|---|---|---|---|
 | Art | Approved | Approved | Approved | Owner, 2026-12-18: idle arms could be more natural; approved after the Fable arm edit. Approved again after the style fixes, with a 1-frame blink. |
+| Audio | Approved | Approved | Approved | Owner, 2026-12-18: approved as built. |
+| Code | Approved | Approved | Approved | Owner, 2026-12-18: approved as built. |
 
 ## Notes by character
 
