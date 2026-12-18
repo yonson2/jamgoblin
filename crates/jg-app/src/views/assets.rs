@@ -385,6 +385,32 @@ impl Render for AssetsView {
                 )),
             );
         }
+        let fix = assets
+            .iter()
+            .filter(|asset| self.to_fix.contains(&asset.media))
+            .count();
+        if fix > 0 {
+            page = page.child(
+                banner(
+                    Tone::Warning,
+                    IconName::TriangleAlert,
+                    format!(
+                        "{fix} {} {}",
+                        words::KIND_FILE[usize::from(fix > 1)],
+                        words::TO_FIX
+                    ),
+                    Some(words::FIX_TEXT.to_owned()),
+                    &theme,
+                )
+                .max_w(px(CONTENT_WIDTH))
+                .child(open_button(
+                    "assets-open-needs-you",
+                    words::OPEN_NEEDS_YOU,
+                    Screen::NeedsYou,
+                    &self.state,
+                )),
+            );
+        }
         for (index, (title, tiles, sounds)) in groups.into_iter().enumerate() {
             let count = tiles.len() + sounds.len();
             if count == 0 && index == 0 {

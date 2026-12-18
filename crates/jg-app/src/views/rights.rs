@@ -158,7 +158,11 @@ impl RenderOnce for RightsView {
                 ids::RIGHTS_SUMMARY,
                 words::NO_GAME_FILES,
                 words::NO_GAME_FILES_TEXT,
-                IconName::ShieldCheck,
+                if unreadable > 0 {
+                    IconName::Shield
+                } else {
+                    IconName::ShieldCheck
+                },
                 None,
                 &theme,
             ));

@@ -16,7 +16,7 @@ use jg_protocol::jg_domain::decision::Decision;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{NeedsYou, ProjectModel, blocker_words, verdict_line};
+use crate::models::project::{NeedsYou, ProjectModel, blocker_words, kind, verdict_line};
 use crate::views::Screen;
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, card, counted_title, empty_state, file_name, folder, open_button, page,
@@ -87,7 +87,7 @@ impl RenderOnce for NeedsYouView {
                             if tone == Tone::Good {
                                 IconName::CircleCheck
                             } else {
-                                IconName::TriangleAlert
+                                IconName::ListChecks
                             },
                             div().child(task.title.clone()),
                             format!("{verdict}."),
@@ -125,16 +125,38 @@ impl RenderOnce for NeedsYouView {
                                     )
                                 }),
                         )
-                        .child(footer(
-                            Some(words::APPROVE_NEXT),
-                            Some(open_button(
-                                format!("approval-open-{}", task.id),
-                                words::OPEN_TASKS,
-                                Screen::Tasks,
-                                &self.state,
-                            )),
-                            &theme,
-                        ))
+                        .child(
+                            div()
+                                .mt_1()
+                                .flex()
+                                .items_center()
+                                .justify_end()
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(words::NEEDS_AGENTS),
+                                )
+                                .child(open_button(
+                                    format!("approval-open-{}", task.id),
+                                    words::OPEN_TASKS,
+                                    Screen::Tasks,
+                                    &self.state,
+                                ))
+                                .child(
+                                    Button::new(SharedString::from(format!(
+                                        "approval-approve-{}",
+                                        task.id
+                                    )))
+                                    .primary()
+                                    .label(words::APPROVE)
+                                    .tooltip(words::NEEDS_AGENTS)
+                                    .disabled(true),
+                                ),
+                        )
                         .into_any_element(),
                     );
                 }
@@ -143,36 +165,48 @@ impl RenderOnce for NeedsYouView {
                         Some(line) => format!("{} ({} {line})", check.file, words::LINE),
                         None => check.file.to_string(),
                     };
-                    let shown = match check.line {
-                        Some(line) => {
-                            format!(
-                                "{} ({} {line})",
-                                short_path(check.file.as_str()),
-                                words::LINE
-                            )
-                        }
-                        None => short_path(check.file.as_str()),
+                    let (_, effect) = project.check_words(check);
+                    let path = check.file.as_str();
+                    let (label, action) = if path.starts_with(".jamgoblin/rights/") {
+                        (words::RECORD.to_owned(), words::CHECK_ACTION_RECORD)
+                    } else if path.starts_with(".jamgoblin/tasks/") {
+                        (
+                            sentence(kind(&NeedsYou::Check(check))[0]),
+                            words::CHECK_ACTION_TASK,
+                        )
+                    } else if path.starts_with(".jamgoblin/") {
+                        (
+                            sentence(kind(&NeedsYou::Check(check))[0]),
+                            words::CHECK_ACTION,
+                        )
+                    } else {
+                        (folder(&check.file), words::CHECK_ACTION)
                     };
-                    let (title, effect) = project.check_words(check);
+                    let title = div()
+                        .flex()
+                        .items_baseline()
+                        .gap_2()
+                        .child(project.needs_you_name(&NeedsYou::Check(check)))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme.muted_foreground)
+                                .child(label),
+                        );
                     let id = ids::check(sections[3].1.len());
                     sections[3].1.push(
                         problem_card(
                             id.clone(),
                             format!("{place}: {}", sentence(&check.problem)),
                             IconName::TriangleAlert,
-                            div().child(title),
+                            title,
                             effect.to_owned(),
-                            (Tone::Warning, Some(words::CHECK_ACTION)),
+                            (Tone::Warning, Some(action)),
                             &theme,
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("{shown} · {}", check.problem)),
-                        )
                         .child(footer(
-                            Some(words::CHECK_ACTION),
+                            Some(action),
                             check_screen(check.file.as_str()).map(|(label, to)| {
                                 open_button(format!("{id}-open"), label, to, &self.state)
                             }),
@@ -324,23 +358,6 @@ fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     }
 }
 
-/// Long file names (record hashes) shortened: `b63eb418…f.toml`.
-fn short_path(path: &str) -> String {
-    path.split('/')
-        .map(|part| {
-            let chars: Vec<char> = part.chars().collect();
-            if chars.len() > 40 {
-                let head: String = chars[..8].iter().collect();
-                let tail: String = chars[chars.len() - 10..].iter().collect();
-                format!("{head}…{tail}")
-            } else {
-                part.to_owned()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 fn radio(on: bool, theme: &Theme) -> Div {
     div()
         .flex_none()
@@ -425,7 +442,6 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                 )
                 .child(
                     div()
-                        .text_base()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(decision.title.clone()),
                 ),

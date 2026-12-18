@@ -136,15 +136,21 @@ pub fn chip(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
 /// A small tinted label.
 pub fn pill(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
     let color = tone.color(theme);
+    // Light amber is pale on the cream page, so its pill needs the full colour to be seen.
+    let (fill, edge) = if tone == Tone::Warning && !theme.mode.is_dark() {
+        (0.3, 1.)
+    } else {
+        (tint(tone, theme, 0.16, 0.3), tint(tone, theme, 0.55, 0.85))
+    };
     div()
         .flex_none()
         .px_2()
         .rounded_full()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
-        .bg(color.opacity(tint(tone, theme, 0.16, 0.3)))
+        .bg(color.opacity(fill))
         .border_1()
-        .border_color(color.opacity(tint(tone, theme, 0.55, 0.85)))
+        .border_color(color.opacity(edge))
         .child(text.into())
 }
 
@@ -169,7 +175,7 @@ pub fn notice(tone: Tone, theme: &Theme) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(color.opacity(tint(tone, theme, 0.6, 0.85)))
-        .bg(color.opacity(tint(tone, theme, 0.12, 0.22)))
+        .bg(color.opacity(tint(tone, theme, 0.12, 0.3)))
 }
 
 /// Tints are stronger on the dark page, or the colour of a state is lost. Grey stays light.
@@ -195,7 +201,7 @@ pub fn banner(
         .child(
             div()
                 .flex_none()
-                .mt(px(2.))
+                .mt(px(4.))
                 .child(Icon::new(icon).size(px(16.))),
         )
         .child(
@@ -204,7 +210,12 @@ pub fn banner(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title.into()))
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.into()),
+                )
                 .children(body.map(|body| div().text_sm().child(body))),
         )
 }

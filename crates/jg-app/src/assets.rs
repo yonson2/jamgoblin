@@ -22,7 +22,9 @@ gpui_kit::assets::icon_assets!(
         Lock,
         Circle,
         Users,
-        Hourglass
+        Signpost,
+        ListChecks,
+        Shield
     ]
 );
 

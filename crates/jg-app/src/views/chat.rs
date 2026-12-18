@@ -18,7 +18,9 @@ use gpui_kit::{
 use crate::ids;
 use crate::models::AppState;
 use crate::views::Screen;
-use crate::views::parts::{CONTENT_WIDTH, Tone, empty_state, notice, open_button, page_title};
+use crate::views::parts::{
+    CONTENT_WIDTH, Tone, banner, empty_state, notice, open_button, page_title,
+};
 use crate::words;
 
 pub struct ChatView {
@@ -140,8 +142,12 @@ impl Render for ChatView {
                 .children(log)
                 .into_any_element()
         };
+        let tool_only = needs_you == 1 && first.is_none();
+        let paused = project
+            .as_ref()
+            .and_then(|project| project.read(cx).paused_summary(state.clock.offset()));
         let strip = (needs_you > 0).then(|| {
-            let button = if needs_you == 1 && first.is_none() {
+            let button = if tool_only {
                 open_button(
                     "chat-strip-open-settings",
                     words::OPEN_SETTINGS,
@@ -157,7 +163,14 @@ impl Render for ChatView {
                 )
             };
             notice(Tone::Warning, &theme)
-                .child(Icon::new(IconName::Inbox).size(px(16.)))
+                .child(
+                    Icon::new(if tool_only {
+                        IconName::TriangleAlert
+                    } else {
+                        IconName::Inbox
+                    })
+                    .size(px(16.)),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -166,6 +179,10 @@ impl Render for ChatView {
                 )
                 .child(button)
         });
+        // A pause with nothing else waiting: Chat is where the director asks why nothing moves.
+        let pause = paused
+            .filter(|_| needs_you == 0)
+            .map(|(title, body)| banner(Tone::Neutral, IconName::Clock, title, Some(body), &theme));
 
         div()
             .size_full()
@@ -200,6 +217,7 @@ impl Render for ChatView {
                             .flex_col()
                             .gap_2()
                             .children(strip)
+                            .children(pause)
                             .child(
                                 div()
                                     .flex()

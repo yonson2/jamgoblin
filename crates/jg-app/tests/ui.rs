@@ -586,7 +586,13 @@ fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
                     (
                         ids::check(checks - 1),
                         format!("{}: {}", check_place(check), sentence(&check.problem)),
-                        Some(jg_app::words::CHECK_ACTION),
+                        Some(if check.file.as_str().starts_with(".jamgoblin/rights/") {
+                            jg_app::words::CHECK_ACTION_RECORD
+                        } else if check.file.as_str().starts_with(".jamgoblin/tasks/") {
+                            jg_app::words::CHECK_ACTION_TASK
+                        } else {
+                            jg_app::words::CHECK_ACTION
+                        }),
                     )
                 }
                 NeedsYou::Blocked(asset) => {
