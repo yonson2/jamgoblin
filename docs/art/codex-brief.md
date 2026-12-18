@@ -1,0 +1,73 @@
+# Brief for Codex: build one studio character in Blender (step 6c)
+
+* **Agent:** Codex on GPT-6.3 Astra, high reasoning effort. The owner runs it.
+* **Run:** one character per run: `art`, `audio` or `code`. Replace `<c>` below.
+* **Blender:** 5.3.1, headless: `blender -b --factory-startup --python-exit-code 1 -P <script>`.
+
+## Goal
+
+Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready for sprite renders.
+
+## Inputs (read all of them first)
+
+| File | What it gives |
+|---|---|
+| `art-src/studio/<c>/turnaround.png` | The approved sheet: front, left, back, right. This is the truth for the shape. |
+| `art-src/studio/<c>/turnaround-front.png`, `-left.png`, `-back.png`, `-right.png` | The 4 views at one scale and one ground line. Compare your renders with these. "left" is the character's left side. |
+| `art-src/studio/<c>/key.png` | The approved front key image: face and colours at a larger size. |
+| `art-src/studio/<c>/props.png` | Art and Code only: the props. |
+| `docs/art/characters.md` | The brief: species traits, individual traits, outfit, colours, props. |
+| `docs/art/style.md` | Materials (section 2), lights and render settings (section 3), sprite rules (section 4). |
+| `art-src/brand/pec/3d/turnaround/pec.blend`, `build.py`, `NOTES.md` | Pec, the producer: the reference build, rig and idle loop. |
+| `docs/research/3d-character-pipeline.md` | What went wrong in the Pec builds, and how it was checked. |
+
+## Rules
+
+1. **Start from Pec.** Reuse Pec's body topology, rig, eye textures, materials and lights. Then reshape the body to
+   this individual: its height, build, face, ears, nose, teeth and hair are different (characters.md). It must not
+   look like Pec in a new outfit.
+2. **Shape:** match the 4 views. Check the side and the back views early, not only the front.
+3. **Look:** soft clay-and-vinyl toy, no outline (style.md). Use the skin and outfit colours of characters.md, with
+   the style.md rule that 3D base colours are a little darker and more saturated than the 2D colours.
+4. **Cloth:** cloth has thickness (Solidify). Knit cloth gets a fine knit bump only, not modelled stitches.
+5. **Props:** separate objects, each with its own bone. Nothing is in the hands in the rest pose.
+6. **Topology:** quads, UV maps on every mesh, clean bone weights. Up to 4 bone weights per vertex.
+7. **Facing:** the character faces negative Y, as Pec does.
+8. **Collisions:** test a reach and a forward bend. Check that the cloth, the props and the hands do not pass
+   through the body.
+
+## Loops
+
+- 12 frames at 12 fps, frames 0 to 11. The pose after frame 11 equals frame 0, and it is not rendered, so the
+  loop closes with no repeated pose.
+- Motion must read at 192 points on screen: large, clear poses, not small twitches.
+- **Idle (all):** breathing, one blink, a small ear and hair follow-through.
+- **Working:**
+  - Art: holds the palette in the left hand, paints wide strokes in the air with the brush in the right hand.
+  - Audio: nods to the beat, taps one foot, taps one headphone cup with one hand. The headphones stay around
+    the neck.
+  - Code: holds the open laptop on the left forearm, types with the right hand, looks at the screen.
+- Name the actions `<C>_Idle` and `<C>_Working`, for example `Art_Idle`.
+
+## Sprite camera (proposal, the owner confirms)
+
+Orthographic, facing the character's front, 15 degrees above horizontal. The whole body and props stay inside
+the frame in every frame of every loop. Render with the 4-light rig and the settings of style.md section 3.
+
+## Output
+
+In `art-src/studio/<c>/`:
+- `<c>.blend`: the model, the rig, the 2 actions, the camera and the lights.
+- `build.py`: the script that rebuilds the previews and runs the checks, as Pec's `build.py` does.
+- `NOTES.md`: how to open, play and change the character, and what was checked.
+- `renders/front.png`, `left.png`, `back.png`, `right.png`: the rest pose at the camera of the turnaround views,
+  1024 × 1024, so they can be compared view by view.
+- `renders/idle.mp4` and `renders/working.mp4`: previews from the sprite camera.
+
+## Record (for docs/art/pilot.md)
+
+At the end, write in `NOTES.md`:
+- the agent time, from start to end;
+- the tokens, if Codex reports them;
+- every step that failed and how it was fixed;
+- every place where the model differs from the turnaround, and why.

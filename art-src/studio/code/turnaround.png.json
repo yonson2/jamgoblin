@@ -1,0 +1,12 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Professional 3D character turnaround of the goblin in the FIRST reference image, rendered as a clean stylised 3D toon render (soft clay-like toon shading, like a modern animated-film character model sheet) with ABSOLUTELY NO outlines: no black or dark contour lines, no ink lines, no line art anywhere; every edge is defined only by colour and soft shading. The SECOND reference image only shows the sheet layout and the render style: do NOT draw its character. Four full-body views of the same character side by side in one row, left to right: 1) front view, 2) side profile view of the character's LEFT side (the character faces the left edge of the image), 3) back view, 4) side profile view of the character's RIGHT side (the character faces the right edge of the image). Strict orthographic views with no perspective, all four exactly the same height and scale, feet on one shared ground level, head tops level, even spacing, wide gaps, no overlap. Same symmetric A-pose in every view as in the first reference: arms straight, angled down about 45 degrees, chunky mitten hands with a separate thumb, nothing in the hands. Show true 3D volume: a round, deep head; ears with real thickness; soft cloth with thickness and folds. Same design, proportions, face, skin colour, hair, ears and outfit as the first reference. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Details: the teal knit beanie with a cream pompom covers the hair. The round thin glasses have arms that reach back to the ears in the side views. The long ears point up and out, with the tips bending down. The plum-brown knit cardigan has big round buttons down the front, and a small embroidered pixel-art heart in glossy berry-magenta jam colour on the character's LEFT chest (the right side of the image in the front view); the back of the cardigan is plain knit. The lanky legs are long and thin.",
+  "cost": "0.0573",
+  "created": "2026-12-18T11:21:24Z",
+  "sources": [
+    "art-src/studio/code/key.png",
+    "art-src/brand/pec/round-d/turnaround-noline-1.png"
+  ],
+  "content_hash": "fd3d260740ed33e09ff5f231257c8d1d0ac65d4b04ee9623efa77a9d6b150c66"
+}

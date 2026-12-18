@@ -24,4 +24,5 @@ Spend: every paid call needs `--step 6b|6c|6d`. The caps are $10, $40 and $100. 
 2. The owner picks one key image on the review page.
 3. `image.py @turnaround-prompt.txt --out out/candidates/<c>/turnaround --step 6c --preset turnaround --ref <picked key> --ref art-src/brand/pec/round-d/turnaround-noline-1.png`
 4. `views.py <sheet>`, then the owner approves the sheet and its views.
-5. Codex on GPT-6.3 Astra builds the model, the rig and the loops in Blender from the 4 views.
+5. For a character with props: `image.py @props-prompt.txt --out out/candidates/<c>/props --step 6c --preset turnaround --ref <picked key>`, then the owner approves it.
+6. Codex on GPT-6.3 Astra builds the model, the rig and the loops in Blender from the 4 views, with `docs/art/codex-brief.md`.

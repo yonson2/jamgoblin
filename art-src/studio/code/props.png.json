@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Prop sheet for 3D modelling of the prop of the coder goblin in the reference image: one small chunky laptop sized for the goblin's mitten hands, shown in four views in one row: closed front view, open three-quarter view, open side view at a 100-degree hinge angle, open top view. The laptop is rounded and toy-like, plum-brown (#533a40) with a cream keyboard of big soft keys, a deep teal screen with a soft glow and no text or icons on it, and one tiny embroidered-style pixel heart sticker on the lid in glossy berry-magenta jam colour. Rendered as a clean stylised 3D toon render (soft clay-like toon shading, chunky rounded toy proportions, the same style and materials as the reference character) with ABSOLUTELY NO outlines: no dark contour lines, no ink lines. Strict orthographic views, no perspective, all views at the same scale, even spacing, wide gaps, no overlap. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Do NOT draw the character, only the props.",
+  "cost": "0.0459",
+  "created": "2026-12-18T11:23:40Z",
+  "sources": [
+    "art-src/studio/code/key.png"
+  ],
+  "content_hash": "168cc45209d3158a5fc2f322b59de392be413ea301bdac77bb808c6dba921554"
+}

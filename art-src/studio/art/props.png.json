@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Prop sheet for 3D modelling of the props of the painter goblin in the reference image. Two props, each shown in three views in one row: first a chunky wooden painter's palette (front view flat on, side view edge-on, three-quarter view), kidney-shaped with a thumb hole, with blobs of mint, orange, cream and one blob of glossy berry-magenta jam paint; then a big round paintbrush sized for the goblin's mitten hand (front view, side view, three-quarter view), a rounded wooden handle in warm brown, a cream ferrule band, and a fat round tip of orange paint. Rendered as a clean stylised 3D toon render (soft clay-like toon shading, chunky rounded toy proportions, the same style and materials as the reference character) with ABSOLUTELY NO outlines: no dark contour lines, no ink lines. Strict orthographic views, no perspective, all views at the same scale, even spacing, wide gaps, no overlap. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Do NOT draw the character, only the props.",
+  "cost": "0.0459",
+  "created": "2026-12-18T11:23:08Z",
+  "sources": [
+    "art-src/studio/art/key.png"
+  ],
+  "content_hash": "e774dffc9edf37bf78358fa8fd319164eb361b4c70a8767b688c347a35c718eb"
+}
