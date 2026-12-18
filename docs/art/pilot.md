@@ -1,7 +1,7 @@
 # Step 6c pilot: results
 
 * **Date:** 2026-12-18
-* **Status:** in progress. Art is built and measured. Audio and Code are building.
+* **Status:** in progress. Art is approved. Audio and Code are building.
 
 ## Pipeline
 
@@ -46,7 +46,7 @@ all 3 characters (about $0.61 for each character). Codex runs on the owner's sub
 
 | Character | Model | Idle | Working | Notes |
 |---|---|---|---|---|
-| Art | | | | Owner, 2026-12-18: idle arms could be more natural. |
+| Art | Approved | Approved | Approved | Owner, 2026-12-18: idle arms could be more natural; approved after the Fable arm edit. |
 
 ## Notes by character
 
