@@ -11,7 +11,8 @@ SPEC.json:
    "groups": [{"heading": "...",
                "items": [{"file": "art-src/raw/x.png", "label": "...", "scale": 8}]}]}
 
-`scale` is for pixel art; an image with no scale fits the column. A WAV or OGG plays as
+`scale` is for pixel art; an image with no scale fits the column. A folder of PNG frames plays as a loop at
+the spec's `fps` (default 12), on a light and a dark tile, `size` px wide (default 192, the studio size). A WAV or OGG plays as
 MP3 (needs ffmpeg). Needs Pillow.
 
 Usage: tools/art/review.py SPEC.json OUT.html
@@ -56,6 +57,10 @@ PAGE = """<!DOCTYPE html>
   .art img.fit { max-width: 100%; height: auto; }
   .art img.pixel { image-rendering: pixelated; }
   audio { width: 100%; }
+  .loop { display: flex; flex-wrap: wrap; gap: 8px; }
+  .loop .tile { padding: 12px; }
+  .loop .light { background: #f3efe7; }
+  .loop .dark { background: #0d0f14; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   button { font: inherit; padding: 8px 14px; border: 2px solid var(--line); background: none;
            color: var(--text); cursor: pointer; }
@@ -113,8 +118,22 @@ PAGE = """<!DOCTYPE html>
     catch (e) { out.select(); }
   });
   show();
+  for (const loop of document.querySelectorAll('.loop')) {
+    const frames = JSON.parse(loop.dataset.frames).map(src => Object.assign(new Image(), { src }));
+    const images = loop.querySelectorAll('img');
+    let n = 0;
+    setInterval(() => { n = (n + 1) % frames.length; for (const img of images) img.src = frames[n].src; },
+                1000 / Number(loop.dataset.fps));
+  }
 </script>
 """
+
+
+def loop(folder: Path, fps: int, size: int) -> str:
+    frames = [f"data:image/png;base64,{base64.b64encode(f.read_bytes()).decode()}" for f in sorted(folder.glob("*.png"))]
+    tiles = "".join(f'<div class="tile {tone}"><img width="{size}" src="{frames[0]}" alt=""></div>'
+                    for tone in ("light", "dark"))
+    return f'<div class="loop" data-fps="{fps}" data-frames="{html.escape(json.dumps(frames))}">{tiles}</div>'
 
 
 def media(path: Path, scale) -> str:
@@ -139,6 +158,12 @@ def media(path: Path, scale) -> str:
     return f'<div class="art"><img class="fit" src="data:{mime};base64,{data}" alt=""></div>'
 
 
+def shown(path: Path, item: dict, spec: dict) -> str:
+    if path.is_dir():
+        return loop(path, spec.get("fps", 12), item.get("size", 192))
+    return media(path, item.get("scale", spec.get("scale")))
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__)
@@ -151,7 +176,7 @@ def main() -> int:
             file = html.escape(item["file"])
             items.append(
                 f'<div class="item" data-file="{file}"><div><div class="label">{html.escape(item.get("label", ""))}</div>'
-                f'<div class="file">{file}</div></div>{media(ROOT / item["file"], item.get("scale", spec.get("scale")))}'
+                f'<div class="file">{file}</div></div>{shown(ROOT / item["file"], item, spec)}'
                 '<div class="row"><button data-v="approve">Approve</button><button data-v="reroll">Re-roll</button></div>'
                 '<input placeholder="Note" aria-label="Note"></div>'
             )
