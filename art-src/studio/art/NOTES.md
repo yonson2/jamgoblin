@@ -5,13 +5,16 @@ contains the camera, four lights, both painted eyes and the smock texture. Git L
 
 ## Play and edit
 
-Select `Art_Rig`. In the Dope Sheet, switch to the Action Editor. Select [Art_Idle](renders/idle.mp4) or
-[Art_Working](renders/working.mp4). Play frames 0 through 11 at 12 fps. Frame 12 closes each action.
-If you edit frame 0, copy its pose to frame 12.
+Select `Art_Rig`. In the Dope Sheet, switch to the Action Editor. Select [Art_Idle](renders/idle.mp4),
+`Art_Blink` or [Art_Working](renders/working.mp4). Play frames 0 through 11 at 12 fps. Frame 12 closes each
+action. If you edit frame 0, copy its pose to frame 12. `Art_Blink` is a copy of `Art_Idle` with the blink.
+If you edit the idle, run [the style fix script](../../../tools/art/blender/art_style_fixes.py) again. It
+copies the idle to the blink.
 
 Turn on overlays to see the bones. In Pose Mode, select a bone and insert keys after each change.
 
-- Move `Gaze` to aim both eyes. Set `Blink` on both pupil bones to 1 to close the eyes. Idle closes them at frame 7.
+- Move `Gaze` to aim both eyes. Set `Blink` on both pupil bones to 1 to close the eyes. `Art_Blink` closes them
+  at frame 7. `Art_Idle` and `Art_Working` keep them open.
 - Turn the three ear bones on each side, `hair` and `beret` to change the follow-through.
 - Pose the right arm and wrist to change the stroke. The three right fingers curl around the brush.
   The right thumb closes on the other side. The left thumb goes through the palette hole.
@@ -37,6 +40,7 @@ blender -b --factory-startup --python-exit-code 1 -P art-src/studio/art/build.py
 [build.py](build.py) checks 66 mesh objects, 19,908 quad faces, UV layers and normalised weights on a
 72-bone rig. It rotates all 28 finger and toe joints one at a time and checks that only the correct tip moves.
 It compares all bone transforms at frames 0 and 12. It checks the blink and the camera bounds.
+[Style fixes](#style-fixes) lists the checks for the blink, the face, the dip and the jam.
 It tests the evaluated surfaces at rest, on every rendered frame and in a reach from working frame 5 with a
 12° forward bend and a 10° chest turn. It checks the skin against the smock, sleeves, collar, pocket and jam.
 It checks the hands against the rest of the body and the head. It checks each tool against the other tool,
@@ -53,9 +57,11 @@ The model faces negative Y. Left and right refer to Art's own sides.
 | Back | [Sheet](turnaround-back.png) | [Back](renders/back.png) |
 | Right | [Sheet](turnaround-right.png) | [Right](renders/right.png) |
 
-The shared [sprite renderer](../../../tools/art/blender/render.py) fits both actions in one front view at 15°
-above horizontal. Cycles uses 22 samples, Standard colour and transparent film. The 384 px PNG frames are
-in `tools/art/out/render/art/`. The MP4 previews use a light grey background.
+The shared [sprite renderer](../../../tools/art/blender/render.py) uses one scale and one ground line for all
+characters, in a front view at 15° above horizontal. It sets its own camera. The camera in `art.blend` is the
+older fitted view. Cycles uses 22 samples, Standard colour and transparent film. The 384 px PNG frames are
+in `tools/art/out/render/art/`. `idle/blink-07.png` is the blink frame that the app swaps into the idle.
+The MP4 previews use a light grey background.
 
 To recreate the original model from Pec and the approved references, run the command below **only after
 you back up any Blender edits**. It overwrites `art.blend` and its sidecar. Run the preview command again.
@@ -97,7 +103,8 @@ blender -b --factory-startup --python-exit-code 1 -P tools/art/make_art.py
 - The rolled cuffs sit a little higher for elbow clearance. The hem has fewer folds. The pocket has a
   rounder bottom and no separate piping. Paint strokes and jam highlights differ because the paint follows
   the cloth UVs and the lights reflect off a solid drip. The only jam on the outfit is on the pocket.
-  The separate palette also carries the berry paint shown on [the prop sheet](props.png).
+  [The prop sheet](props.png) shows glossy paint and a berry paint on the palette. The model has matte paint
+  and a teal paint there. See [Style fixes](#style-fixes).
 
 ### First build measurements
 
@@ -155,3 +162,98 @@ have the same pixels as before. The silhouette scores stayed the same. The idle 
 0.61 to 0.77. The working ratio stayed 0.94. The sprite render averaged 1.56 seconds per frame. I checked
 the 12 idle frames at 192 px and 384 px against the old frames. The revision took about 12 minutes on
 18 December 2026, from 13:14 to 13:26 UTC.
+
+
+### Style fixes
+
+The owner approved three rules on 18 December 2026 after the first style check. They are in
+[style.md](../../../docs/art/style.md). [The style fix script](../../../tools/art/blender/art_style_fixes.py)
+applies them to `art.blend`. It sets absolute values, so a second run gives the same file.
+
+**Blink.** `Art_Blink` is a new action. It is a copy of `Art_Idle` with the eyes closed on frame 7 only.
+`Art_Idle` now keeps `Blink` at 0 on every frame. The two actions differ only in the two `Blink` channels.
+The renderer keeps one blink file, `idle/blink-07.png`. It differs from `idle/07.png` in 1,201 pixels, all
+around the eyes. The closed eyes read at 192 px on the light and the dark background. The old blink used
+three frames (0.23, 1.0, 0.34). To get a softer blink, add a half-closed frame to `BLINK` in the script,
+for example `{7: 1.0, 8: 0.5}`. Each added frame is one more sprite file.
+
+**Working loop.** The old brush did not touch the palette, and it covered the mouth on frames 3 and 4.
+The new loop keeps the body, head and ear keys. It changes the upper arm, forearm and hand keys of both arms.
+
+- The left arm holds the palette 4.5 cm lower. The grip of the left hand is the same.
+- Frame 4: the brush is above the palette. Frames 5 and 6: the tip is on the cream paint, 1.9 mm and 1.4 mm
+  from its surface. The meshes do not cross. Frame 7: the brush lifts.
+- Frames 8 to 0: one stroke from the chest out to Art's right side. The tip moves 0.40 m to the side and
+  rises 0.13 m. Frames 1 to 3: the brush comes back below the chin.
+- The script gives the wrist position and the brush direction for each frame. It puts the elbow out and down.
+  It turns the hand so that the fingers follow the forearm. It shares the roll of the hand along the arm, as
+  the first build did. The brush and finger keys stay, so the grip is the same: fingers and thumb on opposite
+  sides of the handle.
+- The elbow bends 55° at most and the wrist 49° at most. The first build had 62° and 46°.
+
+**One jam touch.** The four paints on the palette and the paint on the brush were glossy (roughness 0.16,
+specular 0.65). They now have roughness 0.64 and specular 0.26. The berry paint and its droplet on the
+palette now use the new matte material `Teal`. `Berry` stays on `Art_Jam` and `Art_Spill`, the drip on
+the pocket.
+
+Base colours. The material colours are a little darker and more saturated than the brief colours, as
+style.md section 2 asks.
+
+| Part | Brief ([characters.md](../../../docs/art/characters.md)) | Material | Material colour |
+| --- | --- | --- | --- |
+| Skin | Pale seafoam `#a8eed4` | `Mint` | `#91e8c7` |
+| Beret | Twine `#fbb36b` | `Twine` | `#f28b40` |
+| Smock, collar, sleeves, pocket | Cream `#f6ebe0` | `Canvas`, `Painted canvas` | `#f7dfc7` |
+| Beret band | No colour in the brief | `Band` | `#d97434` |
+| Hair locks | No colour in the brief | `Locks` | `#c1e6b9` |
+| Brows | No colour in the brief | `Brow` | `#237860` |
+| Freckles and specks | No colour in the brief | `Freckle`, `Speck` | `#ff9c7d`, `#41ac85` |
+| Jam on the pocket | Berry-magenta jam | `Berry` | `#df0069` (glossy, roughness 0.16) |
+| Paint on the palette and the brush | No colour in the brief | `Vanilla`, `Peppermint`, `Orange`, `Teal` | `#ffe1ae`, `#6adfa7`, `#ff790c`, `#2bc69e` |
+| Palette, brush handle | Wood | `Pear`, `Walnut` | `#e9a160`, `#c57840` |
+
+`Nostril`, `Lip`, `Smile`, `Tongue`, `Ivory`, `Velvet` and the eye textures keep Pec's values.
+
+New checks in `build.py`:
+
+- `Art_Idle` and `Art_Working` keep all lid shapes at 0 on every frame. `Art_Blink` closes the eyes on one
+  frame. Every channel of `Art_Blink` other than `Blink` has the same keys as `Art_Idle`.
+- `Art_Blink` gets the loop, camera and collision checks of the idle.
+- In every working frame, no prop is between the sprite camera and the eyes, lids, brows, freckles, nostrils,
+  teeth, tongue or lips.
+- In at least one working frame, the paint on the brush is less than 3 mm from the paint on the palette.
+  The collision check still stops a brush that passes through the palette.
+- The only materials with roughness below 0.3 are on `Art_Jam` and `Art_Spill`.
+- It passes `--blink Art_Blink:idle` to the sprite renderer.
+
+Results. `build.py` passed all checks. The four rest views have the same pixels as before. The idle folder
+has frames 00 to 11 and 1 blink frame. The pilot check gave the same silhouette scores: 0.898 front,
+0.851 left, 0.880 back and 0.820 right. The working seam ratio went from 0.94 to 0.93. The idle seam ratio
+for frames 00 to 11 stayed 0.77. `pilot.py` prints 3.38 for the idle, because it reads `blink-07.png` as a
+13th frame. Its seam check must read only the numbered frames. The sprite render averaged 1.45 seconds per
+frame. I checked both loops at 192 px on a light and a dark background, and each working frame at 384 px.
+
+Corrections during the work:
+
+- The first script read the brush tip from the palette mesh, because both props have an `Orange` material.
+  The arm went to wrong places. Fixed the lookup.
+- The first stroke pointed the brush along the arm. The wrist bent up to 140° and the hand crossed the
+  forearm. The fingers now follow the forearm.
+- A path with the brush pointed at the camera turned the hand a full turn more than the arm could follow.
+  The twist jumped between frames 3 and 4. The brush now passes upright below the chin, as a hand does.
+- A dip into the old berry paint laid the brush across the whole palette. The dip now goes to the cream paint
+  at the near edge, and the other three paints stay visible.
+- A flat dip bent the elbow 83° and the arm crossed the sleeve. A dip direction further from the body
+  gave 55°.
+- A wider last stroke frame passed the limit of the roll range and the twist jumped at frame 0. Moved the
+  limit of the range to -110°.
+
+Limits:
+
+- The stroke reads in silhouette: the brush is outside the body outline on frames 10, 11, 0 and 1. The dip
+  does not read in silhouette alone. The arms are short, so the brush is in front of the body there. It
+  reads by colour: the orange tip on the cream paint.
+- The brush has orange paint and dips into the cream paint. A dip into the orange paint has no contrast.
+- I did not see the blink in motion in the app. One closed frame lasts 83 ms at 12 fps.
+
+The work took about 34 minutes on 18 December 2026, from 14:22 to 14:56 UTC.

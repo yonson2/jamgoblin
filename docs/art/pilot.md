@@ -31,7 +31,7 @@ a clean loop, much more than 1 is a jump.
 
 | Character | IoU front | IoU left | IoU back | IoU right | Seam idle | Seam working | Render s/frame | Agent minutes (model, rig, loops) | Human fixes |
 |---|---|---|---|---|---|---|---|---|---|
-| Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.77 | 0.94 | 1.56 | 28 + 12 (Fable, idle arms) | open, see Art notes |
+| Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.77 | 0.93 | 1.45 | 28 (Codex) + 12 + 34 (Fable: idle arms, style fixes) | 2 agent edits, see Art notes |
 | Audio | | | | | | | | | |
 | Code | | | | | | | | | |
 
@@ -64,5 +64,12 @@ all 3 characters (about $0.61 for each character). Codex runs on the owner's sub
   than at the shoulders. `build.py` passes, and the working loop and the rest pose are unchanged. This is the
   first evidence that a Claude model can make a small, checked animation edit. The design still keeps Claude
   models out of 3D builds. Open: whether this edit counts as a human fix, because an agent made it.
+- The first style check scored the loops 6/10 and found: a blink every second (the 1 s idle loops), no shared
+  scale between characters, a working loop with no contact and the brush over the mouth, and a second jam
+  touch on the palette. The owner chose the fixes, now rules in style.md section 4. A second Fable run (34
+  minutes, script `tools/art/blender/art_style_fixes.py`) moved the blink to `Art_Blink` (1 closed frame), made
+  the brush dip into the palette and stroke out to the side with the face clear, and made the palette paint
+  matte. `build.py` passes and has 3 new checks: face clear, brush meets paint, only the pocket jam is glossy.
+  The dip is small at 192 points: it reads by colour, not in silhouette, because the arms are short.
 - Trial in the app (not committed): Art's loops in the studio screen read clearly on light and dark, at the
   same height as the placeholders, with the feet on the anchor.

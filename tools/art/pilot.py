@@ -65,7 +65,7 @@ def motion(a: Image.Image, b: Image.Image) -> float:
 
 
 def seam(folder: Path) -> float | None:
-    frames = [Image.open(file).convert("RGBA") for file in sorted(folder.glob("*.png"))]
+    frames = [Image.open(file).convert("RGBA") for file in sorted(folder.glob("[0-9][0-9].png"))]
     if len(frames) < 3:
         return None
     steps = [motion(frames[i], frames[i + 1]) for i in range(len(frames) - 1)]

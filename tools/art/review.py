@@ -12,7 +12,8 @@ SPEC.json:
                "items": [{"file": "art-src/raw/x.png", "label": "...", "scale": 8}]}]}
 
 `scale` is for pixel art; an image with no scale fits the column. A folder of PNG frames plays as a loop at
-the spec's `fps` (default 12), on a light and a dark tile, `size` px wide (default 192, the studio size). A WAV or OGG plays as
+the spec's `fps` (default 12), on a light and a dark tile, `size` px wide (default 192, the studio size). Its
+`blink-NN.png` frames replace frame NN every 4th cycle, as in the app. A WAV or OGG plays as
 MP3 (needs ffmpeg). Needs Pillow.
 
 Usage: tools/art/review.py SPEC.json OUT.html
@@ -120,20 +121,31 @@ PAGE = """<!DOCTYPE html>
   show();
   for (const loop of document.querySelectorAll('.loop')) {
     const frames = JSON.parse(loop.dataset.frames).map(src => Object.assign(new Image(), { src }));
+    const blink = Object.fromEntries(Object.entries(JSON.parse(loop.dataset.blink))
+      .map(([n, src]) => [n, Object.assign(new Image(), { src })]));
     const images = loop.querySelectorAll('img');
-    let n = 0;
-    setInterval(() => { n = (n + 1) % frames.length; for (const img of images) img.src = frames[n].src; },
-                1000 / Number(loop.dataset.fps));
+    let n = 0, cycle = 0;
+    // As in the app, every 4th cycle shows the blink frames.
+    setInterval(() => {
+      n = (n + 1) % frames.length;
+      if (n === 0) cycle++;
+      const frame = (cycle % 4 === 3 && blink[n]) || frames[n];
+      for (const img of images) img.src = frame.src;
+    }, 1000 / Number(loop.dataset.fps));
   }
 </script>
 """
 
 
 def loop(folder: Path, fps: int, size: int) -> str:
-    frames = [f"data:image/png;base64,{base64.b64encode(f.read_bytes()).decode()}" for f in sorted(folder.glob("*.png"))]
+    def data(file: Path) -> str:
+        return f"data:image/png;base64,{base64.b64encode(file.read_bytes()).decode()}"
+    frames = [data(f) for f in sorted(folder.glob("[0-9][0-9].png"))]
+    blink = {int(f.stem.split("-")[1]): data(f) for f in folder.glob("blink-*.png")}
     tiles = "".join(f'<div class="tile {tone}"><img width="{size}" src="{frames[0]}" alt=""></div>'
                     for tone in ("light", "dark"))
-    return f'<div class="loop" data-fps="{fps}" data-frames="{html.escape(json.dumps(frames))}">{tiles}</div>'
+    return (f'<div class="loop" data-fps="{fps}" data-frames="{html.escape(json.dumps(frames))}" '
+            f'data-blink="{html.escape(json.dumps(blink))}">{tiles}</div>')
 
 
 def media(path: Path, scale) -> str:
