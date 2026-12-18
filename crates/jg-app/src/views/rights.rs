@@ -163,12 +163,15 @@ impl RenderOnce for RightsView {
                 } else {
                     IconName::ShieldCheck
                 },
-                Some(open_button(
-                    "rights-open-assets",
-                    words::OPEN_ASSETS,
-                    Screen::Assets,
-                    &self.state,
-                )),
+                // Assets is empty too when the game has no files at all.
+                (!project.snapshot.assets.is_empty()).then(|| {
+                    open_button(
+                        "rights-open-assets",
+                        words::OPEN_ASSETS,
+                        Screen::Assets,
+                        &self.state,
+                    )
+                }),
                 &theme,
             ));
         }

@@ -50,14 +50,21 @@ impl RenderOnce for FirstRunView {
                     .flex()
                     .items_center()
                     .gap_4()
-                    // The figure has a dark outline, so on the dark page it stands on a cream disc.
+                    // The figure stands on a disc, cream on the dark page so its outline shows.
                     .children(producer.map(|image| {
                         div()
                             .size(px(88.))
                             .flex_none()
                             .rounded_full()
-                            .when(theme.mode.is_dark(), |disc| disc.bg(theme.foreground))
-                            .child(img(image).size_full())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(if theme.mode.is_dark() {
+                                theme.foreground
+                            } else {
+                                theme.secondary
+                            })
+                            .child(img(image).size(px(72.)))
                     }))
                     .child(
                         div()

@@ -38,7 +38,7 @@ const PAD_Y: f32 = 24.;
 const TITLE_HEIGHT: f32 = 28. + 16.;
 const NOTICE_HEIGHT: f32 = 50. + 16.;
 /// The pause banner has a title and a sentence.
-const BANNER_HEIGHT: f32 = 66. + 16.;
+const BANNER_HEIGHT: f32 = 74.5 + 16.;
 /// How much of the room's top (the empty wall above the window) may be cut.
 const MAX_CROP: f32 = 0.13;
 /// The room art's wall and floor colours, and the floor's top edge in room pixels. They fill the
@@ -164,7 +164,13 @@ impl StudioView {
 
 impl StudioView {
     /// The title row with what runs, and a notice for what needs the director.
-    fn header(&self, counts: [usize; 2], cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
+    /// The alert is a one-line notice, or a banner with a title and a sentence (`true`).
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
+    fn header(
+        &self,
+        counts: [usize; 2],
+        cx: &Context<Self>,
+    ) -> (AnyElement, Option<(AnyElement, bool)>) {
         let theme = cx.theme();
         let state = self.state.read(cx);
         let needs_you = state.needs_you_count(cx);
@@ -203,24 +209,32 @@ impl StudioView {
             .child(page_title(words::STUDIO))
             .child(counts_row)
             .into_any_element();
-        let alert = if needs_you > 0 {
-            let text = state.needs_you_text(cx).unwrap_or_default();
-            let button = if needs_you > 1 || first.is_some() {
-                open_button(
-                    "studio-open-needs-you",
-                    words::OPEN_NEEDS_YOU,
-                    Screen::NeedsYou,
-                    &self.state,
+        let alert = if needs_you == 1 && first.is_none() {
+            // Only the agent tool is missing: the same banner as the department pages.
+            Some((
+                banner(
+                    Tone::Warning,
+                    IconName::TriangleAlert,
+                    words::NO_AGENT_TOOL,
+                    Some(words::WORK_CANNOT_START.to_owned()),
+                    theme,
                 )
-            } else {
-                open_button(
+                .id(ids::STUDIO_ALERT)
+                .role(Role::Alert)
+                .test_support()
+                .aria_label(words::NO_AGENT_TOOL)
+                .child(open_button(
                     "studio-open-settings",
                     words::OPEN_SETTINGS,
                     Screen::Settings,
                     &self.state,
-                )
-            };
-            Some(
+                ))
+                .into_any_element(),
+                true,
+            ))
+        } else if needs_you > 0 {
+            let text = state.needs_you_text(cx).unwrap_or_default();
+            Some((
                 notice(Tone::Warning, theme)
                     .id(ids::STUDIO_ALERT)
                     .role(Role::Alert)
@@ -234,23 +248,32 @@ impl StudioView {
                             .font_weight(FontWeight::MEDIUM)
                             .child(text),
                     )
-                    .child(button)
+                    .child(open_button(
+                        "studio-open-needs-you",
+                        words::OPEN_NEEDS_YOU,
+                        Screen::NeedsYou,
+                        &self.state,
+                    ))
                     .into_any_element(),
-            )
+                false,
+            ))
         } else {
             paused.map(|(title, body)| {
-                banner(
-                    Tone::Neutral,
-                    IconName::Clock,
-                    title.clone(),
-                    Some(body.clone()),
-                    theme,
+                (
+                    banner(
+                        Tone::Neutral,
+                        IconName::Clock,
+                        title.clone(),
+                        Some(body.clone()),
+                        theme,
+                    )
+                    .id(ids::STUDIO_ALERT)
+                    .role(Role::Alert)
+                    .test_support()
+                    .aria_label(format!("{title}. {body}"))
+                    .into_any_element(),
+                    true,
                 )
-                .id(ids::STUDIO_ALERT)
-                .role(Role::Alert)
-                .test_support()
-                .aria_label(format!("{title}. {body}"))
-                .into_any_element()
             })
         };
         (title, alert)
@@ -289,7 +312,6 @@ impl Render for StudioView {
                 _ => {}
             }
         }
-        let needs_you_shown = state.needs_you_count(cx) > 0;
         let (title, alert) = self.header(counts, cx);
 
         // The room fills the page width. When the window is short, the empty wall above the
@@ -298,18 +320,19 @@ impl Render for StudioView {
         let room_w = f32::from(room_layer.width);
         let room_h = f32::from(room_layer.height);
         let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD_X;
-        let above = TITLE_HEIGHT
-            + match (&alert, needs_you_shown) {
-                (None, _) => 0.,
-                (Some(_), true) => NOTICE_HEIGHT,
-                (Some(_), false) => BANNER_HEIGHT,
-            };
+        let (above, scale_above) = match &alert {
+            None => (TITLE_HEIGHT, TITLE_HEIGHT),
+            Some((_, false)) => (TITLE_HEIGHT + NOTICE_HEIGHT, TITLE_HEIGHT + NOTICE_HEIGHT),
+            // A taller banner cuts more wall, so the figures keep the size they have with a notice.
+            Some((_, true)) => (TITLE_HEIGHT + BANNER_HEIGHT, TITLE_HEIGHT + NOTICE_HEIGHT),
+        };
         let free_h = f32::from(viewport.height) - 2. * PAD_Y - above;
+        let scale_h = f32::from(viewport.height) - 2. * PAD_Y - scale_above;
         let scale = (free_w / room_w)
-            .min(free_h / (room_h * (1. - MAX_CROP)))
+            .min(scale_h / (room_h * (1. - MAX_CROP)))
             .max(0.1);
         let (room_width, full_height) = (room_w * scale, room_h * scale);
-        let crop = (full_height - free_h).clamp(0., full_height * MAX_CROP);
+        let crop = (full_height - free_h).max(0.);
         let room_height = full_height - crop;
         // The frame has the same width in every state; the room is centred in it.
         let frame_width = free_w.max(room_width);
@@ -324,8 +347,6 @@ impl Render for StudioView {
             .flex_none()
             .overflow_hidden()
             .rounded_lg()
-            .border_1()
-            .border_color(theme.input)
             .bg(gpui_kit::rgb(FLOOR))
             .child(
                 div()
@@ -362,9 +383,33 @@ impl Render for StudioView {
                     .top_0()
                     .left_0()
                     .size_full()
+                    .rounded_lg()
                     .bg(theme.background.opacity(0.6)),
             );
         }
+        // Clipping is square, so a ring in the page colour covers what shows past the round
+        // corners: its inner edge has the frame's radius. The edge then goes over every layer.
+        frame = frame.child(
+            div()
+                .absolute()
+                .top(px(-8.))
+                .left(px(-8.))
+                .w(px(frame_width + 16.))
+                .h(px(frame_height + 16.))
+                .rounded(px(16.))
+                .border(px(8.))
+                .border_color(theme.background),
+        );
+        frame = frame.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.input),
+        );
 
         for (slot, (&department, (status, tone))) in DEPARTMENTS.iter().zip(&statuses).enumerate() {
             let paused = status.line.starts_with(words::PAUSED);
@@ -449,7 +494,7 @@ impl Render for StudioView {
             .flex_col()
             .gap_4()
             .child(div().w(px(frame_width)).child(title))
-            .children(alert.map(|alert| div().w(px(frame_width)).child(alert)))
+            .children(alert.map(|(alert, _)| div().w(px(frame_width)).child(alert)))
             .child(frame)
             .into_any_element()
     }
@@ -461,24 +506,47 @@ fn state_mark(
     paused: bool,
     theme: &gpui_kit::component::theme::Theme,
 ) -> Option<gpui_kit::Div> {
+    let dark = theme.mode.is_dark();
+    // Light amber is too pale on the floor, so the pause mark uses a deeper amber in light mode.
+    let amber = if dark {
+        theme.warning
+    } else {
+        gpui_kit::hsla(theme.warning.h, theme.warning.s, 0.32, 1.)
+    };
     let (icon, fill, colour) = match character {
         CharacterState::Idle => return None,
-        CharacterState::Waiting if paused => (IconName::Pause, theme.popover, theme.warning),
-        CharacterState::Waiting => (IconName::Inbox, theme.danger, theme.danger_foreground),
-        CharacterState::Working => (IconName::Ellipsis, theme.primary, theme.primary_foreground),
-        CharacterState::Done => (IconName::Check, theme.popover, theme.primary),
+        CharacterState::Waiting if paused => (None, theme.popover, amber),
+        CharacterState::Waiting => (Some(IconName::Inbox), theme.danger, theme.danger_foreground),
+        CharacterState::Working => (
+            Some(IconName::Ellipsis),
+            theme.primary,
+            theme.primary_foreground,
+        ),
+        CharacterState::Done => (Some(IconName::Check), theme.popover, theme.primary),
     };
-    let edge = if fill == theme.popover { colour } else { fill };
-    Some(
-        div()
-            .size(px(MARK_SIZE))
-            .rounded_full()
-            .border_2()
-            .border_color(edge)
-            .bg(fill)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Icon::new(icon).size(px(14.)).text_color(colour)),
-    )
+    let edge = if fill != theme.popover && dark {
+        // A light ring keeps a filled mark apart from the dimmed room.
+        theme.foreground
+    } else if fill == theme.popover {
+        colour
+    } else {
+        fill
+    };
+    let mark = div()
+        .size(px(MARK_SIZE))
+        .rounded_full()
+        .border_2()
+        .border_color(edge)
+        .bg(fill)
+        .flex()
+        .items_center()
+        .justify_center();
+    Some(match icon {
+        Some(icon) => mark.child(Icon::new(icon).size(px(14.)).text_color(colour)),
+        // Two solid bars: the pause sign.
+        None => mark
+            .gap(px(3.))
+            .child(div().w(px(3.)).h(px(10.)).rounded_sm().bg(colour))
+            .child(div().w(px(3.)).h(px(10.)).rounded_sm().bg(colour)),
+    })
 }

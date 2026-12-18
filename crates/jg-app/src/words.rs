@@ -91,7 +91,7 @@ pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
 
 // Needs you.
 pub const DECISIONS: &str = "Decisions";
-pub const FILES_TO_FIX: &str = "Files to fix";
+pub const FIX_SECTION: &str = "To fix";
 pub const APPROVALS: &str = "To approve";
 pub const APPROVE_NEXT: &str = "Read the problems, then approve the task";
 pub const OPEN_TASKS: &str = "Open Tasks";
@@ -115,12 +115,17 @@ pub const TASK: &str = "Task";
 pub const TASK_UNREADABLE: &str = "The studio cannot read this task";
 pub const DEPARTMENT_UNKNOWN: &str = "Department unknown";
 pub const DECISION: &str = "Decision";
+pub const TASK_UNREADABLE_SENTENCE: &str =
+    "The studio cannot read this task, so no one can work on it.";
+pub const TASK_WAITS_MISSING: &str =
+    "It waits for a task that is not in this game, so it cannot start.";
 pub const TASK_BROKEN: &str = "The studio cannot work on this task until its file is fixed.";
 pub const DECISION_BROKEN: &str = "The studio cannot use this decision until its file is fixed.";
 pub const RIGHTS_RECORD: &str = "A usage-rights record";
 pub const RECORD_UNREADABLE: &str = "usage-rights record cannot be read";
 pub const RECORDS_UNREADABLE: &str = "usage-rights records cannot be read";
-pub const RIGHTS_RECORD_BROKEN: &str = "The studio cannot tell whether one file may be sold.";
+pub const RIGHTS_RECORD_BROKEN: &str =
+    "Its file cannot be checked until the record is fixed. Needs you says which one.";
 pub const WORK_LOG: &str = "A work log";
 pub const WORK_LOG_BROKEN: &str = "Part of the studio's work history cannot be read.";
 pub const NO_RECORD_SENTENCE: &str = "Nobody recorded where this file came from.";
@@ -159,8 +164,9 @@ pub const IN_THE_GAME: &str = "In the game";
 pub const NO_GAME_FILES_YET: &str = "No files are in the game yet. Source files are not sold.";
 pub const SOURCE_FILES: &str = "Source files";
 pub const SOURCE_ONLY: &str = "Source only";
-pub const SOURCE_NOTE: &str = "Source file. It does not go in the game.";
+pub const SOURCE_NOTE: &str = "These files do not go in the game, so they cannot block a sale.";
 pub const FILE_TO_FIX: &str = "File to fix";
+pub const TASK_TO_FIX: &str = "Task to fix";
 pub const TO_FIX: &str = "to fix";
 pub const FIX_TEXT: &str = "Needs you says what is wrong.";
 pub const RIGHTS_RECORD_NAME: &str = "Usage-rights record";

@@ -43,7 +43,7 @@ impl RenderOnce for NeedsYouView {
             (words::AGENT_TOOL, Vec::new()),
             (words::DECISIONS, Vec::new()),
             (words::APPROVALS, Vec::new()),
-            (words::FILES_TO_FIX, Vec::new()),
+            (words::FIX_SECTION, Vec::new()),
             (words::BLOCKED_FROM_SALE, Vec::new()),
         ];
         if no_tool {
@@ -91,7 +91,15 @@ impl RenderOnce for NeedsYouView {
                             },
                             div().child(task.title.clone()),
                             format!("{verdict}."),
-                            (tone, Some(words::APPROVE_NEXT)),
+                            // A file to approve is good news unless the second opinion failed it.
+                            (
+                                if tone == Tone::Danger {
+                                    tone
+                                } else {
+                                    Tone::Good
+                                },
+                                Some(words::APPROVE_NEXT),
+                            ),
                             &theme,
                         )
                         .child(
@@ -130,22 +138,22 @@ impl RenderOnce for NeedsYouView {
                                 .mt_1()
                                 .flex()
                                 .items_center()
-                                .justify_end()
                                 .gap_3()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(words::NEEDS_AGENTS),
-                                )
                                 .child(open_button(
                                     format!("approval-open-{}", task.id),
                                     words::OPEN_TASKS,
                                     Screen::Tasks,
                                     &self.state,
                                 ))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_right()
+                                        .text_color(theme.muted_foreground)
+                                        .child(words::NEEDS_AGENTS),
+                                )
                                 .child(
                                     Button::new(SharedString::from(format!(
                                         "approval-approve-{}",
@@ -349,9 +357,8 @@ fn footer(next: Option<&'static str>, button: Option<Button>, theme: &Theme) -> 
 fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     if path.starts_with(".jamgoblin/tasks/") {
         Some((words::OPEN_TASKS, Screen::Tasks))
-    } else if path.starts_with(".jamgoblin/rights/") {
-        Some((words::OPEN_USAGE_RIGHTS, Screen::Rights))
     } else if path.starts_with(".jamgoblin/") {
+        // A broken usage-rights record shows nowhere else, so there is no screen to open.
         None
     } else {
         Some((words::OPEN_ASSETS, Screen::Assets))
@@ -420,31 +427,30 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                     ),
             )
     });
+    // The same grid as the problem cards: the icon in a column of its own.
     card(theme)
         .id(SharedString::from(ids::decision(decision.id)))
+        .relative()
         .flex()
         .flex_col()
-        .px_5()
-        .py_4()
+        .pl(px(44.))
+        .pr_4()
+        .py_3()
         .gap_3()
         .role(Role::Group)
         .test_support()
         .aria_label(decision.title.clone())
         .child(
+            div().absolute().left(px(16.)).top(px(14.)).child(
+                Icon::new(IconName::Signpost)
+                    .size(px(16.))
+                    .text_color(theme.primary),
+            ),
+        )
+        .child(
             div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(
-                    Icon::new(IconName::Signpost)
-                        .size(px(16.))
-                        .text_color(theme.primary),
-                )
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(decision.title.clone()),
-                ),
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(decision.title.clone()),
         )
         .child(
             div().text_color(theme.muted_foreground).child(

@@ -321,12 +321,18 @@ fn clock(time: std::time::Duration) -> String {
 impl Render for AssetsView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (assets, to_fix) = self.state.read(cx).project.as_ref().map_or_else(
-            || (Vec::new(), Vec::new()),
+        let (assets, to_fix, effects) = self.state.read(cx).project.as_ref().map_or_else(
+            || (Vec::new(), Vec::new(), Vec::new()),
             |project| {
-                let snapshot = &project.read(cx).snapshot;
+                let project = project.read(cx);
+                let snapshot = &project.snapshot;
                 let to_fix = snapshot.checks.iter().map(|check| check.file.clone());
-                (snapshot.assets.clone(), to_fix.collect())
+                // What is wrong with each file, so one file to fix can be named in the banner.
+                let effects = snapshot
+                    .checks
+                    .iter()
+                    .map(|check| (check.file.clone(), project.check_words(check).1));
+                (snapshot.assets.clone(), to_fix.collect(), effects.collect())
             },
         );
         self.to_fix = to_fix;
@@ -389,21 +395,31 @@ impl Render for AssetsView {
                 )),
             );
         }
-        let fix = assets
+        let fix: Vec<&AssetEntry> = assets
             .iter()
             .filter(|asset| self.to_fix.contains(&asset.media))
-            .count();
-        if fix > 0 {
+            .collect();
+        if !fix.is_empty() {
+            let (title, body) = match fix.as_slice() {
+                [one] => (
+                    format!("{}: {}", file_name(&one.media), words::FILE_TO_FIX),
+                    effects
+                        .iter()
+                        .find(|(file, _)| *file == one.media)
+                        .map_or(words::FIX_TEXT, |(_, effect)| *effect)
+                        .to_owned(),
+                ),
+                _ => (
+                    format!("{} {} {}", fix.len(), words::KIND_FILE[1], words::TO_FIX),
+                    words::FIX_TEXT.to_owned(),
+                ),
+            };
             page = page.child(
                 banner(
                     Tone::Warning,
                     IconName::TriangleAlert,
-                    format!(
-                        "{fix} {} {}",
-                        words::KIND_FILE[usize::from(fix > 1)],
-                        words::TO_FIX
-                    ),
-                    Some(words::FIX_TEXT.to_owned()),
+                    title,
+                    Some(body),
                     &theme,
                 )
                 .max_w(px(CONTENT_WIDTH))

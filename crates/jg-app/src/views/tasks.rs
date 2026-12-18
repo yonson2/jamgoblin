@@ -235,6 +235,7 @@ impl Render for TasksView {
             }
         }
         let theme = cx.theme().clone();
+        let no_tool = self.state.read(cx).tools.none_found();
         let title = div()
             .px(px(PAD_X))
             .pt_6()
@@ -246,7 +247,14 @@ impl Render for TasksView {
                 chip(line, Tone::Warning, &theme)
                     .id("tasks-paused")
                     .text_color(theme.muted_foreground)
-            }));
+            }))
+            .when(no_tool, |title| {
+                title.child(
+                    chip(words::NO_AGENT_TOOL, Tone::Warning, &theme)
+                        .id("tasks-no-tool")
+                        .text_color(theme.muted_foreground),
+                )
+            });
         if self.columns.iter().all(Vec::is_empty) {
             return div().size_full().flex().flex_col().child(title).child(
                 div().flex_1().flex().child(if decision_waits {

@@ -22,7 +22,7 @@ pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     // With no tool at all, installing one is the only next step, so its buttons are filled.
     let missing = tools.none_found();
-    let row = |runtime: &str, name: &str, maker: &str, label: String| {
+    let row = |runtime: &str, name: &str, maker: &str, label: String, first: bool| {
         div()
             .id(SharedString::from(ids::tool(runtime)))
             .role(Role::ListItem)
@@ -33,8 +33,9 @@ pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
             .gap_4()
             .px_4()
             .py_2p5()
-            .border_b_1()
-            .border_color(theme.border.opacity(0.6))
+            .when(!first, |row| {
+                row.border_t_1().border_color(theme.border.opacity(0.6))
+            })
             .child(
                 div()
                     .flex_1()
@@ -55,7 +56,7 @@ pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
             )
     };
     let mut list = card(theme).flex().flex_col();
-    for known in &KNOWN {
+    for (index, known) in KNOWN.iter().enumerate() {
         let status = tools.status_text(known.runtime);
         let label = format!("{}: {status}", known.name);
         let tool = tools.get(known.runtime);
@@ -90,7 +91,8 @@ pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
                     .into_any_element()
             }
         };
-        list = list.child(row(known.runtime, known.name, known.maker, label).child(state));
+        list =
+            list.child(row(known.runtime, known.name, known.maker, label, index == 0).child(state));
     }
     if !details {
         return list.into_any_element();
@@ -101,10 +103,9 @@ pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
             words::API_KEYS,
             words::ANY_PROVIDER,
             format!("{}: {}", words::API_KEYS, words::LATER_VERSION),
+            false,
         )
         .text_color(theme.muted_foreground)
-        .opacity(0.7)
-        .border_b_0()
         .child(
             div()
                 .text_xs()

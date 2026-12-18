@@ -146,13 +146,18 @@ pub fn pill(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
     } else {
         (tint(tone, theme, 0.16, 0.3), tint(tone, theme, 0.55, 0.85))
     };
+    let fill = if theme.mode.is_dark() && !matches!(tone, Tone::Neutral | Tone::Done) {
+        gpui_kit::hsla(color.h, color.s * 0.5, 0.17, 1.)
+    } else {
+        color.opacity(fill)
+    };
     div()
         .flex_none()
         .px_2()
         .rounded_full()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
-        .bg(color.opacity(fill))
+        .bg(fill)
         .border_1()
         .border_color(color.opacity(edge))
         .child(text.into())
@@ -170,6 +175,17 @@ pub fn card(theme: &Theme) -> Div {
 /// A tinted strip with a coloured edge: a notice inside a screen.
 pub fn notice(tone: Tone, theme: &Theme) -> Div {
     let color = tone.color(theme);
+    // A see-through tint turns olive on the green dark page, so dark fills are solid and dim.
+    let fill = if theme.mode.is_dark() && !matches!(tone, Tone::Neutral | Tone::Done) {
+        gpui_kit::hsla(color.h, color.s * 0.5, 0.17, 1.)
+    } else {
+        color.opacity(0.12)
+    };
+    // Light amber needs its full colour as an edge to be seen on the cream page.
+    let edge = match tone {
+        Tone::Warning if !theme.mode.is_dark() => 1.,
+        _ => tint(tone, theme, 0.6, 0.85),
+    };
     div()
         .flex()
         .items_center()
@@ -178,8 +194,8 @@ pub fn notice(tone: Tone, theme: &Theme) -> Div {
         .py_2()
         .rounded_lg()
         .border_1()
-        .border_color(color.opacity(tint(tone, theme, 0.6, 0.85)))
-        .bg(color.opacity(tint(tone, theme, 0.12, 0.3)))
+        .border_color(color.opacity(edge))
+        .bg(fill)
 }
 
 /// Tints are stronger on the dark page, or the colour of a state is lost. Grey stays light.

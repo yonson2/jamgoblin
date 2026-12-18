@@ -119,7 +119,7 @@ impl RenderOnce for DepartmentView {
                 } else {
                     Vec::new()
                 };
-                row(
+                let line = row(
                     ids::task(task.id),
                     format!("{}: {word}", task.title),
                     div()
@@ -131,15 +131,41 @@ impl RenderOnce for DepartmentView {
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(format!("{} {waits}", words::WAITS_FOR))
-                        }))
-                        .children(findings.into_iter().take(MAX_FINDINGS).map(|finding| {
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(finding)
                         })),
                     chip(shown, tone, &theme).text_color(theme.muted_foreground),
-                )
+                );
+                if findings.is_empty() {
+                    return line;
+                }
+                // The findings use the full width of the card, under the title and its status.
+                div()
+                    .child(line)
+                    .child(
+                        div()
+                            .px_4()
+                            .pb_3()
+                            .mt(px(-4.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .children(findings.into_iter().take(MAX_FINDINGS).enumerate().map(
+                                |(index, finding)| {
+                                    div()
+                                        .flex()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .w(px(16.))
+                                                .flex_none()
+                                                .child(format!("{}.", index + 1)),
+                                        )
+                                        .child(div().flex_1().min_w_0().child(finding))
+                                },
+                            )),
+                    )
+                    .into_any_element()
             })
             .collect();
 
@@ -229,33 +255,50 @@ impl RenderOnce for DepartmentView {
             if files.is_empty() {
                 continue;
             }
+            let to_fix = |asset: &AssetEntry| {
+                project
+                    .snapshot
+                    .checks
+                    .iter()
+                    .any(|check| check.file == asset.media)
+            };
+            // Source files are not sold, so their records only matter once. Say it once.
+            let source_note = files.iter().any(|asset| {
+                !asset.media.is_in("game") && asset.reason.is_some() && !to_fix(asset)
+            });
             assets.push(
                 div()
                     .px_4()
                     .pt_2()
                     .pb_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
-                    .child(group)
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(group),
+                    )
+                    .when(source_note, |header| {
+                        header.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(words::SOURCE_NOTE),
+                        )
+                    })
                     .into_any_element(),
             );
             for asset in files {
-                let to_fix = project
-                    .snapshot
-                    .checks
-                    .iter()
-                    .any(|check| check.file == asset.media);
+                let to_fix = to_fix(asset);
                 let (badge, tone) = asset_badge(asset, to_fix);
                 // A source file needs no action unless a check failed on it.
-                let note = if to_fix || asset.media.is_in("game") {
-                    asset
-                        .reason
-                        .as_ref()
-                        .map(|reason| format!("{}.", blocker_words(reason).0))
-                } else {
-                    asset.reason.as_ref().map(|_| words::SOURCE_NOTE.to_owned())
-                };
+                let note = asset
+                    .reason
+                    .as_ref()
+                    .filter(|_| to_fix || asset.media.is_in("game"))
+                    .map(|reason| format!("{}.", blocker_words(reason).0));
                 assets.push(row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),

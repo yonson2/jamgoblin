@@ -234,7 +234,14 @@ impl ProjectModel {
                 .find(|entry| entry.path == check.file)
                 .and_then(Entry::ok)
                 .map(|task| task.title.as_str());
-            (titled(words::TASK, title), words::TASK_BROKEN)
+            let effect = if title.is_none() {
+                words::TASK_UNREADABLE_SENTENCE
+            } else if check.problem.ends_with("which does not exist") {
+                words::TASK_WAITS_MISSING
+            } else {
+                words::TASK_BROKEN
+            };
+            (titled(words::TASK, title), effect)
         } else if path.starts_with(".jamgoblin/decisions/") {
             let title = self
                 .snapshot
@@ -661,6 +668,9 @@ pub fn kind_label(item: &NeedsYou<'_>) -> &'static str {
     match item {
         NeedsYou::Decision(_) => words::DECISION,
         NeedsYou::Approval(_) => words::APPROVALS,
+        NeedsYou::Check(check) if check.file.as_str().starts_with(".jamgoblin/tasks/") => {
+            words::TASK_TO_FIX
+        }
         NeedsYou::Check(_) => words::FILE_TO_FIX,
         NeedsYou::Blocked(_) => words::BLOCKED_FROM_SALE,
     }
