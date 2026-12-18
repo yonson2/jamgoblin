@@ -236,6 +236,7 @@ pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 /// The same, said once under the chat input.
 pub const NOTHING_RUNNING: &str = "Nobody is working right now";
 pub const WAIT_FOR_YOU: &str = "wait for you";
+pub const ARE_BLOCKED_FROM_SALE: &str = "are blocked from sale";
 pub const KIND_DECISION: [&str; 2] = ["decision", "decisions"];
 pub const KIND_APPROVAL: [&str; 2] = ["approval", "approvals"];
 pub const KIND_TASK: [&str; 2] = ["task", "tasks"];

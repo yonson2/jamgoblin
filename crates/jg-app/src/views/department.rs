@@ -33,6 +33,8 @@ use crate::words;
 
 /// Problems from a second opinion shown under a task; Needs you has the rest.
 const MAX_FINDINGS: usize = 3;
+/// One height with or without a button, so the first card does not move between departments.
+const SECTION_HEADER: f32 = 32.;
 
 #[derive(IntoElement)]
 pub struct DepartmentView {
@@ -50,6 +52,10 @@ impl RenderOnce for DepartmentView {
         let department = self.department;
         let status = project.department_status(department, self.offset);
         let tone = status_tone(&status, project.department_state(department));
+        let task_to_fix = project
+            .department_needs_you(department)
+            .iter()
+            .any(|item| kind_label(item) == words::TASK_TO_FIX);
         let needs: Vec<AnyElement> = project
             .department_needs_you(department)
             .iter()
@@ -95,19 +101,12 @@ impl RenderOnce for DepartmentView {
                         verdict_tone(verdict),
                     )
                 } else {
+                    // The header and the run say until when; the row says only the state.
                     match (column, project.task_run(task)) {
-                        (Column::Active, Some(run)) => match (run.summary.state, run.summary.until)
-                        {
-                            (RunState::Paused, Some(until)) => (
-                                format!(
-                                    "{} {}",
-                                    words::PAUSED_UNTIL,
-                                    clock_time(until, self.offset)
-                                ),
-                                Tone::Warning,
-                            ),
-                            (state, _) => (run_state_word(state).to_owned(), run_tone(Some(state))),
-                        },
+                        (Column::Active, Some(run)) => (
+                            run_state_word(run.summary.state).to_owned(),
+                            run_tone(Some(run.summary.state)),
+                        ),
                         _ => (word.to_owned(), column_tone(column)),
                     }
                 };
@@ -396,6 +395,7 @@ impl RenderOnce for DepartmentView {
                     .gap_2()
                     .child(
                         div()
+                            .h(px(SECTION_HEADER))
                             .flex()
                             .items_center()
                             .justify_between()
@@ -462,7 +462,10 @@ impl RenderOnce for DepartmentView {
             (words::ASSETS, assets, asset_count, true),
         ] {
             if items.is_empty() {
-                empty.push(title.to_lowercase());
+                // A task to fix shows in Needs you, so the page does not say there are no tasks.
+                if !(task_to_fix && title == words::TASKS) {
+                    empty.push(title.to_lowercase());
+                }
             } else {
                 let action = (approvals && title == words::TASKS).then(|| {
                     open_button(
@@ -524,6 +527,7 @@ fn section(
         .gap_2()
         .child(
             div()
+                .h(px(SECTION_HEADER))
                 .flex()
                 .items_center()
                 .justify_between()

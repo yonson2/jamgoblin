@@ -82,7 +82,9 @@ impl RenderOnce for FirstRunView {
                                     .child(words::WELCOME),
                             )
                             .child(
+                                // Narrow enough that the last line is not one word.
                                 div()
+                                    .max_w(px(360.))
                                     .text_color(theme.muted_foreground)
                                     .child(words::WELCOME_TEXT),
                             ),
