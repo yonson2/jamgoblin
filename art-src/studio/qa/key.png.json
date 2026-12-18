@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Character model sheet for 3D modelling of a NEW goblin: the same species as the goblin in the reference image, but a clearly DIFFERENT individual, the way two members of one species differ. Keep only the species traits: a big head, long ears with real thickness, big dark glossy eyes, chunky mitten hands with a separate thumb, big soft feet, a friendly face. Change the individual traits as described below: skin tone, body build and height, face shape, ears, nose, teeth and hair. Do NOT copy the reference goblin's face, body, skin colour, hair or apron. Draw only the new character. Rendered as a clean stylised 3D toon render (soft clay-like toon shading, like a modern animated-film character model sheet) with ABSOLUTELY NO outlines: no black or dark contour lines, no ink lines, no line art anywhere; every edge is defined only by colour and soft shading. Full body, front view, centred, symmetrical A-pose: arms straight and angled down about 45 degrees away from the body, hands open with fingers together, palms facing the body, legs straight and slightly apart, feet flat. Friendly calm expression. Nothing in the hands. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Individual: an older goblin with muted grey-sage skin (#8fb5a5); small and a little hunched, shorter than the reference; a square face with soft jowls, big bushy white eyebrows and a small white goatee; big round ears that stand upright, with small tufts of white hair at the tips; a long bulbous nose; a closed, wise smile with no teeth showing; the hair is hidden under the hat. Outfit: a small round bowler hat in dark ink brown (#392529), a slate-blue (#4a6274) waistcoat with small buttons over a cream (#fef5ed) shirt with the sleeves rolled to the elbows, and a dark ink brown (#392529) bow tie; one small glossy berry-magenta jam smudge on one shirt cuff. No magnifying glass in this image.",
+  "cost": "0.0539",
+  "created": "2026-12-18T13:17:29Z",
+  "sources": [
+    "art-src/brand/pec/round-d/turnaround-noline-1.png"
+  ],
+  "content_hash": "6bc673307b1dc0add0f1c4718539848b43803f9160d88d2de189c9405ee37786"
+}

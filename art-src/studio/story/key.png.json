@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Character model sheet for 3D modelling of a NEW goblin: the same species as the goblin in the reference image, but a clearly DIFFERENT individual, the way two members of one species differ. Keep only the species traits: a big head, long ears with real thickness, big dark glossy eyes, chunky mitten hands with a separate thumb, big soft feet, a friendly face. Change the individual traits as described below: skin tone, body build and height, face shape, ears, nose, teeth and hair. Do NOT copy the reference goblin's face, body, skin colour, hair or apron. Draw only the new character. Rendered as a clean stylised 3D toon render (soft clay-like toon shading, like a modern animated-film character model sheet) with ABSOLUTELY NO outlines: no black or dark contour lines, no ink lines, no line art anywhere; every edge is defined only by colour and soft shading. Full body, front view, centred, symmetrical A-pose: arms straight and angled down about 45 degrees away from the body, hands open with fingers together, palms facing the body, legs straight and slightly apart, feet flat. Friendly calm expression. Nothing in the hands. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Individual: jade-teal skin (#4fbfa6); tall and pear-shaped, with narrow shoulders and round hips, taller than the reference; a heart-shaped face with full cheeks and dimples; very long ears that sweep straight back from the head like swept-back wings; a small snub nose; one chipped front tooth in a warm smile; dark teal hair gathered into a high top-knot bun with a white feather quill pushed through the bun. Outfit: a mustard-ochre (#d9a441) hooded cape worn with the hood down, closed at the neck with a wooden toggle, over a long cream (#f6ebe0) tunic, and a long knitted teal (#08896b) scarf wrapped once around the neck with both ends hanging; one small glossy berry-magenta jam fingerprint on the edge of the cape. No book in this image.",
+  "cost": "0.0539",
+  "created": "2026-12-18T13:16:49Z",
+  "sources": [
+    "art-src/brand/pec/round-d/turnaround-noline-1.png"
+  ],
+  "content_hash": "e6f7689499011e62b24c1c2a3d31b3548e0273bab441b0cd08eaf5d4facbb054"
+}
