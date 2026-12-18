@@ -1,7 +1,7 @@
 # The studio characters
 
 * **Date:** 2026-12-18
-* **Status:** draft briefs for step 6c. The owner approves each character's key image on a review page.
+* **Status:** briefs for steps 6c and 6d. The owner approves each character's key image on a review page.
 
 The six department characters are one goblin species ([pec.md](../brand/pec.md)). Pec, the producer, is one
 of them. Each character is a different individual, with its own outfit, its own props and one outfit colour,
@@ -17,7 +17,7 @@ so it reads at 192 points in the studio.
 - **Look:** the soft clay-and-vinyl toy style of [style.md](style.md). No outline in any 3D reference.
 - **Jam:** glossy berry-magenta appears only as jam: at most one small jam touch per character. No magenta cloth.
 - **Head shape:** each character has one shape on the head that no other character has, so the silhouettes
-  differ: Pec's bare hair tuft, a beret, a shaggy mop, a beanie.
+  differ: Pec's bare hair tuft, a beret, a shaggy mop, a beanie, a top-knot bun with a quill, a bowler hat.
 - **Props:** made as separate parts, so the body rigs cleanly. The key image and the turnaround show
   nothing in the hands.
 - **Do not:** standard goblin green, gold, loot, weapons, claws, menacing teeth, text or logos.
@@ -38,8 +38,15 @@ so it reads at 192 points in the studio.
 
 ## Step 6d
 
-| Department | Head shape | Outfit | Props |
-|---|---|---|---|
-| Producer | Pec's hair tuft | Pec's apron | Jam jar (already designed) |
-| Story | To brief | To brief | Book or scroll |
-| Second opinion | To brief | To brief | Magnifying glass |
+Pec, the producer, keeps the existing model. Art, Audio and Code come from the pilot. Two new characters:
+
+| Department | Skin | Build | Face | Ears | Nose, teeth, hair |
+|---|---|---|---|---|---|
+| Story | Jade teal `#4fbfa6` | Tall and pear-shaped: narrow shoulders, round hips | Heart-shaped face, full cheeks, dimples | Very long, sweep straight back like swept wings | Small snub nose, one chipped front tooth, dark teal hair in a high top-knot bun |
+| Second opinion | Muted grey-sage `#8fb5a5` (an older goblin) | Small, a little hunched | Square face with soft jowls, bushy white eyebrows, a small white goatee | Big, round, upright, white tufts at the tips | Long bulbous nose, no teeth shown (a closed, wise smile), hair hidden by the hat |
+
+| Department | Head shape | Outfit | Outfit colour | Jam touch | Props (separate) |
+|---|---|---|---|---|---|
+| Producer | Pec's hair tuft | Pec's apron | Pec's colours | Pec's jam | Jam jar (already designed) |
+| Story | Top-knot bun with a feather quill through it | Hooded cape with the hood down, closed with a wooden toggle, over a long tunic; a long knit scarf | Cape mustard ochre `#d9a441`, tunic cream `#f6ebe0`, scarf teal `#08896b` | A jam fingerprint on the cape edge | Open book |
+| Second opinion | Small round bowler hat | Waistcoat over a shirt with rolled sleeves, a bow tie | Hat and bow tie ink `#392529`, waistcoat slate blue `#4a6274`, shirt cream `#fef5ed` | A jam smudge on one shirt cuff | Magnifying glass |

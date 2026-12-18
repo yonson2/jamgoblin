@@ -1,0 +1,62 @@
+# Step 6c pilot: results
+
+* **Date:** 2026-12-18
+* **Status:** in progress. Art is built and measured. Audio and Code are building.
+
+## Pipeline
+
+1. `tools/art/image.py`: one key image per character (2 candidates, the owner picks one), then a turnaround
+   sheet from the picked key image. Model: `openai/gpt-image-2.6-sunburst` through OpenRouter.
+2. `tools/art/views.py` cuts the sheet into 4 views at one scale. The owner approves the sheet.
+3. Codex on GPT-6.3 Astra, high reasoning effort, builds the model, the rig and the 2 loops in Blender from the
+   4 views and [codex-brief.md](codex-brief.md), starting from Pec's body and rig. The owner runs Codex.
+4. `tools/art/blender/render.py` renders the sprite frames: 384 × 384, 12 frames per loop, the approved
+   sprite camera (orthographic, front, 15 degrees above horizontal).
+5. `tools/art/pilot.py` measures the result. The owner rates the model and the loops on a review page.
+
+No image-to-3D, rigging or motion-clip service is used.
+
+## Acceptance rule (design, Verification Plan)
+
+The pipeline goes ahead only if at least 2 of the 3 characters each get 2 approved loops, with 2 or fewer
+human fixes, at most 2 hours of agent time for each model and rig, at most 1 hour of agent time per loop,
+and within the $40 cap. A human fix is one hand edit by the owner or the implementer to a mesh, rig, script or
+frame before the loop is approved.
+
+## Metrics
+
+IoU is the overlap of the model's rest pose silhouette with each turnaround view (1.0 is a full match). The
+seam is the motion from frame 11 to frame 0 over the mean motion between neighbouring frames: near 1 or below is
+a clean loop, much more than 1 is a jump.
+
+| Character | IoU front | IoU left | IoU back | IoU right | Seam idle | Seam working | Render s/frame | Agent minutes (model, rig, loops) | Human fixes |
+|---|---|---|---|---|---|---|---|---|---|
+| Art | 0.898 | 0.851 | 0.880 | 0.820 | 0.61 | 0.94 | 1.99 | 28 | open |
+| Audio | | | | | | | | | |
+| Code | | | | | | | | | |
+
+Reference: Pec, built in the same way before the pilot, scores 0.927, 0.865, 0.911 and 0.868 with the same tool.
+
+## Cost
+
+Images only. Step 6c spend: $1.83 of the $40 cap, for the key images, the turnarounds and the prop sheets of
+all 3 characters (about $0.61 for each character). Codex runs on the owner's subscription, with no API spend.
+
+## Owner ratings
+
+| Character | Model | Idle | Working | Notes |
+|---|---|---|---|---|
+| Art | | | | Owner, 2026-12-18: idle arms could be more natural. |
+
+## Notes by character
+
+### Art
+
+- Codex built the model, the rig and both loops in about 20 minutes, then revised the hands and feet in about
+  8 minutes. It ran `render.py` and `pilot.py` itself. Its record is in
+  [art-src/studio/art/NOTES.md](../../art-src/studio/art/NOTES.md).
+- Differences from the sheet: the skin is more saturated, the ears hang over the face in the side views, and
+  the beret sits lower. The rest pose keeps Pec's joint loops, so the fingers are more curled.
+- The idle arms stay in the A-pose. As a separate test, a Fable 5.2 agent (high effort) edits only the idle
+  arms, through a script, to see if a Claude model can make small Blender animation edits. The design keeps
+  Claude models out of 3D builds; this test does not change that unless the owner decides so.
