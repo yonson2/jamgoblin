@@ -1,0 +1,10 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/art/build.py",
+  "prompt": "Art, left rest view",
+  "created": "2026-12-18T11:59:55Z",
+  "sources": [
+    "art-src/studio/art/art.blend"
+  ],
+  "content_hash": "0266e7a1fafb3e10f991aa5a769b847ef66e13b34942c1ed8db6ae3328e29df2"
+}

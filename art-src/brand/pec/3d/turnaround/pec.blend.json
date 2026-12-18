@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/digits.py",
+  "prompt": "Pec with articulated fingers, thumbs and toes on the original body and idle rig",
+  "created": "2026-12-18T11:54:44Z",
+  "sources": [
+    "tools/art/blender/digits.py",
+    "art-src/brand/pec/round-d/turnaround-noline-1.png"
+  ],
+  "content_hash": "c0b794f9f1c8cb9b742ed6c90045e687815b877481bca1ee0fbca205446a0e25"
+}

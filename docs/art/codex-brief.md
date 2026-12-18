@@ -34,6 +34,8 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
    object `<C>_Prop_<name>`, for example `Art_Prop_Palette`: the pilot check hides these names, because the
    turnaround views show no props.
 6. **Topology:** quads, UV maps on every mesh, clean bone weights. Up to 4 bone weights per vertex.
+   Keep the two joints on each finger, thumb and toe. Fit them to the new proportions. Move each joint
+   alone and check that the other digits stay still. See `tools/art/blender/digits.py`.
 7. **Facing:** the character faces negative Y, as Pec does.
 8. **Collisions:** test a reach and a forward bend. Check that the cloth, the props and the hands do not pass
    through the body.

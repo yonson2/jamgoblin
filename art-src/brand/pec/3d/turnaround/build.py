@@ -1,12 +1,17 @@
 """Render Pec against Round D and verify the exported rig in background Blender."""
 
 import math
+import sys
 from pathlib import Path
 
 import bpy
 from mathutils import Matrix, Vector
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[4] / 'tools/art'))
+from blender.digits import check_digits, digits
+from common import rel, sidecar
+
 bpy.ops.wm.open_mainfile(filepath=str(HERE / 'pec.blend'))
 scene = bpy.context.scene
 scene.render.use_stamp_filename = False
@@ -146,6 +151,12 @@ def export():
     assert {obj.name.removesuffix('.001') for obj in loaded} == expected
     assert set(imported.data.bones.keys()) == bones
     assert all(obj.data.uv_layers for obj in loaded)
+    body = scene.objects['Pec_Body']
+    weighted = {g.group for v in body.data.vertices for g in v.groups if g.weight > .5}
+    for base, tip, parent, _ in digits():
+        for name, joint in [(base, parent), (tip, base)]:
+            assert imported.data.bones[name].parent.name == joint, name
+            assert body.vertex_groups[name].index in weighted, name
     lids = [obj.data.shape_keys for obj in loaded if obj.name.startswith('Pec_Lids.')]
     assert len(lids) == 2 and imported.animation_data.action.name == scene.name
     scene.frame_set(0)
@@ -164,6 +175,8 @@ def export():
     assert all(keys.key_blocks['Closed'].value == 0 for keys in lids)
     imported.data.pose_position = 'REST'
     print('Export verified', len(loaded), 'meshes', sum(len(o.data.polygons) for o in loaded), 'triangles')
+    sidecar(Path(path), 'jamgoblin', rel(Path(__file__)), 'Pec, rigged GLB with the idle loop',
+            sources=[HERE / 'pec.blend'])
     shoot('glb', 32)
 
 
@@ -173,6 +186,8 @@ for obj in meshes:
     weighted = {g.index for g in obj.vertex_groups if g.name in rig.data.bones}
     for v in obj.data.vertices:
         assert abs(sum(g.weight for g in v.groups if g.group in weighted) - 1) < .001, obj.name
+
+check_digits(rig, collection.objects['Pec_Body'])
 
 # Keep the original turnaround in the rest pose while exporting the full idle.
 idle = rig.animation_data.action

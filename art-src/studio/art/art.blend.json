@@ -1,0 +1,15 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/make_art.py",
+  "prompt": "Art, rigged painter with idle and working actions",
+  "created": "2026-12-18T11:59:34Z",
+  "sources": [
+    "art-src/brand/pec/3d/turnaround/pec.blend",
+    "tools/art/blender/digits.py",
+    "art-src/studio/art/key.png",
+    "art-src/studio/art/turnaround.png",
+    "art-src/studio/art/props.png",
+    "tools/art/make_art.py"
+  ],
+  "content_hash": "d861b22529a07d552b57bf5ff4a36f5ca7ae8a189734ec00c835e01004a4a357"
+}

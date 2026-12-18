@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/art/build.py",
+  "prompt": "Art idle, 12 frames at 12 fps",
+  "created": "2026-12-18T12:00:59Z",
+  "sources": [
+    "art-src/studio/art/art.blend",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "81688d4ee5cf6b6616e1709643c422f280613eeb2d8a9751fa30725f7117483e"
+}

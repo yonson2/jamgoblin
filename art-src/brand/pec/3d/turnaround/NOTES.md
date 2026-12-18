@@ -10,6 +10,10 @@ Compare [the four views](turnaround.png) with [Round D, sheet 1](../../round-d/t
 
 Select `Pec_Rig` in Pose Mode. Pause playback before you edit. Insert keyframes to keep your changes.
 
+- Each finger and toe has two joints. Rotate the first bone to bend the root. Rotate the tip bone to
+  bend the end. For example, use `index.R` and `index_tip.R` on the right hand. Use `toe_big.L` and
+  `toe_big_tip.L` on the left foot. The other names are `thumb`, `middle`, `little`, `toe_middle` and
+  `toe_outer`. Rotate on local X to curl. Each digit can also spread sideways.
 - Move `Gaze` across or up to point both eyes. Rotate `pupil.L` or `pupil.R` to adjust one eye.
 - Set the pupil bone's `Blink` property from 0 (open) to 1 (closed). Move `brow.L` and `brow.R` to adjust the expression.
 - Rotate `jaw` around its local X axis to open or narrow the grin. Move `smile.L` and `smile.R` to lift each corner. The tooth stays on the upper jaw.
@@ -24,9 +28,9 @@ Save your edits in Blender. Run this command from the repo root. It regenerates 
 blender -b --factory-startup --python-exit-code 1 -P art-src/brand/pec/3d/turnaround/build.py
 ```
 
-The script checks the quad faces, UV maps and bone weights. It imports the GLB and checks the blink, jaw, tongue and both smile corners. It then renders the rest pose. Compare the [GLB preview](renders/glb.png) with the [Blender preview](renders/quarter.png) under the same lights. The export uses less subdivision. The studio lights, fine surface texture and rig controls stay in Blender. The GLB stores the resulting motion.
+The script checks the quad faces, UV maps and bone weights. It moves each finger and toe joint alone and checks the other tips stay still. It imports the GLB and checks the joint hierarchy, skin weights, blink, jaw, tongue and both smile corners. It then renders the rest pose. Compare the [GLB preview](renders/glb.png) with the [Blender preview](renders/quarter.png) under the same lights. The export uses less subdivision. The studio lights, fine surface texture and rig controls stay in Blender. The GLB stores the resulting motion.
 
-The current GLB has 33 meshes, 52 bones and 143,936 triangles. The exporter keeps the four strongest bone weights per vertex and normalises them. Each tool and thumb has a separate bone. The other fingers move with the hand.
+The current GLB has 33 meshes, 78 bones and 143,936 triangles. The exporter keeps the four strongest bone weights per vertex and normalises them. Each tool has a separate bone. The hands and feet carry their 28 finger and toe bones.
 
 The pocket follows the spine. We tested the rest pose, the two profiles and a forward bend. Check the apron, straps and tools during larger movements.
 

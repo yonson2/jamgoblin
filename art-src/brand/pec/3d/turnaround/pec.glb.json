@@ -1,0 +1,10 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/brand/pec/3d/turnaround/build.py",
+  "prompt": "Pec, rigged GLB with the idle loop",
+  "created": "2026-12-18T11:57:26Z",
+  "sources": [
+    "art-src/brand/pec/3d/turnaround/pec.blend"
+  ],
+  "content_hash": "1eb4feb7e063718b098d379d2d64ea2e1b2049bca94823a4df6fe8a45742acc8"
+}
