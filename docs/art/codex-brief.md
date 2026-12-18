@@ -28,7 +28,9 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
    look like Pec in a new outfit.
 2. **Shape:** match the 4 views. Check the side and the back views early, not only the front.
 3. **Look:** soft clay-and-vinyl toy, no outline (style.md). Use the skin and outfit colours of characters.md, with
-   the style.md rule that 3D base colours are a little darker and more saturated than the 2D colours.
+   the style.md rule that 3D base colours are a little darker and more saturated than the 2D colours. At most
+   one glossy jam touch per character, props included; paint and other props are matte. Keep the head 35 to
+   45% of the height (crown to chin, no hat). Record the base colours (brief hex, material hex) in NOTES.md.
 4. **Cloth:** cloth has thickness (Solidify). Knit cloth gets a fine knit bump only, not modelled stitches.
 5. **Props:** separate objects, each with its own bone. Nothing is in the hands in the rest pose. Name each prop
    object `<C>_Prop_<name>`, for example `Art_Prop_Palette`: the pilot check hides these names, because the
@@ -45,18 +47,26 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
 - 12 frames at 12 fps, frames 0 to 11. The pose after frame 11 equals frame 0, and it is not rendered, so the
   loop closes with no repeated pose.
 - Motion must read at 192 points on screen: large, clear poses, not small twitches.
-- **Idle (all):** breathing, one blink, a small ear and hair follow-through.
+- **Idle (all):** breathing and a small ear and hair follow-through. No blink in the idle.
+- **Blink (all):** a copy of the idle with one blink added and nothing else changed. The app swaps its blink
+  frames into the idle every 3 to 5 seconds, so every frame without the blink must match the idle exactly.
 - **Working:**
-  - Art: holds the palette in the left hand, paints wide strokes in the air with the brush in the right hand.
+  - Art: holds the palette in the left hand, dips the brush into the palette, then paints one wide stroke
+    away from the face with the right hand.
   - Audio: nods to the beat, taps one foot, taps one headphone cup with one hand. The headphones stay around
     the neck.
   - Code: holds the open laptop on the left forearm, types with the right hand, looks at the screen.
-- Name the actions `<C>_Idle` and `<C>_Working`, for example `Art_Idle`.
+- **Every working loop shows contact:** the tool meets the prop or a surface, the action reads in silhouette
+  at 192 points, and no prop covers the face in any frame.
+- Name the actions `<C>_Idle`, `<C>_Blink` and `<C>_Working`, for example `Art_Idle`.
 
 ## Sprite camera (approved by the owner, 2026-12-18)
 
-Orthographic, facing the character's front, 15 degrees above horizontal. The whole body and props stay inside
-the frame in every frame of every loop. Render with the 4-light rig and the settings of style.md section 3.
+Orthographic, facing the character's front, 15 degrees above horizontal. All characters share one fixed scale
+and one ground line (style.md section 4), so `tools/art/blender/render.py` sets the camera; do not fit it to
+the character. The whole body and props must stay inside that frame in every frame of every loop: `render.py`
+stops with an error if they do not. Render with
+`blender -b <c>.blend --python-exit-code 1 -P tools/art/blender/render.py -- --loops <C>_Idle:idle,<C>_Working:working --blink <C>_Blink:idle --out tools/art/out/render/<c>`. Render with the 4-light rig and the settings of style.md section 3.
 
 ## Output
 

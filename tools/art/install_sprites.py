@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Copies approved loops from tools/art/out/render/<character>/<state>/ into crates/jg-app/assets/studio/, and
-updates manifest.toml and the loop sidecars (design file 44, step 7). Loops that are not named keep their files.
+updates manifest.toml and the loop sidecars (design file 44, step 7). Blink frames (`blink-NN.png`, from
+render.py --blink) are copied too and listed in the loop's `blink`. Loops that are not named keep their files.
 
 Usage: install_sprites.py CHARACTER [STATE...] [--fps 12]   (default: every state that render.py wrote)
 
@@ -54,6 +55,8 @@ def manifest_text(manifest: dict) -> str:
         for loop in character["loop"]:
             lines += ["", "[[character.loop]]", f'state = "{loop["state"]}"']
             lines += [f"{key} = {loop[key]}" for key in ("frames", "fps", "width", "height")]
+            if loop.get("blink"):
+                lines.append(f"blink = {loop['blink']}")
     return "\n".join(lines) + "\n"
 
 
@@ -71,7 +74,8 @@ def main() -> None:
     manifest = tomllib.loads(path.read_text())
     character = next(entry for entry in manifest["character"] if entry["id"] == c)
     for state in states:
-        frames = sorted((render / state).glob("*.png"))
+        frames = sorted((render / state).glob("[0-9][0-9].png"))
+        blinks = sorted((render / state).glob("blink-*.png"))
         if not frames:
             raise SystemExit(f"{render / state}: no frames")
         width, height = Image.open(frames[0]).size
@@ -80,10 +84,13 @@ def main() -> None:
         target.mkdir(parents=True)
         for index, frame in enumerate(frames):
             shutil.copyfile(frame, target / f"{index:02}.png")
-        (STUDIO / c / f"{state}.json").write_text(json.dumps(sidecar(c, state, frames), indent=2) + "\n")
+        for blink in blinks:
+            shutil.copyfile(blink, target / blink.name)
+        (STUDIO / c / f"{state}.json").write_text(json.dumps(sidecar(c, state, frames + blinks), indent=2) + "\n")
         loop = next(entry for entry in character["loop"] if entry["state"] == state)
-        loop.update(frames=len(frames), fps=opts.fps, width=width, height=height)
-        print(f"{c}/{state}: {len(frames)} frames, {width} x {height}")
+        loop.update(frames=len(frames), fps=opts.fps, width=width, height=height,
+                    blink=[int(blink.stem.split("-")[1]) for blink in blinks])
+        print(f"{c}/{state}: {len(frames)} frames, {len(blinks)} blink frames, {width} x {height}")
     path.write_text(manifest_text(manifest))
 
 

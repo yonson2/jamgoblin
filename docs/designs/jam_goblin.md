@@ -585,7 +585,7 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
     *   Each agent CLI, MCP server, Godot and Blender runs as its own process. The service kills whole process trees (process groups on Unix, Job Objects on Windows) on cancel or exit.
     *   Blender and the trailer render get an exclusive slot, so only one runs at a time.
     *   Committed transcripts grow the repository, on the `jamgoblin/runs` branch only. Streamed text pieces are not stored, only one message per turn. Expected size is under 1 MB per task; this is not measured yet.
-    *   The studio sprites have a memory budget for decoded frames (64 MiB), set in the sprite manifest and checked by `just check`.
+    *   The studio sprites have a memory budget for decoded frames (72 MiB), set in the sprite manifest and checked by `just check`.
 *   **Compatibility, rollout and rollback**
     *   The app and the service ship together with the same version. The socket name carries the build version, and from M2 each build's service runs from its own versioned folder, so an update starts a new service next to the old one. The old service is drained, not killed.
     *   `jamgoblin.toml` carries `schema_version`. Version 0 (M1) is unstable and has no migration. From version 1, a newer app migrates a project forward only in its own commit, so a rollback is `git revert`. An older app refuses to open a newer project and names the version it needs.
@@ -1427,14 +1427,15 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - **Repaint.** It asks for a repaint at the manifest's fps, only while the character is visible and the clock is not pinned.
       - **State change.** On a state change, it finishes the current loop and then switches, so no loop is cut in the middle. When the clock is pinned, or "reduce motion" is on, it switches at once.
       - **Reduce motion.** With "reduce motion" on (the app setting in file 36), it shows frame 0 (`00.png`) of each loop only.
+      - **Blink (owner, 2026-12-18).** The idle loop has no blink. About one loop in 4, at gaps of 3, 4 and 5 loops, is a blink cycle: frames listed in the loop's `blink` show `blink-NN.png` instead of `NN.png`. Each character has its own offset, so the characters do not blink together. Reduce motion never blinks.
     - **`sprites.rs`:**
       - **Manifest.** It loads `crates/jg-app/assets/studio/manifest.toml` (schema in file 44).
-      - **Decoding.** It keeps decoded only the current loop of each visible character. When a state change is pending, it decodes the next loop while the current one finishes, for one character at a time, then releases the old loop.
-      - **Budget formula:** (current loops of all characters) + (1 next loop) + (room layers) ≤ `decoded_budget_mib`.
-        - With the final art, each frame is 384 × 384 RGBA, 0.5625 MiB, so the current loops take 6 × 12 × 0.5625 = 40.5 MiB.
+      - **Decoding.** It keeps decoded only the current loop of each visible character, with its blink frames. When a state change is pending, it decodes the next loop while the current one finishes, for one character at a time, then releases the old loop.
+      - **Budget formula:** (current loops of all characters) + (1 next loop) + (room layers) ≤ `decoded_budget_mib`. A loop counts its frames plus its blink frames.
+        - With the final art, each frame is 384 × 384 RGBA, 0.5625 MiB, so 12-frame loops take 6 × 12 × 0.5625 = 40.5 MiB.
         - One next loop takes 6.75 MiB.
         - The room is a background and up to 3 layers at 1024 × 768 RGBA, 12 MiB.
-        - The total is about 59 MiB, under the 64 MiB budget.
+        - The total is about 59 MiB. With up to 3 blink frames in each idle, it is about 71 MiB, so the budget is 72 MiB (owner, 2026-12-18; it was 64 MiB).
       - **The budget test** (`crates/jg-app/tests/sprite_budget.rs`, part of `just test`) computes this worst case from the manifest, and fails if it is above the budget.
 
 #### 42. `./crates/jg-app/src/views/` (Create: `mod.rs`, `root.rs`, `nav.rs`, `department.rs`, `chat.rs`, `needs_you.rs`, `tasks.rs`, `assets.rs`, `rights.rs`, `settings.rs`, `first_run.rs`)
@@ -1486,9 +1487,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - `<character>/<state>/NN.png`: 6 characters × 4 states × 12 frames, 288 frames. The frames are transparent PNG, 384 × 384, shown at 192 × 192 points (2 pixels per point on Retina);
       - one sidecar per loop (`<character>/<state>.json`), in the `Sidecar` format, written by `install_sprites.py`. This is the one exception to the `<media file name>.json` rule (file 19). Its `sources` list the files in `./art-src/studio/<character>/` that the loop was rendered from: the key image, the GLB, the rigged FBX and the `.blend`.
     - **`manifest.toml` schema:**
-      - top level: `decoded_budget_mib = 64`;
+      - top level: `decoded_budget_mib = 72`;
       - `[room]`: `layers`, a list of tables with `file`, `width` and `height` (pixels);
-      - `[[character]]`: `id` (a department), `display_size` (points) and `anchor` (`[x, y]` in pixels), with `[[character.loop]]` tables, each with `state`, `frames`, `fps`, `width` and `height`.
+      - `[[character]]`: `id` (a department), `display_size` (points) and `anchor` (`[x, y]` in pixels), with `[[character.loop]]` tables, each with `state`, `frames`, `fps`, `width`, `height` and an optional `blink` (a list of frame numbers that have a `blink-NN.png` version).
 
       The budget formula of file 41 uses these fields. Each loop takes `frames × width × height × 4` bytes. A later change to 24 fps or to a new size is a data change, checked by the budget test.
     - **Placeholders.** Until step 6d lands, the folder holds the placeholders from `tools/art/placeholder.py`, in the same format:
@@ -1594,6 +1595,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - each loop has 12 distinct frames, 0 to 11. The pose that would come after frame 11 equals frame 0, and it is not rendered, so the loop closes with no repeated pose.
       - **`render.py`:** renders each loop with these settings:
         - a fixed orthographic sprite camera, facing the character's front, 15 degrees above horizontal (owner, 2026-12-18);
+        - one scale and one ground line for every character, so relative heights show; it stops if a mesh leaves the frame (owner, 2026-12-18);
+        - with `--blink`, the blink action too, keeping only the frames that differ from the idle as `blink-NN.png`;
         - the shared 4-light rig from `style.md`;
         - transparent film;
         - 384 × 384 frames, 12 per loop;

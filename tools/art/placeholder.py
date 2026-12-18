@@ -19,7 +19,7 @@ FRAMES = 2
 FPS = 2
 DISPLAY_SIZE = 192
 ROOM = (1024, 768)
-BUDGET_MIB = 64
+BUDGET_MIB = 72
 CREATED = "2026-12-17T00:00:00Z"
 STATES = ["idle", "working", "waiting", "done"]
 

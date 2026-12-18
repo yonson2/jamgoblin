@@ -26,6 +26,8 @@ Rules:
 - **One look for the studio.** Every studio character and prop uses the material set and the light rig of
   `pec.blend` (sections 3 and 4). New characters start from Pec's body and rig.
 - **Jam is the accent in 3D too.** Glossy magenta appears only on jam: on the ear, in stains, in the jar.
+  Each character has at most one jam touch, and props count: the one touch covers the body, the outfit and
+  the props together (owner, 2026-12-18). Paint, food and other props use matte colours.
 
 This replaces the earlier review's advice to use toon (cel shading and ink). The owner chose the soft look
 after the Astra build (see the findings).
@@ -113,6 +115,24 @@ controls stay in Blender. NOTES.md has the export command and checks.
   12 fps, either from a 1 s part of `Pec_Idle` or as a new short loop. Check at 384 px that the blink and
   the jam wobble still read.
 - **Still to make:** working, waiting and done loops.
+
+Rules from the first style check (owner, 2026-12-18):
+
+- **One scale for all characters.** `render.py` uses one fixed orthographic scale and one ground line for
+  every character, so a short character looks short and a tall one looks tall. A character must fit that
+  frame in every frame of every loop; `render.py` stops if it does not. A change of the shared scale is a
+  re-render of every character.
+- **Blink.** The idle loop has no blink. The blink is a second action with the same breathing plus one blink.
+  `render.py` keeps only the blink frames that differ from the idle frames, and the app swaps them into the
+  idle every 3 to 5 seconds. A 1 s loop with a blink in it blinks 60 times a minute.
+- **Working loops show contact.** A working loop shows one clear action in which the tool meets the prop or
+  a surface (the brush dips into the palette, the fingers touch the keys). It reads in silhouette at
+  192 points. No prop covers the face in any frame.
+- **Head size.** The head, from the crown to the chin and without a hat, is 35 to 45% of the height, as in
+  characters.md. Check it on the front rest view.
+- **Per-character colours.** Each character keeps the shader values of section 2 and records its own base
+  colours (brief hex, then material hex) in its `NOTES.md`, with the section 2 rule: a little darker and more
+  saturated than the 2D colours.
 
 ## 5. Theme tokens
 

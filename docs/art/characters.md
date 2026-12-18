@@ -50,3 +50,8 @@ Pec, the producer, keeps the existing model. Art, Audio and Code come from the p
 | Producer | Pec's hair tuft | Pec's apron | Pec's colours | Pec's jam | Jam jar (already designed) |
 | Story | Top-knot bun with a feather quill through it | Hooded cape with the hood down, closed with a wooden toggle, over a long tunic; a long knit scarf | Cape mustard ochre `#d9a441`, tunic cream `#f6ebe0`, scarf teal `#08896b` | A jam fingerprint on the cape edge | Open book |
 | Second opinion | Small round bowler hat | Waistcoat over a shirt with rolled sleeves, a bow tie | Hat and bow tie ink `#392529`, waistcoat slate blue `#4a6274`, shirt cream `#fef5ed` | A jam smudge on one shirt cuff | Magnifying glass |
+
+Owner notes on the approved sheets (2026-12-18):
+
+- Story: the quill goes through the bun and pokes out on both sides, so it shows in the back view. The sheet's
+  back view hides it; model it through. The ears follow the sheet: they stick out to the sides.

@@ -311,13 +311,13 @@ fn a_studio_spot_opens_its_department(cx: &mut TestAppContext) {
 #[test]
 fn a_pinned_clock_switches_the_loop_at_once() {
     let loops = |_| (12, 12);
-    let mut pinned = Character::new(CharacterState::Idle);
+    let mut pinned = Character::new(CharacterState::Idle, 0);
     pinned.step(CharacterState::Idle, PINNED_MS, loops, true, false);
     let shown = pinned.step(CharacterState::Working, PINNED_MS, loops, true, false);
     assert_eq!(shown.state, CharacterState::Working);
 
     // A running clock finishes the loop first: 12 frames at 12 fps is one loop per second.
-    let mut running = Character::new(CharacterState::Idle);
+    let mut running = Character::new(CharacterState::Idle, 0);
     running.step(CharacterState::Idle, 1_000, loops, false, false);
     assert_eq!(
         running
@@ -333,10 +333,34 @@ fn a_pinned_clock_switches_the_loop_at_once() {
     );
 
     // Reduce motion: frame 0, and the switch is immediate.
-    let mut still = Character::new(CharacterState::Idle);
+    let mut still = Character::new(CharacterState::Idle, 0);
     still.step(CharacterState::Idle, 1_000, loops, false, true);
     let shown = still.step(CharacterState::Done, 1_500, loops, false, true);
     assert_eq!((shown.state, shown.frame), (CharacterState::Done, 0));
+}
+
+#[test]
+fn a_blink_cycle_comes_every_3_to_5_loops() {
+    let loops = |_| (12, 12);
+    let mut character = Character::new(CharacterState::Idle, 0);
+    let blinks: Vec<u64> = (0..36)
+        .filter(|&cycle| {
+            character
+                .step(CharacterState::Idle, cycle * 1_000, loops, false, false)
+                .blink
+        })
+        .collect();
+    assert_eq!(blinks.len(), 9);
+    for pair in blinks.windows(2) {
+        assert!((3..=5).contains(&(pair[1] - pair[0])), "{blinks:?}");
+    }
+    // Reduce motion never blinks.
+    let mut still = Character::new(CharacterState::Idle, 0);
+    assert!(
+        !still
+            .step(CharacterState::Idle, 0, loops, false, true)
+            .blink
+    );
 }
 
 #[test]

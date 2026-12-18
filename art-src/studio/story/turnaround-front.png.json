@@ -1,0 +1,10 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/views.py",
+  "prompt": "front view of the turnaround",
+  "created": "2026-12-18T14:07:45Z",
+  "sources": [
+    "tools/art/out/candidates/story/turnaround-1.png"
+  ],
+  "content_hash": "14a757f3629264a2b73d08878fd44fb34661430a5d705e3812276e0fab246c13"
+}

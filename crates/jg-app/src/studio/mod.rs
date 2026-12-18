@@ -96,7 +96,8 @@ impl StudioView {
             store,
             characters: DEPARTMENTS
                 .iter()
-                .map(|_| Character::new(CharacterState::Idle))
+                .enumerate()
+                .map(|(slot, _)| Character::new(CharacterState::Idle, slot as u64 * 5))
                 .collect(),
             clock,
             reduce_motion: false,
@@ -135,11 +136,13 @@ impl StudioView {
         let size = spec.display_size * scale;
         let [x, y] = spec.anchor.map(|value| value * scale);
         let y = y - crop;
+        let index = spec
+            .loop_spec(shown.state)
+            .map_or(shown.frame as usize, |spec| {
+                spec.index(shown.frame, shown.blink)
+            });
         let frames = self.store.frames(&spec.id, shown.state);
-        let frame = frames
-            .get(shown.frame as usize)
-            .or_else(|| frames.first())
-            .cloned();
+        let frame = frames.get(index).or_else(|| frames.first()).cloned();
         let state = self.state.clone();
         let mut element = div()
             .id(SharedString::from(ids::spot(department)))

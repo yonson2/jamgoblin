@@ -1,5 +1,5 @@
 # Written by tools/art/placeholder.py. Schema: design file 44.
-decoded_budget_mib = 64
+decoded_budget_mib = 72
 
 [room]
 layers = [{ file = "room/background.png", width = 1024, height = 768 }]

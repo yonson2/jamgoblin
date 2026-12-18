@@ -49,11 +49,24 @@ pub struct LoopSpec {
     pub fps: u32,
     pub width: u32,
     pub height: u32,
+    /// Frames that have a blink version, `<state>/blink-NN.png`. A blink cycle shows them instead.
+    #[serde(default)]
+    pub blink: Vec<u32>,
 }
 
 impl LoopSpec {
     pub fn decoded_bytes(&self) -> u64 {
-        u64::from(self.frames) * u64::from(self.width) * u64::from(self.height) * 4
+        let frames = u64::from(self.frames) + self.blink.len() as u64;
+        frames * u64::from(self.width) * u64::from(self.height) * 4
+    }
+
+    /// The index in `SpriteStore::frames` of a frame, in a blink cycle or not.
+    pub fn index(&self, frame: u32, blink: bool) -> usize {
+        let position = self.blink.iter().position(|&index| index == frame);
+        match position {
+            Some(position) if blink => self.frames as usize + position,
+            _ => frame as usize,
+        }
     }
 }
 
@@ -150,20 +163,29 @@ impl SpriteStore {
         &self.room
     }
 
-    /// The frames of one loop, decoded on first use. Empty if the manifest has no such loop.
+    /// The frames of one loop, then its blink frames, decoded on first use. Empty if the manifest
+    /// has no such loop.
     pub fn frames(&mut self, character: &str, state: CharacterState) -> &[Arc<RenderImage>] {
-        let frames = self
+        let spec = self
             .manifest
             .character(character)
-            .and_then(|spec| spec.loop_spec(state))
-            .map_or(0, |spec| spec.frames);
+            .and_then(|spec| spec.loop_spec(state));
+        let names: Vec<String> = spec.map_or_else(Vec::new, |spec| {
+            (0..spec.frames)
+                .map(|index| format!("{index:02}.png"))
+                .chain(
+                    spec.blink
+                        .iter()
+                        .map(|index| format!("blink-{index:02}.png")),
+                )
+                .collect()
+        });
         self.loops
             .entry((character.to_owned(), state))
             .or_insert_with(|| {
-                (0..frames)
-                    .filter_map(|index| {
-                        decode(&format!("{character}/{}/{index:02}.png", state.as_str()))
-                    })
+                names
+                    .iter()
+                    .filter_map(|name| decode(&format!("{character}/{}/{name}", state.as_str())))
                     .collect()
             })
     }

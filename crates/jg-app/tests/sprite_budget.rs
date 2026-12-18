@@ -28,8 +28,15 @@ fn every_character_has_every_state() {
             let spec = character
                 .loop_spec(state)
                 .unwrap_or_else(|| panic!("{} has no {state:?} loop", character.id));
-            for index in 0..spec.frames {
-                let path = format!("{}/{}/{index:02}.png", character.id, state.as_str());
+            let names = (0..spec.frames)
+                .map(|index| format!("{index:02}.png"))
+                .chain(
+                    spec.blink
+                        .iter()
+                        .map(|index| format!("blink-{index:02}.png")),
+                );
+            for name in names {
+                let path = format!("{}/{}/{name}", character.id, state.as_str());
                 assert!(
                     jg_app::studio::sprites::decode(&path).is_some(),
                     "{path} is missing"

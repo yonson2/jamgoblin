@@ -1,5 +1,7 @@
 //! Which loop and frame a character shows. A state change waits for the current loop to end,
 //! so no loop is cut in the middle, except with a pinned clock or "Reduce motion".
+//! Some loops are blink cycles: about one loop in 4, at varied gaps of 3 to 5 loops, offset by
+//! the character's seed so the characters do not blink together.
 
 use crate::models::project::CharacterState;
 
@@ -7,20 +9,27 @@ use crate::models::project::CharacterState;
 pub struct Character {
     pub shown: CharacterState,
     last_tick: Option<u64>,
+    seed: u64,
 }
+
+/// Blink cycles in each run of 12 loops: gaps of 4, 5 and 3.
+const BLINKS: [u64; 3] = [0, 4, 9];
 
 /// One frame to draw: the loop's state and the frame index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub state: CharacterState,
     pub frame: u32,
+    /// This loop is a blink cycle: frames with a blink version show it.
+    pub blink: bool,
 }
 
 impl Character {
-    pub fn new(state: CharacterState) -> Self {
+    pub fn new(state: CharacterState, seed: u64) -> Self {
         Self {
             shown: state,
             last_tick: None,
+            seed,
         }
     }
 
@@ -52,13 +61,16 @@ impl Character {
             return Shown {
                 state: self.shown,
                 frame: 0,
+                blink: false,
             };
         }
         let (frames, fps) = frames_of(self.shown);
         let tick = ms * u64::from(fps) / 1000;
+        let frames = u64::from(frames.max(1));
         Shown {
             state: self.shown,
-            frame: u32::try_from(tick % u64::from(frames.max(1))).unwrap_or(0),
+            frame: u32::try_from(tick % frames).unwrap_or(0),
+            blink: BLINKS.contains(&((tick / frames + self.seed) % 12)),
         }
     }
 }

@@ -1,14 +1,18 @@
 """Renders the loops of one studio character to sprite frames (design file 49, docs/art/style.md section 4).
 
 The sprite camera is orthographic, faces the character's front (the character faces negative Y) and looks down
-15 degrees. The lights turn with the camera, as in Pec's build.py, so every view has the same light. One framing
-covers every frame of every loop given, so the character keeps its size and its feet between states.
+15 degrees. The lights turn with the camera, as in Pec's build.py, so every view has the same light. Every
+character shares one scale and one ground line (style.md section 4), so relative heights show in the app. The
+script stops if a mesh leaves the frame in any frame of any loop.
 
-Output: OUT/<state>/NN.png (00 to 11), transparent, SIZE x SIZE, and OUT/render.json with the framing and the
+With --blink, the blink action is rendered too, and only its frames that differ from the state's frames are
+kept, as OUT/<state>/blink-NN.png. The app swaps them into that loop now and then.
+
+Output: OUT/<state>/NN.png (00 to 11), transparent, SIZE x SIZE, and OUT/render.json with the settings and the
 render seconds per frame.
 
 Usage: blender -b <character>.blend --python-exit-code 1 -P tools/art/blender/render.py --
-       --loops Art_Idle:idle,Art_Working:working --out tools/art/out/render/art
+       --loops Art_Idle:idle,Art_Working:working [--blink Art_Blink:idle] --out tools/art/out/render/art
        [--frames 12] [--step 1] [--size 384] [--samples 22]
 """
 
@@ -20,15 +24,21 @@ import time
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 ELEVATION = math.radians(15)
-MARGIN = 1.08
+FPS = 12
+# Shared by every character: the frame is SCALE metres wide, and the ground point (0, 0, 0) sits GROUND of the
+# frame height above the bottom edge.
+SCALE = 1.4
+GROUND = 0.1
 
 
 def args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--loops", required=True, help="ACTION:state pairs, comma separated")
+    ap.add_argument("--blink", help="ACTION:state, the blink action and the loop it plays in")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--frames", type=int, default=12)
     ap.add_argument("--step", type=int, default=1, help="scene frames between two sprite frames")
@@ -49,6 +59,17 @@ def frames(action, count, step):
     return [start + i * step for i in range(count)]
 
 
+def same(a: Path, b: Path) -> bool:
+    """True when two renders differ in fewer than 50 pixels by more than 2% in any channel."""
+    one, two = bpy.data.images.load(str(a)), bpy.data.images.load(str(b))
+    pixels = [np.empty(len(image.pixels), dtype=np.float32) for image in (one, two)]
+    for image, values in zip((one, two), pixels):
+        image.pixels.foreach_get(values)
+        bpy.data.images.remove(image)
+    changed = (np.abs(pixels[0] - pixels[1]).reshape(-1, 4).max(axis=1) > 0.02).sum()
+    return changed < 50
+
+
 def main():
     opts = args()
     scene = bpy.context.scene
@@ -67,9 +88,12 @@ def main():
     up = camera.rotation_euler.to_matrix() @ Vector((0, 1, 0))
     back = camera.rotation_euler.to_matrix() @ Vector((0, 0, 1))
 
-    # One framing for every frame of every loop: the bounds of the posed meshes on the camera plane.
-    xs, ys, points = [], [], []
-    for action_name, _ in loops:
+    camera.data.ortho_scale = SCALE
+    camera.location = up * SCALE * (0.5 - GROUND) + back * 10
+
+    # Every posed mesh must stay inside the shared frame (bounds on the camera plane, ground point at 0).
+    blink = opts.blink.split(":") if opts.blink else None
+    for action_name, _ in loops + ([blink] if blink else []):
         use(rig, bpy.data.actions[action_name])
         for frame in frames(bpy.data.actions[action_name], opts.frames, opts.step):
             scene.frame_set(frame)
@@ -78,13 +102,10 @@ def main():
                 evaluated = obj.evaluated_get(depsgraph)
                 for corner in evaluated.bound_box:
                     point = evaluated.matrix_world @ Vector(corner)
-                    xs.append(point.dot(right))
-                    ys.append(point.dot(up))
-                    points.append(point)
-    width, height = max(xs) - min(xs), max(ys) - min(ys)
-    centre = right * (max(xs) + min(xs)) / 2 + up * (max(ys) + min(ys)) / 2
-    camera.data.ortho_scale = max(width, height) * MARGIN
-    camera.location = centre + back * 10
+                    x, y = point.dot(right), point.dot(up) + SCALE * GROUND
+                    if abs(x) > SCALE / 2 or not 0 <= y <= SCALE:
+                        raise SystemExit(f"{obj.name} leaves the shared frame in {action_name} frame {frame}; "
+                                         f"style.md section 4 says what to do")
 
     render = scene.render
     scene.render.engine = "CYCLES"
@@ -109,13 +130,28 @@ def main():
             started = time.time()
             bpy.ops.render.render(write_still=True)
             seconds.append(time.time() - started)
+    if blink:
+        action_name, state = blink
+        use(rig, bpy.data.actions[action_name])
+        for old in (opts.out / state).glob("blink-*.png"):
+            old.unlink()
+        for index, frame in enumerate(frames(bpy.data.actions[action_name], opts.frames, opts.step)):
+            scene.frame_set(frame)
+            file = opts.out / state / f"blink-{index:02}.png"
+            render.filepath = str(file)
+            bpy.ops.render.render(write_still=True)
+            if same(file, opts.out / state / f"{index:02}.png"):
+                file.unlink()
     report = {
         "loops": dict((state, action) for action, state in loops),
+        "blink": dict([blink[::-1]]) if blink else {},
         "frames": opts.frames,
+        "fps": FPS,
         "step": opts.step,
         "size": opts.size,
         "samples": opts.samples,
-        "ortho_scale": round(camera.data.ortho_scale, 4),
+        "ortho_scale": SCALE,
+        "ground": GROUND,
         "elevation_deg": 15,
         "render_seconds_per_frame": round(sum(seconds) / len(seconds), 2),
     }

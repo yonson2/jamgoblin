@@ -1,0 +1,12 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Professional 3D character turnaround of the goblin in the FIRST reference image, rendered as a clean stylised 3D toon render (soft clay-like toon shading, like a modern animated-film character model sheet) with ABSOLUTELY NO outlines: no black or dark contour lines, no ink lines, no line art anywhere; every edge is defined only by colour and soft shading. The SECOND reference image only shows the sheet layout and the render style: do NOT draw its character. Four full-body views of the same character side by side in one row, left to right: 1) front view, 2) side profile view of the character's LEFT side (the character faces the left edge of the image), 3) back view, 4) side profile view of the character's RIGHT side (the character faces the right edge of the image). Strict orthographic views with no perspective, all four exactly the same height and scale, feet on one shared ground level, head tops level, even spacing, wide gaps, no overlap. Same symmetric A-pose in every view as in the first reference: arms straight, angled down about 45 degrees, chunky mitten hands with a separate thumb, nothing in the hands. Show true 3D volume: a round, deep head; ears with real thickness; soft cloth with thickness and folds. Same design, proportions, face, skin colour, hair, ears and outfit as the first reference. Plain light grey background, even soft studio lighting, no cast shadows, no ground line, no text, no labels. Details: the dark teal hair is gathered into a high top-knot bun with a white feather quill pushed through it; the bun and the quill show in every view. The very long ears sweep straight back from the head. The mustard-ochre hooded cape is worn with the hood down: in the back view the hood lies flat between the shoulders and the cape falls to the knees. It closes at the neck with a wooden toggle. A long cream tunic shows under the cape. The long knitted teal scarf wraps once around the neck, with both ends hanging down the front. One small glossy berry-magenta jam fingerprint sits on the front edge of the cape on the character's LEFT side (the right side of the image in the front view). The body is tall and pear-shaped, with narrow shoulders and round hips.",
+  "cost": "0.0576",
+  "created": "2026-12-18T14:05:49Z",
+  "sources": [
+    "art-src/studio/story/key.png",
+    "art-src/brand/pec/round-d/turnaround-noline-1.png"
+  ],
+  "content_hash": "56a4c19a42fd74fbd300d874df3f1b18337bb808d22f472f07311dcbed3d5cf9"
+}
