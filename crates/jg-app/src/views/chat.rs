@@ -81,7 +81,6 @@ impl Render for ChatView {
         let project = state.project.clone();
         let needs_you = state.needs_you_count(cx);
         let text = state.needs_you_text(cx);
-        let no_tool = state.tools.none_found();
         let first = project.as_ref().and_then(|project| {
             let project = project.read(cx);
             project
@@ -165,7 +164,7 @@ impl Render for ChatView {
             notice(Tone::Warning, &theme)
                 .child(
                     Icon::new(if tool_only {
-                        IconName::TriangleAlert
+                        IconName::Plug
                     } else {
                         IconName::Inbox
                     })
@@ -230,7 +229,14 @@ impl Render for ChatView {
                                             .tooltip(|window, cx| {
                                                 Tooltip::new(words::NEEDS_AGENTS).build(window, cx)
                                             })
-                                            .child(Input::new(&self.input).disabled(true)),
+                                            .child(
+                                                // A disabled input on the card surface, so it
+                                                // is no second notice under the banner.
+                                                Input::new(&self.input)
+                                                    .disabled(true)
+                                                    .bg(theme.popover)
+                                                    .border_color(theme.border.opacity(0.6)),
+                                            ),
                                     )
                                     .child(
                                         Button::new(ids::CHAT_SEND)
@@ -240,13 +246,12 @@ impl Render for ChatView {
                                             .disabled(true),
                                     ),
                             )
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                                if no_tool {
-                                    words::NEEDS_TOOL_HINT
-                                } else {
-                                    words::NEEDS_AGENTS_HINT
-                                },
-                            )),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(words::NEEDS_AGENTS_HINT),
+                            ),
                     ),
             )
     }

@@ -163,7 +163,12 @@ impl RenderOnce for RightsView {
                 } else {
                     IconName::ShieldCheck
                 },
-                None,
+                Some(open_button(
+                    "rights-open-assets",
+                    words::OPEN_ASSETS,
+                    Screen::Assets,
+                    &self.state,
+                )),
                 &theme,
             ));
         }

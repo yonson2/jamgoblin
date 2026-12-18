@@ -22,6 +22,7 @@ use crate::words;
 
 /// The producer's first idle frame greets the director.
 const PRODUCER: &str = "producer/idle/00.png";
+const TOP: f32 = 48.;
 
 #[derive(IntoElement)]
 pub struct FirstRunView {
@@ -29,11 +30,12 @@ pub struct FirstRunView {
 }
 
 impl RenderOnce for FirstRunView {
+    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let tools = &self.state.read(cx).tools;
         let missing = tools.none_found();
-        let list = tool_list(tools, cx);
+        let list = tool_list(tools, false, cx);
         let producer = Studio::get(PRODUCER)
             .map(|file| Arc::new(Image::from_bytes(ImageFormat::Png, file.data.into_owned())));
         let column = div()
@@ -48,7 +50,15 @@ impl RenderOnce for FirstRunView {
                     .flex()
                     .items_center()
                     .gap_4()
-                    .children(producer.map(|image| img(image).size(px(88.)).flex_none()))
+                    // The figure has a dark outline, so on the dark page it stands on a cream disc.
+                    .children(producer.map(|image| {
+                        div()
+                            .size(px(88.))
+                            .flex_none()
+                            .rounded_full()
+                            .when(theme.mode.is_dark(), |disc| disc.bg(theme.foreground))
+                            .child(img(image).size_full())
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -100,14 +110,21 @@ impl RenderOnce for FirstRunView {
                                 .child(words::AGENT_TOOLS_TEXT),
                         )
                     })
-                    .child(list),
+                    .child(list)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(words::API_KEY_LATER),
+                    ),
             );
         div()
             .size_full()
             .flex()
-            .items_center()
             .justify_center()
             .p_6()
+            // A fixed top, so nothing moves when a tool is installed.
+            .pt(px(TOP))
             .child(
                 column.child(
                     div().flex().child(

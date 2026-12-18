@@ -214,16 +214,7 @@ impl ProjectModel {
 
     /// One item in a few words: "Decision: Art style".
     pub fn needs_you_title(&self, item: &NeedsYou<'_>) -> String {
-        match item {
-            NeedsYou::Decision(decision) => format!("{}: {}", words::DECISION, decision.title),
-            NeedsYou::Approval(task) => format!("{}: {}", words::APPROVE, task.title),
-            NeedsYou::Check(check) => self.check_words(check).0,
-            NeedsYou::Blocked(asset) => format!(
-                "{}: {}",
-                words::BLOCKED,
-                asset.media.as_str().rsplit('/').next().unwrap_or_default()
-            ),
-        }
+        format!("{}: {}", kind_label(item), self.needs_you_name(item))
     }
 
     /// A failed check in plain words: what broke, and what it means for the game.
@@ -434,7 +425,7 @@ impl ProjectModel {
             NeedsYou::Check(check) => {
                 let path = check.file.as_str();
                 if path.starts_with(".jamgoblin/rights/") {
-                    words::USAGE_RIGHTS.to_owned()
+                    words::RIGHTS_RECORD_NAME.to_owned()
                 } else if path.starts_with(".jamgoblin/tasks/")
                     || path.starts_with(".jamgoblin/decisions/")
                 {
@@ -662,9 +653,19 @@ impl ProjectModel {
 
 /// `.jamgoblin/tasks/0002-broken-header.md` reads as "Broken header".
 /// The longest name a department label shows; a longer one becomes "1 file".
-const MAX_LABEL_NAME: usize = 18;
+const MAX_LABEL_NAME: usize = 20;
 
 /// One needs-you item's kind, as `[one, many]`.
+/// The kind of a thing that waits, in the words of the Needs you sections.
+pub fn kind_label(item: &NeedsYou<'_>) -> &'static str {
+    match item {
+        NeedsYou::Decision(_) => words::DECISION,
+        NeedsYou::Approval(_) => words::APPROVALS,
+        NeedsYou::Check(_) => words::FILE_TO_FIX,
+        NeedsYou::Blocked(_) => words::BLOCKED_FROM_SALE,
+    }
+}
+
 pub fn kind(item: &NeedsYou<'_>) -> [&'static str; 2] {
     match item {
         NeedsYou::Decision(_) => words::KIND_DECISION,

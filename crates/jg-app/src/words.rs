@@ -64,6 +64,7 @@ pub const PLACEHOLDER: &str = "Not for sale";
 
 // Department screen.
 pub const RUNS: &str = "Runs";
+pub const STARTED: &str = "Started";
 pub const NO_TASKS: &str = "No tasks yet";
 pub const NO_ASSETS: &str = "No files yet";
 pub const NO_WORK: &str = "No work yet";
@@ -85,7 +86,7 @@ pub const YOU: &str = "You";
 pub const SEND: &str = "Send";
 pub const NO_MESSAGES: &str = "No messages yet";
 pub const NO_MESSAGES_TEXT: &str =
-    "Tell the producer what game you want. Its questions to you appear in Needs you.";
+    "Your talks with the producer show here. Its questions for you go to Needs you.";
 pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
 
 // Needs you.
@@ -102,6 +103,7 @@ pub const BLOCKED_FROM_SALE: &str = "Blocked from sale";
 pub const NOTHING_NEEDS_YOU: &str = "Nothing needs you right now";
 pub const DECIDE: &str = "Decide";
 pub const RECOMMENDED: &str = "Recommended";
+pub const NO_RECOMMENDATION: &str = "No option is recommended. The choice is yours.";
 pub const LINE: &str = "line";
 pub const CHECK_ACTION: &str = "Ask the producer to fix this file";
 pub const CHECK_ACTION_TASK: &str = "Ask the producer to fix this task";
@@ -150,17 +152,18 @@ pub const MISSING_DECISION: &str = "a decision that is not in this game";
 pub const NO_COLUMN_TASKS: &str = "No tasks";
 pub const NO_TASKS_DECIDE_TEXT: &str =
     "The producer plans the tasks after you decide what game to make.";
-pub const NO_TASKS_TEXT: &str = "Tell the producer what game you want. It plans the tasks.";
+pub const NO_TASKS_TEXT: &str = "The producer plans tasks from your talks in Chat.";
 
 // Assets and audio.
 pub const IN_THE_GAME: &str = "In the game";
 pub const NO_GAME_FILES_YET: &str = "No files are in the game yet. Source files are not sold.";
 pub const SOURCE_FILES: &str = "Source files";
 pub const SOURCE_ONLY: &str = "Source only";
+pub const SOURCE_NOTE: &str = "Source file. It does not go in the game.";
 pub const FILE_TO_FIX: &str = "File to fix";
 pub const TO_FIX: &str = "to fix";
 pub const FIX_TEXT: &str = "Needs you says what is wrong.";
-pub const RECORD: &str = "Record";
+pub const RIGHTS_RECORD_NAME: &str = "Usage-rights record";
 pub const IMAGES: &str = "Images";
 pub const SOUNDS: &str = "Sounds";
 pub const OPEN_USAGE_RIGHTS: &str = "Open Usage rights";
@@ -212,13 +215,16 @@ pub const WELCOME: &str = "Welcome to Jam Goblin";
 pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studio makes the art, sound, story and code, and asks you when it needs a decision.";
 pub const MAKE_NEW_GAME: &str = "Make a new game";
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
-pub const NEEDS_AGENT_TOOL: &str = "To make games, Jam Goblin needs Claude Code or Codex. Install one, then open Jam Goblin again.";
+pub const WORK_CANNOT_START: &str = "Work cannot start until you install one.";
+pub const NEEDS_AGENT_TOOL: &str = "Your studio works through an agent tool: Claude Code or Codex. Each one needs an account with its maker. Install one, then open Jam Goblin again.";
+pub const TOOL_NEEDED: &str = "Jam Goblin needs an agent tool to make games.";
+pub const INSTALL_TOOL_NEXT: &str = "Install Claude Code or Codex, then open Jam Goblin again";
+pub const API_KEY_LATER: &str = "Your own API key, from any provider: coming in a later version.";
 
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 /// The same, said once under the chat input.
 pub const NOTHING_RUNNING: &str = "Nobody is working right now";
-pub const NEEDS_TOOL_HINT: &str = "Install Claude Code or Codex to start. Settings shows how.";
 pub const WAIT_FOR_YOU: &str = "wait for you";
 pub const KIND_DECISION: [&str; 2] = ["decision", "decisions"];
 pub const KIND_APPROVAL: [&str; 2] = ["approval", "approvals"];

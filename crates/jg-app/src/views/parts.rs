@@ -85,14 +85,18 @@ pub fn counted_title(title: &str, count: usize, theme: &Theme) -> Div {
         .child(count_pill(count, theme))
 }
 
+/// A count; zero is an outline, so an empty column does not look like a full one.
 pub fn count_pill(count: usize, theme: &Theme) -> Div {
-    div()
-        .px_1p5()
-        .rounded_full()
-        .bg(theme.border.opacity(0.7))
-        .text_xs()
-        .text_color(theme.muted_foreground)
-        .child(count.to_string())
+    let pill = div().px_1p5().rounded_full().border_1();
+    if count == 0 {
+        pill.border_color(theme.border)
+    } else {
+        pill.border_color(theme.border.opacity(0.7))
+            .bg(theme.border.opacity(0.7))
+    }
+    .text_xs()
+    .text_color(theme.muted_foreground)
+    .child(count.to_string())
 }
 
 /// A filled dot; a ring for Neutral (idle, ready); a check for Done.
@@ -136,9 +140,9 @@ pub fn chip(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
 /// A small tinted label.
 pub fn pill(text: impl Into<SharedString>, tone: Tone, theme: &Theme) -> Div {
     let color = tone.color(theme);
-    // Light amber is pale on the cream page, so its pill needs the full colour to be seen.
+    // Light amber is near the cream page, so its pill needs the full colour as its edge.
     let (fill, edge) = if tone == Tone::Warning && !theme.mode.is_dark() {
-        (0.3, 1.)
+        (0.2, 1.)
     } else {
         (tint(tone, theme, 0.16, 0.3), tint(tone, theme, 0.55, 0.85))
     };
@@ -230,7 +234,6 @@ pub fn open_button(
     let state = state.clone();
     // Centred in a banner whose text has two lines.
     Button::new(id.into())
-        .outline()
         .self_center()
         .label(label)
         .on_click(move |_, _, cx| state.update(cx, |state, cx| state.show(to, cx)))

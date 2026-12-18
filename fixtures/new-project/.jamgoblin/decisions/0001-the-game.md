@@ -17,4 +17,4 @@ description = "One room per level. The knight swaps places with its shadow."
 +++
 ## Context
 
-The producer needs one sentence about the game before it can plan any work.
+The producer needs to know what kind of game to make before it can plan any work. Pick one. You can change the details later in Chat.

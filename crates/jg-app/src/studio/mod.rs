@@ -41,6 +41,16 @@ const NOTICE_HEIGHT: f32 = 50. + 16.;
 const BANNER_HEIGHT: f32 = 66. + 16.;
 /// How much of the room's top (the empty wall above the window) may be cut.
 const MAX_CROP: f32 = 0.13;
+/// The room art's wall and floor colours, and the floor's top edge in room pixels. They fill the
+/// frame beside a room that is narrower than the page.
+const WALL: u32 = 0x00fe_f5ed;
+const FLOOR: u32 = 0x00dd_bea1;
+const HORIZON: f32 = 260.;
+/// The state mark beside a figure's head, as a part of the figure's size.
+const MARK_SIZE: f32 = 24.;
+const MARK_AT: [f32; 2] = [0.74, 0.2];
+/// The least width of a label, so that a short status does not give a small label.
+const LABEL_MIN_WIDTH: f32 = 96.;
 
 pub struct StudioView {
     state: Entity<AppState>,
@@ -102,7 +112,7 @@ impl StudioView {
         scale: f32,
         crop: f32,
         window: &mut Window,
-    ) -> Option<(AnyElement, [f32; 2])> {
+    ) -> Option<(AnyElement, [f32; 2], f32)> {
         let spec = self.store.manifest.character(department.as_str())?.clone();
         let (clock, still) = (self.clock, self.reduce_motion);
         let previous = self.characters[slot].shown;
@@ -148,7 +158,7 @@ impl StudioView {
         if let Some(frame) = frame {
             element = element.child(img(frame).size_full());
         }
-        Some((element.into_any_element(), [x, y]))
+        Some((element.into_any_element(), [x, y], size))
     }
 }
 
@@ -301,16 +311,37 @@ impl Render for StudioView {
         let (room_width, full_height) = (room_w * scale, room_h * scale);
         let crop = (full_height - free_h).clamp(0., full_height * MAX_CROP);
         let room_height = full_height - crop;
+        // The frame has the same width in every state; the room is centred in it.
+        let frame_width = free_w.max(room_width);
+        let frame_height = free_h.max(room_height);
+        let left = (frame_width - room_width) / 2.;
 
         let theme = cx.theme().clone();
-        let mut room = div()
+        let mut frame = div()
             .relative()
-            .w(px(room_width))
-            .h(px(room_height))
+            .w(px(frame_width))
+            .h(px(frame_height))
             .flex_none()
             .overflow_hidden()
+            .rounded_lg()
             .border_1()
-            .border_color(theme.border);
+            .border_color(theme.input)
+            .bg(gpui_kit::rgb(FLOOR))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(HORIZON * scale - crop))
+                    .bg(gpui_kit::rgb(WALL)),
+            );
+        let mut room = div()
+            .absolute()
+            .top_0()
+            .left(px(left))
+            .w(px(room_width))
+            .h(px(room_height));
         for image in self.store.room() {
             room = room.child(
                 img(image.clone())
@@ -322,9 +353,10 @@ impl Render for StudioView {
                     .object_fit(ObjectFit::Fill),
             );
         }
+        frame = frame.child(room);
         if theme.mode.is_dark() {
             // The cream room would glare in a dark window.
-            room = room.child(
+            frame = frame.child(
                 div()
                     .absolute()
                     .top_0()
@@ -335,21 +367,29 @@ impl Render for StudioView {
         }
 
         for (slot, (&department, (status, tone))) in DEPARTMENTS.iter().zip(&statuses).enumerate() {
-            let Some((character, [x, y])) =
+            let paused = status.line.starts_with(words::PAUSED);
+            let Some((character, [x, y], size)) =
                 self.spot(slot, department, status.character, scale, crop, window)
             else {
                 continue;
             };
+            let mark = state_mark(status.character, paused, &theme).map(|mark| {
+                mark.absolute()
+                    .left(px(left + x - size / 2. + MARK_AT[0] * size - MARK_SIZE / 2.))
+                    .top(px(y - size + MARK_AT[1] * size - MARK_SIZE / 2.))
+            });
+            let x = left + x;
             // The label is centred on the figure, and narrower near the room's edges.
             let half = (LABEL_WIDTH / 2.)
                 .min(x - EDGE)
-                .min(room_width - x - EDGE)
-                .max(40.);
-            room = room.child(character).child(
+                .min(left + room_width - x - EDGE)
+                .max(LABEL_MIN_WIDTH / 2.);
+            frame = frame.child(div().absolute().left(px(left)).top_0().child(character));
+            frame = frame.children(mark).child(
                 div()
                     .absolute()
                     .left(px(x - half))
-                    .top(px((y + 4.).min(room_height - LABEL_HEIGHT - 4.)))
+                    .top(px((y + 4.).min(frame_height - LABEL_HEIGHT - 4.)))
                     .w(px(2. * half))
                     .flex()
                     .justify_center()
@@ -360,7 +400,7 @@ impl Render for StudioView {
                             .test_support()
                             .aria_label(status.line.clone())
                             .max_w_full()
-                            .min_w_0()
+                            .min_w(px(LABEL_MIN_WIDTH))
                             .px_2p5()
                             .py_1()
                             .rounded_md()
@@ -408,9 +448,37 @@ impl Render for StudioView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().w(px(room_width)).child(title))
-            .children(alert.map(|alert| div().w(px(room_width)).child(alert)))
-            .child(room)
+            .child(div().w(px(frame_width)).child(title))
+            .children(alert.map(|alert| div().w(px(frame_width)).child(alert)))
+            .child(frame)
             .into_any_element()
     }
+}
+
+/// A round mark beside a figure's head: what the figure does, in a shape and a colour.
+fn state_mark(
+    character: CharacterState,
+    paused: bool,
+    theme: &gpui_kit::component::theme::Theme,
+) -> Option<gpui_kit::Div> {
+    let (icon, fill, colour) = match character {
+        CharacterState::Idle => return None,
+        CharacterState::Waiting if paused => (IconName::Pause, theme.popover, theme.warning),
+        CharacterState::Waiting => (IconName::Inbox, theme.danger, theme.danger_foreground),
+        CharacterState::Working => (IconName::Ellipsis, theme.primary, theme.primary_foreground),
+        CharacterState::Done => (IconName::Check, theme.popover, theme.primary),
+    };
+    let edge = if fill == theme.popover { colour } else { fill };
+    Some(
+        div()
+            .size(px(MARK_SIZE))
+            .rounded_full()
+            .border_2()
+            .border_color(edge)
+            .bg(fill)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new(icon).size(px(14.)).text_color(colour)),
+    )
 }

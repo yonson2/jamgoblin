@@ -233,7 +233,6 @@ impl AssetsView {
                     .child(
                         div().w(px(PLAY_WIDTH)).flex_none().child(
                             Button::new(SharedString::from(ids::play(&path)))
-                                .outline()
                                 .w_full()
                                 .icon(icon)
                                 .label(label)
@@ -357,7 +356,12 @@ impl Render for AssetsView {
                 words::NO_ASSETS,
                 words::NO_ASSETS_TEXT,
                 IconName::Image,
-                None,
+                Some(open_button(
+                    "assets-open-chat",
+                    words::OPEN_CHAT,
+                    Screen::Chat,
+                    &self.state,
+                )),
                 &theme,
             ));
         }

@@ -475,7 +475,7 @@ fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
     );
     assert_eq!(
         label(cx, window, ids::message(1)).as_deref(),
-        Some("Producer: Started 4 jobs: art, audio, code, and a second opinion on movement.")
+        Some("Producer: Started 4 tasks: art, audio, code, and a second opinion on movement.")
     );
     assert_eq!(label(cx, window, ids::CHAT_STREAMING.into()), None);
 
@@ -829,14 +829,12 @@ fn first_run_shows_the_welcome_and_the_tool_check(cx: &mut TestAppContext) {
     for (id, expected) in [
         ("claude-code", "Claude Code: Not installed"),
         ("codex", "Codex: Installed 0.178.0"),
-        (
-            "api-keys",
-            "API key or OpenRouter: Coming in a later version",
-        ),
     ] {
         assert_eq!(label(cx, window, ids::tool(id)).as_deref(), Some(expected));
     }
     cx.update_window(window, |_, window, _| {
+        // The API key row is in Settings only.
+        assert!(window.try_find(ids::tool("api-keys")).is_none());
         // One agent tool is enough.
         assert!(window.try_find(ids::NEEDS_AGENT_TOOL).is_none());
         assert!(window.try_find(ids::nav("studio")).is_none());

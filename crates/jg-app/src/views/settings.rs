@@ -17,7 +17,8 @@ use crate::views::parts::{CONTENT_WIDTH, Tone, banner, card, chip, page, section
 use crate::words;
 
 /// One row per agent tool, then the API-key path, in a card. First run shows the same list.
-pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
+/// The agent tools and their state. With `details`, also the versions and the API key row.
+pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     // With no tool at all, installing one is the only next step, so its buttons are filled.
     let missing = tools.none_found();
@@ -65,7 +66,7 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .child(chip(words::INSTALLED, Tone::Good, theme))
-                .children(tool.version.clone().map(|version| {
+                .children(tool.version.clone().filter(|_| details).map(|version| {
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
@@ -82,7 +83,6 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
                     .child(
                         Button::new(SharedString::from(format!("install-{}", known.runtime)))
                             .when(missing, ButtonVariants::primary)
-                            .when(!missing, Button::outline)
                             .icon(IconName::ExternalLink)
                             .label(words::HOW_TO_INSTALL)
                             .on_click(move |_, _, cx| cx.open_url(url)),
@@ -91,6 +91,9 @@ pub fn tool_list(tools: &ToolsModel, cx: &App) -> AnyElement {
             }
         };
         list = list.child(row(known.runtime, known.name, known.maker, label).child(state));
+    }
+    if !details {
+        return list.into_any_element();
     }
     list.child(
         row(
@@ -127,7 +130,7 @@ impl RenderOnce for SettingsView {
             .project
             .as_ref()
             .and_then(|project| project.read(cx).paused_summary(app.clock.offset()));
-        let tools = tool_list(&app.tools, cx);
+        let tools = tool_list(&app.tools, true, cx);
         let state = self.state.clone();
         page("settings", words::SETTINGS)
             .child(

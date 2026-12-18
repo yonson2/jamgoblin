@@ -19,9 +19,7 @@ use jg_protocol::jg_domain::task::Column;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{
-    COLUMNS, NeedsYou, clock_time, column_word, run_state_word, verdict_line,
-};
+use crate::models::project::{COLUMNS, NeedsYou, column_word, run_state_word, verdict_line};
 use crate::views::parts::{
     CONTENT_WIDTH, Tone, card, chip, count_pill, empty_state, open_button, page_title, run_tone,
     section_title, verdict_tone,
@@ -188,8 +186,11 @@ impl Render for TasksView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let offset = self.state.read(cx).clock.offset();
         let mut decision_waits = false;
+        let mut paused = None;
         if let Some(project) = self.state.read(cx).project.clone() {
             let project = project.read(cx);
+            // A pause holds the whole studio, so it is one line under the title, not one per card.
+            paused = project.paused_summary(offset).map(|(title, _)| title);
             decision_waits = project
                 .needs_you()
                 .iter()
@@ -208,22 +209,13 @@ impl Render for TasksView {
                             .filter(|waits| !waits.is_empty()),
                         verdict: project.verdict(task.id),
                         problems: project.findings(task.id).len(),
-                        run: project.task_run(task).map(|run| {
-                            let summary = &run.summary;
-                            match (summary.state, summary.until) {
-                                (RunState::Paused, Some(until)) => (
-                                    format!(
-                                        "{} {}",
-                                        words::PAUSED_UNTIL,
-                                        clock_time(until, offset)
-                                    ),
-                                    Tone::Warning,
-                                ),
-                                (state, _) => {
-                                    (run_state_word(state).to_owned(), run_tone(Some(state)))
-                                }
-                            }
-                        }),
+                        run: project
+                            .task_run(task)
+                            .filter(|run| run.summary.state != RunState::Paused)
+                            .map(|run| {
+                                let state = run.summary.state;
+                                (run_state_word(state).to_owned(), run_tone(Some(state)))
+                            }),
                     })
                     .collect();
                 if *column == Column::Blocked {
@@ -243,7 +235,18 @@ impl Render for TasksView {
             }
         }
         let theme = cx.theme().clone();
-        let title = div().px(px(PAD_X)).pt_6().child(page_title(words::TASKS));
+        let title = div()
+            .px(px(PAD_X))
+            .pt_6()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(page_title(words::TASKS))
+            .children(paused.map(|line| {
+                chip(line, Tone::Warning, &theme)
+                    .id("tasks-paused")
+                    .text_color(theme.muted_foreground)
+            }));
         if self.columns.iter().all(Vec::is_empty) {
             return div().size_full().flex().flex_col().child(title).child(
                 div().flex_1().flex().child(if decision_waits {

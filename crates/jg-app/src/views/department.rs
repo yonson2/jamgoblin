@@ -21,15 +21,18 @@ use time::UtcOffset;
 use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{
-    ProjectModel, blocker_words, clock_time, column_word, kind, run_state_word, short_title,
+    ProjectModel, blocker_words, clock_time, column_word, kind_label, run_state_word, short_title,
     verdict_line,
 };
 use crate::views::parts::{
-    CONTENT_WIDTH, Tone, asset_badge, card, chip, column_tone, counted_title, dot, empty_state,
-    file_name, folder, open_button, page_title, pill, run_tone, status_tone, verdict_tone,
+    CONTENT_WIDTH, Tone, asset_badge, banner, card, chip, column_tone, counted_title, dot,
+    empty_state, file_name, open_button, page_title, pill, run_tone, status_tone, verdict_tone,
 };
 use crate::views::{Screen, department_name};
 use crate::words;
+
+/// Problems from a second opinion shown under a task; Needs you has the rest.
+const MAX_FINDINGS: usize = 3;
 
 #[derive(IntoElement)]
 pub struct DepartmentView {
@@ -53,7 +56,7 @@ impl RenderOnce for DepartmentView {
             .enumerate()
             .map(|(index, item)| {
                 let name = project.needs_you_name(item);
-                let what = sentence(kind(item)[0]);
+                let what = kind_label(item);
                 row(
                     format!("department-needs-you-{index}"),
                     format!("{name}: {what}"),
@@ -71,8 +74,15 @@ impl RenderOnce for DepartmentView {
             })
             .collect();
 
+        let reviewed = project.tasks().filter(|task| {
+            department == Department::Qa
+                && task.department != Department::Qa
+                && project.task_column(task) == Column::Active
+                && project.verdict(task.id).is_some()
+        });
         let tasks: Vec<AnyElement> = project
             .department_tasks(department)
+            .chain(reviewed)
             .map(|task| {
                 let column = project.task_column(task);
                 let word = column_word(column);
@@ -104,6 +114,11 @@ impl RenderOnce for DepartmentView {
                 let waits = (column == Column::Blocked)
                     .then(|| project.waits_for(task).join(", "))
                     .filter(|waits| !waits.is_empty());
+                let findings = if verdict.is_some() {
+                    project.findings(task.id)
+                } else {
+                    Vec::new()
+                };
                 row(
                     ids::task(task.id),
                     format!("{}: {word}", task.title),
@@ -116,6 +131,12 @@ impl RenderOnce for DepartmentView {
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
                                 .child(format!("{} {waits}", words::WAITS_FOR))
+                        }))
+                        .children(findings.into_iter().take(MAX_FINDINGS).map(|finding| {
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(finding)
                         })),
                     chip(shown, tone, &theme).text_color(theme.muted_foreground),
                 )
@@ -179,13 +200,17 @@ impl RenderOnce for DepartmentView {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(shown),
                             )
-                            .child(chip(state, run_tone(Some(run.summary.state)), &theme))
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(clock_time(run.summary.started, self.offset)),
-                            ),
+                                chip(state, run_tone(Some(run.summary.state)), &theme)
+                                    .text_color(theme.muted_foreground),
+                            )
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                format!(
+                                    "{} {}",
+                                    words::STARTED,
+                                    clock_time(run.summary.started, self.offset)
+                                ),
+                            )),
                     )
                     .child(
                         TextView::markdown(SharedString::from(format!("{id}-text")), text)
@@ -195,46 +220,59 @@ impl RenderOnce for DepartmentView {
             })
             .collect();
 
-        let mut files: Vec<&AssetEntry> = project.department_assets(department).collect();
-        files.sort_by_key(|asset| !asset.media.is_in("game"));
-        let assets: Vec<AnyElement> = files
-            .into_iter()
-            .map(|asset| {
+        let (game, source): (Vec<&AssetEntry>, Vec<&AssetEntry>) = project
+            .department_assets(department)
+            .partition(|asset| asset.media.is_in("game"));
+        let asset_count = game.len() + source.len();
+        let mut assets: Vec<AnyElement> = Vec::new();
+        for (group, files) in [(words::IN_THE_GAME, game), (words::SOURCE_FILES, source)] {
+            if files.is_empty() {
+                continue;
+            }
+            assets.push(
+                div()
+                    .px_4()
+                    .pt_2()
+                    .pb_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(group)
+                    .into_any_element(),
+            );
+            for asset in files {
                 let to_fix = project
                     .snapshot
                     .checks
                     .iter()
                     .any(|check| check.file == asset.media);
                 let (badge, tone) = asset_badge(asset, to_fix);
-                row(
+                // A source file needs no action unless a check failed on it.
+                let note = if to_fix || asset.media.is_in("game") {
+                    asset
+                        .reason
+                        .as_ref()
+                        .map(|reason| format!("{}.", blocker_words(reason).0))
+                } else {
+                    asset.reason.as_ref().map(|_| words::SOURCE_NOTE.to_owned())
+                };
+                assets.push(row(
                     ids::asset(&asset.media),
                     format!("{}: {badge}", asset.media),
                     div()
                         .flex()
                         .flex_col()
-                        .child(
-                            div()
-                                .flex()
-                                .items_baseline()
-                                .gap_2()
-                                .child(file_name(&asset.media))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(folder(&asset.media)),
-                                ),
-                        )
-                        .children(asset.reason.as_ref().map(|reason| {
+                        .child(file_name(&asset.media))
+                        .children(note.map(|note| {
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(format!("{}.", blocker_words(reason).0))
+                                .child(note)
                         })),
                     pill(badge, tone, &theme),
-                )
-            })
-            .collect();
+                ));
+            }
+        }
 
         let state = self.state.clone();
         let header = div()
@@ -277,7 +315,25 @@ impl RenderOnce for DepartmentView {
             .flex()
             .flex_col()
             .gap_6()
-            .child(header);
+            .child(header)
+            .when(self.state.read(cx).tools.none_found(), |page| {
+                page.child(
+                    banner(
+                        Tone::Warning,
+                        IconName::TriangleAlert,
+                        words::NO_AGENT_TOOL,
+                        Some(words::WORK_CANNOT_START.to_owned()),
+                        &theme,
+                    )
+                    .max_w(px(CONTENT_WIDTH))
+                    .child(open_button(
+                        "department-open-settings",
+                        words::OPEN_SETTINGS,
+                        Screen::Settings,
+                        &self.state,
+                    )),
+                )
+            });
         let count_needs = needs.len();
         let page = if needs.is_empty() {
             page
@@ -318,14 +374,17 @@ impl RenderOnce for DepartmentView {
                 "department-empty",
                 words::NO_WORK,
                 match department {
-                    Department::Producer if project.tasks().next().is_some() => {
+                    Department::Producer
+                        if project.tasks().next().is_some()
+                            || !project.snapshot.assets.is_empty() =>
+                    {
                         words::NO_WORK_TEXT_PRODUCER_PLANNED
                     }
                     Department::Producer => words::NO_WORK_TEXT_PRODUCER,
                     Department::Qa => words::NO_WORK_TEXT_QA,
                     _ => words::NO_WORK_TEXT,
                 },
-                IconName::Inbox,
+                IconName::Users,
                 Some(open_button(
                     "department-open-chat",
                     words::OPEN_CHAT,
@@ -337,15 +396,16 @@ impl RenderOnce for DepartmentView {
         }
         let mut empty = Vec::new();
         let mut page = page;
-        for (title, items, in_card) in [
-            (words::TASKS, tasks, true),
-            (words::RUNS, runs, false),
-            (words::ASSETS, assets, true),
+        let (task_count, run_count) = (tasks.len(), runs.len());
+        for (title, items, count, in_card) in [
+            (words::TASKS, tasks, task_count, true),
+            (words::RUNS, runs, run_count, false),
+            (words::ASSETS, assets, asset_count, true),
         ] {
             if items.is_empty() {
                 empty.push(title.to_lowercase());
             } else {
-                page = page.child(section(title, items, in_card, &theme));
+                page = page.child(section(title, items, count, in_card, &theme));
             }
         }
         page.when(!empty.is_empty(), |page| {
@@ -354,12 +414,7 @@ impl RenderOnce for DepartmentView {
                     .max_w(px(CONTENT_WIDTH))
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "{} {} {}.",
-                        words::NO,
-                        empty.join(&format!(" {} ", words::OR)),
-                        words::YET
-                    )),
+                    .child(format!("{} {} {}.", words::NO, list(&empty), words::YET)),
             )
         })
     }
@@ -369,10 +424,10 @@ impl RenderOnce for DepartmentView {
 fn section(
     title: &'static str,
     items: Vec<AnyElement>,
+    count: usize,
     in_card: bool,
     theme: &Theme,
 ) -> impl IntoElement {
-    let count = items.len();
     let body = if in_card {
         card(theme)
             .flex()
@@ -414,15 +469,17 @@ fn row(id: String, label: String, name: impl IntoElement, value: impl IntoElemen
         .gap_4()
         .px_4()
         .py_2p5()
-        .child(name)
-        .child(value)
+        // The name wraps; the status keeps its one line.
+        .child(div().flex_1().min_w_0().child(name))
+        .child(div().flex_none().child(value))
         .into_any_element()
 }
 
-/// A kind word with a capital first letter: "Task to approve".
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
+/// "tasks, runs or assets".
+fn list(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} {} {last}", rest.join(", "), words::OR),
+        None => String::new(),
+    }
 }

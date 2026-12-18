@@ -51,14 +51,14 @@ impl RenderOnce for NeedsYouView {
                 problem_card(
                     ids::NEEDS_AGENT_TOOL.to_owned(),
                     words::INSTALL_AGENT_TOOL.to_owned(),
-                    IconName::TriangleAlert,
+                    IconName::Plug,
                     div().child(words::INSTALL_AGENT_TOOL),
-                    words::NEEDS_AGENT_TOOL.to_owned(),
-                    (Tone::Warning, None),
+                    words::TOOL_NEEDED.to_owned(),
+                    (Tone::Warning, Some(words::INSTALL_TOOL_NEXT)),
                     &theme,
                 )
                 .child(footer(
-                    None,
+                    Some(words::INSTALL_TOOL_NEXT),
                     Some(open_button(
                         "needs-you-open-settings",
                         words::OPEN_SETTINGS,
@@ -168,7 +168,7 @@ impl RenderOnce for NeedsYouView {
                     let (_, effect) = project.check_words(check);
                     let path = check.file.as_str();
                     let (label, action) = if path.starts_with(".jamgoblin/rights/") {
-                        (words::RECORD.to_owned(), words::CHECK_ACTION_RECORD)
+                        (String::new(), words::CHECK_ACTION_RECORD)
                     } else if path.starts_with(".jamgoblin/tasks/") {
                         (
                             sentence(kind(&NeedsYou::Check(check))[0]),
@@ -456,6 +456,14 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
             ),
         )
         .child(div().flex().flex_col().gap_2().children(options))
+        .when(decision.recommendation.is_none(), |card| {
+            card.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(words::NO_RECOMMENDATION),
+            )
+        })
         .child(
             div()
                 .flex()

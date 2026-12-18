@@ -142,7 +142,7 @@ text = "Start everything that is ready."
 run = "c-1000"
 at_s = 5
 role = "agent"
-text = "Started 4 jobs: art, audio, code, and a second opinion on movement."
+text = "Started 4 tasks: art, audio, code, and a second opinion on movement."
 
 [[chat.turn]]
 run = "c-1001"

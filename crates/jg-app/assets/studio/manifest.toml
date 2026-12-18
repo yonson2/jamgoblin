@@ -40,7 +40,7 @@ height = 384
 [[character]]
 id = "art"
 display_size = 192
-anchor = [190, 430]
+anchor = [190, 395]
 
 [[character.loop]]
 state = "idle"
@@ -73,7 +73,7 @@ height = 384
 [[character]]
 id = "audio"
 display_size = 192
-anchor = [834, 430]
+anchor = [834, 395]
 
 [[character.loop]]
 state = "idle"
@@ -106,7 +106,7 @@ height = 384
 [[character]]
 id = "story"
 display_size = 192
-anchor = [190, 700]
+anchor = [190, 672]
 
 [[character.loop]]
 state = "idle"
@@ -139,7 +139,7 @@ height = 384
 [[character]]
 id = "code"
 display_size = 192
-anchor = [834, 700]
+anchor = [834, 672]
 
 [[character.loop]]
 state = "idle"

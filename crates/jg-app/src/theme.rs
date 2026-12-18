@@ -43,6 +43,7 @@ const COLOURS: &[(&str, &[&str])] = &[
             "list.background",
             "table.background",
             "tab.active.background",
+            "button.background",
         ],
     ),
     (
@@ -52,13 +53,14 @@ const COLOURS: &[(&str, &[&str])] = &[
             "secondary.background",
             "list.hover.background",
             "table.head.background",
+            "button.hover.background",
         ],
     ),
     (
         "border",
         &[
             "border",
-            "input.border",
+            "button.active.background",
             "sidebar.border",
             "secondary.hover.background",
             "table.row.border",
@@ -86,6 +88,7 @@ const COLOURS: &[(&str, &[&str])] = &[
             "table.head.foreground",
         ],
     ),
+    ("control-edge", &["input.border"]),
     ("control-off", &["switch.background"]),
     ("control-knob", &["switch.thumb.background"]),
     (

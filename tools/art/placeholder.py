@@ -30,16 +30,15 @@ CREAM_2 = "#f6ebe0"
 CREAM_3 = "#efcfb2"
 FLOOR = "#ddbea1"
 TWINE = "#fbb36b"
-JAM = "#d21560"
 TEAL = "#006b53"
 
 # id, body colour, anchor (centre of the feet, room pixels). The producer stands in the centre.
 CHARACTERS = [
     ("producer", "#d21560", (512, 600)),
-    ("art", "#f6447d", (190, 430)),
-    ("audio", "#0aab86", (834, 430)),
-    ("story", "#c58137", (190, 700)),
-    ("code", "#006b53", (834, 700)),
+    ("art", "#f6447d", (190, 395)),
+    ("audio", "#0aab86", (834, 395)),
+    ("story", "#c58137", (190, 672)),
+    ("code", "#006b53", (834, 672)),
     ("qa", "#6d5358", (512, 320)),
 ]
 
@@ -87,15 +86,9 @@ def frame(character: str, colour: str, state: str, index: int) -> Image.Image:
             draw.ellipse([ex - 9, eye_y - 11, ex + 9, eye_y + 11], fill=INK)
     if state == "working":
         prop(draw, character, cx + 70, top + 70 - 8 * index, colour)
-    elif state == "waiting":
-        bubble = [cx + 56, top - 130, cx + 156, top - 60]
-        draw.rounded_rectangle(bubble, 24, fill=CREAM, outline=INK, width=5)
-        for dot in range(3):
-            if dot <= index + 1:
-                x = cx + 78 + dot * 28
-                draw.ellipse([x - 8, top - 103, x + 8, top - 87], fill=JAM)
-    elif state == "done":
-        draw.line([(cx + 60, top - 120), (cx + 88, top - 92), (cx + 140, top - 160)], fill=TEAL, width=16)
+    elif state in ("waiting", "done"):
+        # The app draws the state mark beside the head, so the figure only stands.
+        pass
     else:
         prop(draw, character, cx + 92, top + 96, colour)
     return image
