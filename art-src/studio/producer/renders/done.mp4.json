@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/producer/build.py",
+  "prompt": "Producer done, 12 frames at 12 fps",
+  "created": "2026-12-19T04:51:17Z",
+  "sources": [
+    "art-src/studio/producer/producer.blend",
+    "tools/art/blender/check_studio.py",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "8ad02fe89158df030e80d6794be879b721d0b9b030a5a2dae7b2e48e4cc41337"
+}

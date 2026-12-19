@@ -64,10 +64,13 @@ in `tools/art/out/render/art/`. `idle/blink-07.png` is the blink frame that the 
 The MP4 previews use a light grey background.
 
 To recreate the original model from Pec and the approved references, run the command below **only after
-you back up any Blender edits**. It overwrites `art.blend` and its sidecar. Run the preview command again.
+you back up any Blender edits**. It overwrites `art.blend` and its sidecar. Apply the arm and style fixes below.
+Then run the [step 6d commands](#step-6d) to add Waiting and Done before rendering.
 
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/art/make_art.py
+blender -b --factory-startup art-src/studio/art/art.blend --python-exit-code 1 -P tools/art/blender/art_idle_arms.py
+blender -b --factory-startup art-src/studio/art/art.blend --python-exit-code 1 -P tools/art/blender/art_style_fixes.py
 ```
 
 ## Pilot record
@@ -257,3 +260,35 @@ Limits:
 - I did not see the blink in motion in the app. One closed frame lasts 83 ms at 12 fps.
 
 The work took about 34 minutes on 18 December 2026, from 14:22 to 14:56 UTC.
+
+## Step 6d
+
+Select `Art_Rig` in the Action Editor. Play frames 0 to 11 at 12 fps.
+Frame 12 closes each action.
+
+- [Art_Waiting](renders/waiting.mp4) looks at the viewer, shifts weight and waves the left hand.
+- [Art_Done](renders/done.mp4) crouches, hops with both fists up and settles by frame 11.
+  Both feet leave the ground on frames 3 to 9.
+
+The saved rig includes both actions. Edit the arm, hand and finger keys in Pose Mode.
+When switching actions manually, return to frame 11 of Done first. Blender can retain the
+finger angles on channels that have no keys in the earlier actions.
+
+To add these two actions again after rebuilding the original rig and applying the style fixes,
+run the first command below. It replaces only Waiting and Done in the saved file.
+To check the saved actions and render all four loops, run the second command.
+
+```sh
+blender -b --factory-startup art-src/studio/art/art.blend --python-exit-code 1 -P tools/art/blender/states.py
+blender -b --factory-startup --python-exit-code 1 -P art-src/studio/art/build.py
+```
+
+The first wave crossed the smock and sleeve. I moved the elbow out and reduced the lean.
+The beret left the shared frame on the high hop. I reduced the lift to 57.8 mm.
+The first hop left a small rounding error on unkeyed fingers. I reset the rotations to the
+identity quaternion. I compared the saved actions with the approved file. The keys, handles,
+interpolation and all bone matrices match for Idle, Blink and Working on frames 0 to 12.
+The build checks both new loops for closure, foot height, collisions and camera bounds.
+The six-character pass ran on 2026-12-19 from 04:38 to 04:55 UTC. No token count was available.
+
+The seam ratio is 0.90 for Waiting and 0.23 for Done. The hop ends with a short settling motion.

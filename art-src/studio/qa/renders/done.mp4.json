@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/qa/build.py",
+  "prompt": "Qa done, 12 frames at 12 fps",
+  "created": "2026-12-19T04:54:13Z",
+  "sources": [
+    "art-src/studio/qa/qa.blend",
+    "tools/art/blender/check_studio.py",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "75317e8d58a685296167ec4eb325b7284737e742f9e111f18be5dfcc08c5de96"
+}

@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/art/build.py",
+  "prompt": "Art waiting, 12 frames at 12 fps",
+  "created": "2026-12-19T04:50:47Z",
+  "sources": [
+    "art-src/studio/art/art.blend",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "b4981e05a23ff93ecb6c5fe3ac3f6942d188691d2b5512c88383741724120e10"
+}

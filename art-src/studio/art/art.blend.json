@@ -1,8 +1,8 @@
 {
   "provider": "jamgoblin",
   "model": "tools/art/make_art.py",
-  "prompt": "Art, rigged painter with idle and working actions",
-  "created": "2026-12-18T14:51:54Z",
+  "prompt": "Art with four loops and a blink",
+  "created": "2026-12-19T04:45:50Z",
   "sources": [
     "art-src/brand/pec/3d/turnaround/pec.blend",
     "tools/art/blender/digits.py",
@@ -11,7 +11,8 @@
     "art-src/studio/art/props.png",
     "tools/art/make_art.py",
     "tools/art/blender/art_idle_arms.py",
-    "tools/art/blender/art_style_fixes.py"
+    "tools/art/blender/art_style_fixes.py",
+    "tools/art/blender/states.py"
   ],
-  "content_hash": "618b024ca727e3dd4fb0191cd3e57bc7fccfbdf7228320533d9eb3fa389c22ee"
+  "content_hash": "363a921ebddcd7a24595534e5de9da0021cb14b8151aba126312f80c788e78bc"
 }

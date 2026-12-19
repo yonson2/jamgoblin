@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/story/build.py",
+  "prompt": "Story working, 12 frames at 12 fps",
+  "created": "2026-12-19T04:54:26Z",
+  "sources": [
+    "art-src/studio/story/story.blend",
+    "tools/art/blender/check_studio.py",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "fb3d22110266fc036a61c409ae737cdf8e75c25cea3c0e91bbb37578fcf33038"
+}

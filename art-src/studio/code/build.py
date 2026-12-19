@@ -1,4 +1,4 @@
-"""Check the saved Code rig and rebuild the four views, both previews and the sprite frames with the blink."""
+"""Check the saved Code rig and rebuild the four views, all four previews and the sprite frames with the blink."""
 from math import pi, radians
 from pathlib import Path
 import runpy
@@ -152,6 +152,10 @@ def check_loop(name):
             for corner in evaluated.bound_box:
                 p = to_camera @ evaluated.matrix_world @ Vector(corner)
                 assert max(abs(p.x), abs(p.y)) < camera.data.ortho_scale/2, (obj.name, frame)
+        if name == 'Code_Done':
+            body = scene.objects['Code_Body'].evaluated_get(graph)
+            floor = min(v.co.z for v in body.data.vertices)
+            assert floor > .001 if 3 <= frame <= 9 else abs(floor) < .001, (frame, floor)
         collisions(name == 'Code_Working')
         if name == 'Code_Working':
             face_clear()
@@ -161,6 +165,8 @@ def check_loop(name):
     print(name, 'passed', flush=True)
 
 
+check_loop('Code_Waiting')
+check_loop('Code_Done')
 check_loop('Code_Idle')
 check_loop('Code_Blink')
 check_loop('Code_Working')
@@ -204,13 +210,13 @@ for view, yaw in [('front',0), ('left',90), ('back',180), ('right',-90)]:
     bpy.ops.render.render(write_still=True)
     sidecar(path, 'jamgoblin', rel(Path(__file__)), f'Code, {view} rest view', sources=[source])
 
-# Restore the saved camera and pass both actions to the shared sprite renderer.
+# Restore the saved camera and pass all four loops to the shared sprite renderer.
 bpy.ops.wm.open_mainfile(filepath=str(source))
 renderer = TOOLS / 'blender/render.py'
-sys.argv = [str(renderer), '--', '--loops', 'Code_Idle:idle,Code_Working:working',
+sys.argv = [str(renderer), '--', '--loops', 'Code_Idle:idle,Code_Working:working,Code_Waiting:waiting,Code_Done:done',
             '--blink', 'Code_Blink:idle', '--out', str(sprites)]
 runpy.run_path(str(renderer), run_name='__main__')
-for state in ('idle', 'working'):
+for state in ('idle', 'working', 'waiting', 'done'):
     movie = previews / (state+'.mp4')
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-framerate', '12',
                     '-i', str(sprites/state/'%02d.png'), '-filter_complex',

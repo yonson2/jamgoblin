@@ -1,15 +1,16 @@
 {
   "provider": "jamgoblin",
   "model": "tools/art/make_code.py",
-  "prompt": "Code, rigged programmer with idle, blink and working actions",
-  "created": "2026-12-18T16:45:12Z",
+  "prompt": "Code with four loops and a blink",
+  "created": "2026-12-19T04:45:50Z",
   "sources": [
     "art-src/brand/pec/3d/turnaround/pec.blend",
     "tools/art/blender/digits.py",
     "art-src/studio/code/key.png",
     "art-src/studio/code/turnaround.png",
     "art-src/studio/code/props.png",
-    "tools/art/make_code.py"
+    "tools/art/make_code.py",
+    "tools/art/blender/states.py"
   ],
-  "content_hash": "0ea7aa816258a322dc6132d16f8494ec886dbb83d781dfabd088bd82ec27ba52"
+  "content_hash": "8aa9ae35f7808ad6d6f940305be7030aa3e07d4062a305965356d597d8d62990"
 }

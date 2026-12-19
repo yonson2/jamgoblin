@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/producer/build.py",
+  "prompt": "Producer, left rest view",
+  "created": "2026-12-19T04:48:00Z",
+  "sources": [
+    "art-src/studio/producer/producer.blend",
+    "tools/art/blender/check_studio.py"
+  ],
+  "content_hash": "52fc7ad688891b050d37ac0e9dc09ef86b198f5be222f47fd4823e2b02c1b725"
+}

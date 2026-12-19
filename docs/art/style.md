@@ -111,10 +111,10 @@ controls stay in Blender. NOTES.md has the export command and checks.
   - 384 × 384 frames;
   - 12 frames per loop at 12 fps.
 - **Light:** use the 4-light rig, not "one shared key light".
-- **Existing loop:** `Pec_Idle` is 8 s at 24 fps (frames 1 to 192). For the app, make a 12-frame idle at
-  12 fps, either from a 1 s part of `Pec_Idle` or as a new short loop. Check at 384 px that the blink and
-  the jam wobble still read.
-- **Still to make:** working, waiting and done loops.
+- The brand model keeps `Pec_Idle` at 24 fps for 8 seconds. The [studio copy](../../art-src/studio/producer/NOTES.md)
+  has a separate 12-frame idle. Check the blink and the jam motion at 384 px.
+- All [six studio rigs](../../art-src/studio/) have Idle, Working, Waiting, Done and a separate Blink action.
+  Run each character's `build.py` to check the rig and render the four loops and the blink frame.
 
 Rules from the first style check (owner, 2026-12-18):
 

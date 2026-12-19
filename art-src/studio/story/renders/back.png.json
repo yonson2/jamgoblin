@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/story/build.py",
+  "prompt": "Story, back rest view",
+  "created": "2026-12-19T04:52:34Z",
+  "sources": [
+    "art-src/studio/story/story.blend",
+    "tools/art/blender/check_studio.py"
+  ],
+  "content_hash": "2ef795d6b18b6340818aa2b165244e707e1201d403e0736ddf4f22767ec71609"
+}

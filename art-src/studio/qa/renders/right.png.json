@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/qa/build.py",
+  "prompt": "Qa, right rest view",
+  "created": "2026-12-19T04:52:40Z",
+  "sources": [
+    "art-src/studio/qa/qa.blend",
+    "tools/art/blender/check_studio.py"
+  ],
+  "content_hash": "915b819690b6524130ebf8dc04c3c8a92a8464cdd8e2f92979dbb751e337671b"
+}

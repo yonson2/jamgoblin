@@ -1,14 +1,15 @@
 {
   "provider": "jamgoblin",
   "model": "tools/art/make_audio.py",
-  "prompt": "Audio, rigged sound designer with idle, blink and working actions",
-  "created": "2026-12-18T16:57:39Z",
+  "prompt": "Audio with four loops and a blink",
+  "created": "2026-12-19T04:45:50Z",
   "sources": [
     "art-src/brand/pec/3d/turnaround/pec.blend",
     "tools/art/blender/digits.py",
     "art-src/studio/audio/key.png",
     "art-src/studio/audio/turnaround.png",
-    "tools/art/make_audio.py"
+    "tools/art/make_audio.py",
+    "tools/art/blender/states.py"
   ],
-  "content_hash": "f48c89266a1fb32c9ba1b0357a7b93bfc4efc86417d6f30ab69189ba0c593cf6"
+  "content_hash": "c93b99ee22f5e45c0fd083c088582a49d1d57c2d232eac10d868544585d23d26"
 }

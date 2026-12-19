@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/audio/build.py",
+  "prompt": "Audio done, 12 frames at 12 fps",
+  "created": "2026-12-19T04:50:45Z",
+  "sources": [
+    "art-src/studio/audio/audio.blend",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "84a25bc3a61a6d3e15a791e16e1d8656719cb8bfbe73bc776418d9d21b8afb76"
+}

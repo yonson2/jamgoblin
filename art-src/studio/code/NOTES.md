@@ -31,7 +31,7 @@ Turn on overlays. In Pose Mode, insert keys on the controls you change.
 ## Rebuild and check
 
 Run this from the repository root with Blender and FFmpeg on the path. It reads the saved model
-and replaces the four [rest views](renders/front.png), both movies, their sidecars and the temporary
+and replaces the four [rest views](renders/front.png), all four movies, their sidecars and the temporary
 sprite frames in `tools/art/out/render/code`.
 
 ```sh
@@ -45,6 +45,8 @@ its sidecar. Save a copy of any manual edits first.
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/art/make_code.py
 ```
+
+Then use [step 6d](#step-6d) to add Waiting and Done before rendering.
 
 [build.py](build.py) checks 122 meshes, 25,796 quad faces, UV layers and normalised weights
 on a 68-bone rig. Each vertex has at most four bone weights. Each of the 28 digit joints moves
@@ -113,3 +115,34 @@ The four transparent views measure 1024 × 1024 pixels. Both 384 × 384 movies h
 source frames and run for one second. The renderer kept only `blink-07.png` for the blink.
 At 192 pixels the wrist lift and tap are visible. Individual key faces are small at this scale.
 The sidecar hashes match the model and all six previews.
+
+## Step 6d
+
+Select `Code_Rig` in the Action Editor. Play frames 0 to 11 at 12 fps.
+Frame 12 closes each action.
+
+- [Code_Waiting](renders/waiting.mp4) looks at the viewer, shifts weight and waves the left hand.
+- [Code_Done](renders/done.mp4) crouches, hops with both fists up and settles by frame 11.
+  Both feet leave the ground on frames 3 to 9.
+
+The saved rig includes both actions. Edit the arm, hand and finger keys in Pose Mode.
+When switching actions manually, return to frame 11 of Done first. Blender can retain the
+finger angles on channels that have no keys in the earlier actions.
+
+To add these two actions again after rebuilding the original rig,
+run the first command below. It replaces only Waiting and Done in the saved file.
+To check the saved actions and render all four loops, run the second command.
+
+```sh
+blender -b --factory-startup art-src/studio/code/code.blend --python-exit-code 1 -P tools/art/blender/states.py
+blender -b --factory-startup --python-exit-code 1 -P art-src/studio/code/build.py
+```
+
+The first wave caught the cuff and cardigan. I changed the wrist path and reduced the lean.
+The first hop left a small rounding error on unkeyed fingers. I reset the rotations to the
+identity quaternion. I compared the saved actions with the approved file. The keys, handles,
+interpolation and all bone matrices match for Idle, Blink and Working on frames 0 to 12.
+The build checks both new loops for closure, foot height, collisions and camera bounds.
+The six-character pass ran on 2026-12-19 from 04:38 to 04:55 UTC. No token count was available.
+
+The seam ratio is 0.94 for Waiting and 0.20 for Done. The hop ends with a short settling motion.

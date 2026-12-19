@@ -34,7 +34,7 @@ Enable overlays to see the bones. In Pose Mode, insert keys on the controls you 
 ## Rebuild and check
 
 Run these commands from the repository root with Blender and FFmpeg on the path.
-The build reads your saved edits. It replaces the four rest views, the two movies, their sidecars
+The build reads your saved edits. It replaces the four rest views, all four movies, their sidecars
 and the temporary frames in `tools/art/out/render/audio`.
 
 ```sh
@@ -48,6 +48,8 @@ It replaces `audio.blend` and its sidecar. Save a copy of manual edits first.
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P tools/art/make_audio.py
 ```
+
+Then use [step 6d](#step-6d) to add Waiting and Done before rendering.
 
 
 [build.py](build.py) checks 82 meshes with 18,330 quad faces and 73 bones. All meshes have UVs.
@@ -119,3 +121,35 @@ All four rest views are transparent 1024 × 1024 PNGs. Both 384 × 384 movies ru
 at 12 fps. Each has 12 distinct source frames. The renderer kept only `blink-07.png` for the
 blink. The nod, hand release and toe lift are visible at 192 pixels. I checked the frame bounds
 and the sidecar hashes for the model and all six previews.
+
+## Step 6d
+
+Select `Audio_Rig` in the Action Editor. Play frames 0 to 11 at 12 fps.
+Frame 12 closes each action.
+
+- [Audio_Waiting](renders/waiting.mp4) looks at the viewer, shifts weight and waves the left hand.
+- [Audio_Done](renders/done.mp4) crouches, hops with both fists up and settles by frame 11.
+  Both feet leave the ground on frames 3 to 9.
+
+The saved rig includes both actions. Edit the arm, hand and finger keys in Pose Mode.
+When switching actions manually, return to frame 11 of Done first. Blender can retain the
+finger angles on channels that have no keys in the earlier actions.
+
+To add these two actions again after rebuilding the original rig,
+run the first command below. It replaces only Waiting and Done in the saved file.
+To check the saved actions and render all four loops, run the second command.
+
+```sh
+blender -b --factory-startup art-src/studio/audio/audio.blend --python-exit-code 1 -P tools/art/blender/states.py
+blender -b --factory-startup --python-exit-code 1 -P art-src/studio/audio/build.py
+```
+
+The first wave caught the ear and cuff. I lowered the hand and tilted the palm forward.
+The raised sleeves touched the headphone band. I bent the elbows more during the hop.
+The first hop left a small rounding error on unkeyed fingers. I reset the rotations to the
+identity quaternion. I compared the saved actions with the approved file. The keys, handles,
+interpolation and all bone matrices match for Idle, Blink and Working on frames 0 to 12.
+The build checks both new loops for closure, foot height, collisions and camera bounds.
+The six-character pass ran on 2026-12-19 from 04:38 to 04:55 UTC. No token count was available.
+
+The seam ratio is 0.88 for Waiting and 0.24 for Done. The hop ends with a short settling motion.
