@@ -1,9 +1,9 @@
 """Renders the loops of one studio character to sprite frames (design file 49, docs/art/style.md section 4).
 
 The sprite camera is orthographic, faces the character's front (the character faces negative Y) and looks down
-15 degrees. The lights turn with the camera, as in Pec's build.py, so every view has the same light. Every
-character shares one scale and one ground line (style.md section 4), so relative heights show in the app. The
-script stops if a mesh leaves the frame in any frame of any loop.
+30 degrees (owner, 2026-12-20; it was 15). The lights turn with the camera, as in Pec's build.py, so every view
+has the same light. Every character shares one scale and one ground line (style.md section 4), so relative
+heights show in the app. The script stops if a mesh leaves the frame in any frame of any loop.
 
 With --blink, the blink action is rendered too, and only its frames that differ from the state's frames are
 kept, as OUT/<state>/blink-NN.png. The app swaps them into that loop now and then.
@@ -27,7 +27,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-ELEVATION = math.radians(15)
+ELEVATION = math.radians(30)
 FPS = 12
 # Shared by every character: the frame is SCALE metres wide, and the ground point (0, 0, 0) sits GROUND of the
 # frame height above the bottom edge.
@@ -91,7 +91,8 @@ def main():
     camera.data.ortho_scale = SCALE
     camera.location = up * SCALE * (0.5 - GROUND) + back * 10
 
-    # Every posed mesh must stay inside the shared frame (bounds on the camera plane, ground point at 0).
+    # Every posed vertex must stay inside the shared frame (camera plane, ground point at 0). Bounding boxes
+    # are not enough: at 30 degrees a box's front corner drops below the frame while the mesh does not.
     blink = opts.blink.split(":") if opts.blink else None
     for action_name, _ in loops + ([blink] if blink else []):
         use(rig, bpy.data.actions[action_name])
@@ -100,12 +101,15 @@ def main():
             depsgraph = bpy.context.evaluated_depsgraph_get()
             for obj in meshes:
                 evaluated = obj.evaluated_get(depsgraph)
-                for corner in evaluated.bound_box:
-                    point = evaluated.matrix_world @ Vector(corner)
-                    x, y = point.dot(right), point.dot(up) + SCALE * GROUND
-                    if abs(x) > SCALE / 2 or not 0 <= y <= SCALE:
-                        raise SystemExit(f"{obj.name} leaves the shared frame in {action_name} frame {frame}; "
-                                         f"style.md section 4 says what to do")
+                mesh = evaluated.to_mesh()
+                local = np.empty(len(mesh.vertices) * 3)
+                mesh.vertices.foreach_get("co", local)
+                evaluated.to_mesh_clear()
+                world = np.c_[local.reshape(-1, 3), np.ones(len(local) // 3)] @ np.array(evaluated.matrix_world).T
+                x, y = world[:, :3] @ np.array(right), world[:, :3] @ np.array(up) + SCALE * GROUND
+                if len(x) and (np.abs(x).max() > SCALE / 2 or y.min() < 0 or y.max() > SCALE):
+                    raise SystemExit(f"{obj.name} leaves the shared frame in {action_name} frame {frame}; "
+                                     f"style.md section 4 says what to do")
 
     render = scene.render
     scene.render.engine = "CYCLES"
@@ -152,7 +156,7 @@ def main():
         "samples": opts.samples,
         "ortho_scale": SCALE,
         "ground": GROUND,
-        "elevation_deg": 15,
+        "elevation_deg": round(math.degrees(ELEVATION)),
         "render_seconds_per_frame": round(sum(seconds) / len(seconds), 2),
     }
     (opts.out / "render.json").write_text(json.dumps(report, indent=2) + "\n")

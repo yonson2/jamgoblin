@@ -1594,7 +1594,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - hands use IK onto fixed prop targets: keyboard, brush, desk;
         - each loop has 12 distinct frames, 0 to 11. The pose that would come after frame 11 equals frame 0, and it is not rendered, so the loop closes with no repeated pose.
       - **`render.py`:** renders each loop with these settings:
-        - a fixed orthographic sprite camera, facing the character's front, 15 degrees above horizontal (owner, 2026-12-18);
+        - a fixed orthographic sprite camera, facing the character's front, 30 degrees above horizontal, the same
+          camera as the room (owner, 2026-12-20; it was 15 degrees);
         - one scale and one ground line for every character, so relative heights show; it stops if a mesh leaves the frame (owner, 2026-12-18);
         - with `--blink`, the blink action too, keeping only the frames that differ from the idle as `blink-NN.png`;
         - the shared 4-light rig from `style.md`;

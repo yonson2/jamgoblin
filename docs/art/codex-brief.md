@@ -63,8 +63,8 @@ Build `<c>` as a rigged Blender character with 2 loops, idle and working, ready 
 
 ## Sprite camera (approved by the owner, 2026-12-18)
 
-Orthographic, facing the character's front, 15 degrees above horizontal. All characters share one fixed scale
-and one ground line (style.md section 4), so `tools/art/blender/render.py` sets the camera; do not fit it to
+Orthographic, facing the character's front, 30 degrees above horizontal (owner, 2026-12-20; it was 15). All
+characters share one fixed scale and one ground line (style.md section 4), so `tools/art/blender/render.py` sets the camera; do not fit it to
 the character. The whole body and props must stay inside that frame in every frame of every loop: `render.py`
 stops with an error if they do not. Render with
 `blender -b <c>.blend --python-exit-code 1 -P tools/art/blender/render.py -- --loops <C>_Idle:idle,<C>_Working:working --blink <C>_Blink:idle --out tools/art/out/render/<c>`. Render with the 4-light rig and the settings of style.md section 3.

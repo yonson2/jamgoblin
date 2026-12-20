@@ -1,6 +1,13 @@
 {
-  "provider": "jamgoblin-placeholder",
-  "model": "tools/art/placeholder.py",
-  "prompt": "flat placeholder silhouette: audio, done",
-  "created": "2026-12-17T00:00:00Z"
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/render.py",
+  "prompt": "audio, done loop, 12 frames, sprite camera",
+  "created": "2026-12-20T18:19:18Z",
+  "sources": [
+    "art-src/studio/audio/key.png",
+    "art-src/studio/audio/turnaround.png",
+    "art-src/studio/audio/audio.blend",
+    "art-src/studio/audio/build.py"
+  ],
+  "content_hash": "14bee48055f62356e691552f1574aa0d0bbedc97bf1a98fdd245e43fbb494f68"
 }

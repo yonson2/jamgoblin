@@ -1,6 +1,11 @@
 {
-  "provider": "jamgoblin-placeholder",
-  "model": "tools/art/placeholder.py",
-  "prompt": "flat placeholder silhouette: producer, idle",
-  "created": "2026-12-17T00:00:00Z"
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/render.py",
+  "prompt": "producer, idle loop, 13 frames, sprite camera",
+  "created": "2026-12-20T18:19:19Z",
+  "sources": [
+    "art-src/studio/producer/producer.blend",
+    "art-src/studio/producer/build.py"
+  ],
+  "content_hash": "8cffe9f9f01adda9ead02f38a3e709417756848a6ec92d4a63e7395b55fd5b43"
 }

@@ -1,4 +1,4 @@
-# Written by tools/art/placeholder.py. Schema: design file 44.
+# Written by tools/art/placeholder.py and tools/art/install_sprites.py. Schema: design file 44.
 decoded_budget_mib = 72
 
 [room]
@@ -11,29 +11,30 @@ anchor = [512, 600]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
@@ -44,29 +45,30 @@ anchor = [190, 395]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
@@ -77,29 +79,30 @@ anchor = [834, 395]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
@@ -110,29 +113,30 @@ anchor = [190, 672]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
@@ -143,29 +147,30 @@ anchor = [834, 672]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
@@ -176,28 +181,29 @@ anchor = [512, 320]
 
 [[character.loop]]
 state = "idle"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
+blink = [7]
 
 [[character.loop]]
 state = "working"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "waiting"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384
 
 [[character.loop]]
 state = "done"
-frames = 2
-fps = 2
+frames = 12
+fps = 12
 width = 384
 height = 384

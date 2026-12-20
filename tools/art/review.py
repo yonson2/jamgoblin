@@ -12,8 +12,8 @@ SPEC.json:
                "items": [{"file": "art-src/raw/x.png", "label": "...", "scale": 8}]}]}
 
 `scale` is for pixel art; an image with no scale fits the column. A folder of PNG frames plays as a loop at
-the spec's `fps` (default 12), on a light and a dark tile, `size` px wide (default 192, the studio size). Its
-`blink-NN.png` frames replace frame NN every 4th cycle, as in the app. A WAV or OGG plays as
+the spec's `fps` (default 12), as WebP at quality 90, on a light and a dark tile, `size` px wide (default 192,
+the studio size). Its `blink-NN.png` frames replace frame NN every 4th cycle, as in the app. A WAV or OGG plays as
 MP3 (needs ffmpeg). Needs Pillow.
 
 Usage: tools/art/review.py SPEC.json OUT.html
@@ -139,7 +139,9 @@ PAGE = """<!DOCTYPE html>
 
 def loop(folder: Path, fps: int, size: int) -> str:
     def data(file: Path) -> str:
-        return f"data:image/png;base64,{base64.b64encode(file.read_bytes()).decode()}"
+        buffer = io.BytesIO()
+        Image.open(file).save(buffer, "WEBP", quality=90, method=6)
+        return f"data:image/webp;base64,{base64.b64encode(buffer.getvalue()).decode()}"
     frames = [data(f) for f in sorted(folder.glob("[0-9][0-9].png"))]
     blink = {int(f.stem.split("-")[1]): data(f) for f in folder.glob("blink-*.png")}
     tiles = "".join(f'<div class="tile {tone}"><img width="{size}" src="{frames[0]}" alt=""></div>'

@@ -1,6 +1,13 @@
 {
-  "provider": "jamgoblin-placeholder",
-  "model": "tools/art/placeholder.py",
-  "prompt": "flat placeholder silhouette: code, waiting",
-  "created": "2026-12-17T00:00:00Z"
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/render.py",
+  "prompt": "code, waiting loop, 12 frames, sprite camera",
+  "created": "2026-12-20T18:19:18Z",
+  "sources": [
+    "art-src/studio/code/key.png",
+    "art-src/studio/code/turnaround.png",
+    "art-src/studio/code/code.blend",
+    "art-src/studio/code/build.py"
+  ],
+  "content_hash": "5a9df1b52c5f70f9cc4561e66684ff32e650d81fa6a0e783cbe36b4f13645df5"
 }

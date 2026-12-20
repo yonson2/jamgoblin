@@ -18,6 +18,13 @@ quality = "high"
 aspect_ratio = "16:9"
 price_usd = 0.07
 
+# Room key image: the studio room, 4:3 like the room art (1024 x 768).
+[openrouter.room]
+model = "openai/gpt-image-2.6-sunburst"
+quality = "high"
+aspect_ratio = "4:3"
+price_usd = 0.07
+
 # Cheap drafts for style exploration.
 [openrouter.draft]
 model = "microsoft/mai-image-2.7-flash"

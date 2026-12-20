@@ -1,6 +1,13 @@
 {
-  "provider": "jamgoblin-placeholder",
-  "model": "tools/art/placeholder.py",
-  "prompt": "flat placeholder silhouette: qa, done",
-  "created": "2026-12-17T00:00:00Z"
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/render.py",
+  "prompt": "qa, done loop, 12 frames, sprite camera",
+  "created": "2026-12-20T18:19:19Z",
+  "sources": [
+    "art-src/studio/qa/key.png",
+    "art-src/studio/qa/turnaround.png",
+    "art-src/studio/qa/qa.blend",
+    "art-src/studio/qa/build.py"
+  ],
+  "content_hash": "9f3c8c513ed73e7b050a7800a7e5eebdaaca7178a4aab9a18abe1d7bb44ef20c"
 }
