@@ -20,6 +20,9 @@ pub struct Manifest {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Room {
+    /// The layout size in room pixels: anchors use these units. A layer can have more pixels (2x).
+    pub width: u16,
+    pub height: u16,
     pub layers: Vec<Layer>,
 }
 

@@ -1434,7 +1434,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - **Budget formula:** (current loops of all characters) + (1 next loop) + (room layers) ≤ `decoded_budget_mib`. A loop counts its frames plus its blink frames.
         - With the final art, each frame is 384 × 384 RGBA, 0.5625 MiB, so 12-frame loops take 6 × 12 × 0.5625 = 40.5 MiB.
         - One next loop takes 6.75 MiB.
-        - The room is a background and up to 3 layers at 1024 × 768 RGBA, 12 MiB.
+        - The room is one background at 2048 × 1536 RGBA, 2 pixels per room pixel so it stays sharp on 2x
+          screens, 12 MiB (owner, 2026-12-20; it was up to 4 layers at 1024 × 768).
         - The total is about 59 MiB. With up to 3 blink frames in each idle, it is about 71 MiB, so the budget is 72 MiB (owner, 2026-12-18; it was 64 MiB).
       - **The budget test** (`crates/jg-app/tests/sprite_budget.rs`, part of `just test`) computes this worst case from the manifest, and fails if it is above the budget.
 
@@ -1488,7 +1489,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - one sidecar per loop (`<character>/<state>.json`), in the `Sidecar` format, written by `install_sprites.py`. This is the one exception to the `<media file name>.json` rule (file 19). Its `sources` list the files in `./art-src/studio/<character>/` that the loop was rendered from: the key image, the GLB, the rigged FBX and the `.blend`.
     - **`manifest.toml` schema:**
       - top level: `decoded_budget_mib = 72`;
-      - `[room]`: `layers`, a list of tables with `file`, `width` and `height` (pixels);
+      - `[room]`: `width` and `height`, the layout size in room pixels (the units of `anchor`), and `layers`, a
+        list of tables with `file`, `width` and `height` (image pixels; a layer can have 2 pixels per room pixel);
       - `[[character]]`: `id` (a department), `display_size` (points) and `anchor` (`[x, y]` in pixels), with `[[character.loop]]` tables, each with `state`, `frames`, `fps`, `width`, `height` and an optional `blink` (a list of frame numbers that have a `blink-NN.png` version).
 
       The budget formula of file 41 uses these fields. Each loop takes `frames × width × height × 4` bytes. A later change to 24 fps or to a new size is a data change, checked by the budget test.

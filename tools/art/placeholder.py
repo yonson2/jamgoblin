@@ -133,6 +133,8 @@ def manifest() -> str:
         f"decoded_budget_mib = {BUDGET_MIB}",
         "",
         "[room]",
+        f"width = {width}",
+        f"height = {height}",
         f'layers = [{{ file = "room/background.png", width = {width}, height = {height} }}]',
     ]
     for character, _, (x, y) in CHARACTERS:

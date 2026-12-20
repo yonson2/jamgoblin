@@ -1,0 +1,14 @@
+{
+  "provider": "jamgoblin",
+  "model": "art-src/studio/room/build.py",
+  "prompt": "Build the approved toy studio for six separate sprites at 30 degrees.",
+  "created": "2026-12-20T18:41:29Z",
+  "sources": [
+    "art-src/studio/room/key.png",
+    "art-src/brand/pec/3d/turnaround/pec.blend",
+    "crates/jg-app/assets/studio/manifest.toml",
+    "art-src/studio/room/build.py",
+    "tools/art/blender/room_parts.py"
+  ],
+  "content_hash": "fa553652a3efb6f77b5c0807ebe4ed86126ef11ebc7bc07fc3e6cb2ee698d662"
+}

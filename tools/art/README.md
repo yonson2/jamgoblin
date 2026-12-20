@@ -10,6 +10,9 @@ their dates are in `models.toml` and `docs/research/models.md`.
 | `pilot.py` | Measures one pilot character: silhouette IoU against the 4 views, loop seam, render time, spend. Writes `out/pilot.csv`. | No |
 | `blender/render.py` | Renders the loops to 384 × 384 sprite frames with the approved sprite camera. Writes `out/render/<c>/`. | No |
 | `blender/silhouettes.py` | Renders the rest pose from the 4 turnaround angles, for `pilot.py`. | No |
+| `blender/room.py` | Checks the studio room in `room.blend` (spots, keep-clear, margins) and renders it at 2 pixels per room pixel. Writes `out/render/room/`. | No |
+| `blender/room_parts.py` | Clay parts that `art-src/studio/room/build.py` builds the room from. | No |
+| `install_sprites.py` | Copies approved loops (or, with `room`, the room) into the app's assets and updates `manifest.toml`. | No |
 | `review.py` | Builds one HTML review page with Approve, Re-roll and a note for each item. | No |
 | `placeholder.py` | Writes the placeholder studio art. | No |
 

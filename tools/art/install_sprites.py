@@ -2,8 +2,11 @@
 """Copies approved loops from tools/art/out/render/<character>/<state>/ into crates/jg-app/assets/studio/, and
 updates manifest.toml and the loop sidecars (design file 44, step 7). Blink frames (`blink-NN.png`, from
 render.py --blink) are copied too and listed in the loop's `blink`. Loops that are not named keep their files.
+`install_sprites.py room` copies the room background from tools/art/out/render/room/ (blender/room.py) with its
+sidecar, and sets its layer in manifest.toml.
 
 Usage: install_sprites.py CHARACTER [STATE...] [--fps 12]   (default: every state that render.py wrote)
+       install_sprites.py room
 
 Needs Pillow. No network. Only this script writes the app's final sprites.
 """
@@ -44,6 +47,8 @@ def manifest_text(manifest: dict) -> str:
         f"decoded_budget_mib = {manifest['decoded_budget_mib']}",
         "",
         "[room]",
+        f"width = {manifest['room']['width']}",
+        f"height = {manifest['room']['height']}",
         "layers = [" + ", ".join(
             f'{{ file = "{layer["file"]}", width = {layer["width"]}, height = {layer["height"]} }}'
             for layer in manifest["room"]["layers"]) + "]",
@@ -60,6 +65,16 @@ def manifest_text(manifest: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def install_room(manifest: dict) -> None:
+    source = OUT / "render" / "room" / "background.png"
+    width, height = Image.open(source).size
+    shutil.copyfile(source, STUDIO / "room" / source.name)
+    shutil.copyfile(source.with_name(source.name + ".json"), STUDIO / "room" / (source.name + ".json"))
+    manifest["room"]["layers"] = [{"file": "room/background.png", "width": width, "height": height}]
+    print(f"room: background, {width} x {height} pixels for a {manifest['room']['width']} x "
+          f"{manifest['room']['height']} room")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("character")
@@ -67,11 +82,15 @@ def main() -> None:
     ap.add_argument("--fps", type=int, default=12)
     opts = ap.parse_args()
     c = opts.character
+    path = STUDIO / "manifest.toml"
+    manifest = tomllib.loads(path.read_text())
+    if c == "room":
+        install_room(manifest)
+        path.write_text(manifest_text(manifest))
+        return
     render = OUT / "render" / c
     states = opts.states or sorted(path.name for path in render.iterdir() if path.is_dir())
 
-    path = STUDIO / "manifest.toml"
-    manifest = tomllib.loads(path.read_text())
     character = next(entry for entry in manifest["character"] if entry["id"] == c)
     for state in states:
         frames = sorted((render / state).glob("[0-9][0-9].png"))

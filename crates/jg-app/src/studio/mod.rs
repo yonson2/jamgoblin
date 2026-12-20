@@ -46,8 +46,8 @@ const BANNER_GAP: f32 = 2.;
 const MAX_CROP: f32 = 0.13;
 /// The room art's wall and floor colours, and the floor's top edge in room pixels. They fill the
 /// frame beside a room that is narrower than the page.
-const WALL: u32 = 0x00fe_f5ed;
-const FLOOR: u32 = 0x00dd_bea1;
+const WALL: u32 = 0x00fd_e8dd;
+const FLOOR: u32 = 0x00e8_a879;
 const HORIZON: f32 = 260.;
 /// The state mark beside a figure's head, as a part of the figure's size.
 const MARK_SIZE: f32 = 24.;
@@ -308,9 +308,9 @@ impl Render for StudioView {
             }
             None => Vec::new(),
         };
-        let Some(room_layer) = self.store.manifest.room.layers.first().cloned() else {
+        if self.store.manifest.room.layers.is_empty() {
             return div().into_any_element();
-        };
+        }
         let mut counts = [0; 2];
         for (status, _) in &statuses {
             match status.character {
@@ -324,8 +324,8 @@ impl Render for StudioView {
         // The room fills the page width. When the window is short, the empty wall above the
         // window is cut first, then the room gets smaller.
         let viewport = window.viewport_size();
-        let room_w = f32::from(room_layer.width);
-        let room_h = f32::from(room_layer.height);
+        let room_w = f32::from(self.store.manifest.room.width);
+        let room_h = f32::from(self.store.manifest.room.height);
         let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD_X;
         let (above, scale_above) = match &alert {
             None => (TITLE_HEIGHT, TITLE_HEIGHT),

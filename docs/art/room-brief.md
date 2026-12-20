@@ -89,7 +89,8 @@ Put one empty `Room_Spot_<department>` at each feet point.
   the lights). Add `room.blend.json` (Sidecar format, as for the characters).
 - `tools/art/blender/room.py`: renders the room from `room.blend`:
   `blender -b art-src/studio/room/room.blend --python-exit-code 1 -P tools/art/blender/room.py -- --out tools/art/out/render/room [--cast]`.
-  - It writes `background.png`: 1024 × 768, opaque RGB, Cycles, Standard view, the samples of `render.py`.
+  - It writes `background.png`: 2048 × 1536 (2 pixels per room pixel, `PIXELS` in `room.py`; owner, 2026-12-20),
+    opaque RGB, Cycles, Standard view, the samples of `render.py`.
   - It stops with an error if a check fails:
     - each `Room_Spot_*` projects within 1 px of its feet pixel;
     - rule 3, checked with the projected bounding boxes of the objects;

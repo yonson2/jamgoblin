@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/room.py",
+  "prompt": "Render the studio room, without the cast.",
+  "created": "2026-12-20T18:55:37Z",
+  "sources": [
+    "art-src/studio/room/room.blend",
+    "crates/jg-app/assets/studio/manifest.toml",
+    "tools/art/blender/room.py"
+  ],
+  "content_hash": "fa42bb1b3f7fe9421848660c7f9b044c4a5d5bc100e258b37314837d583077ef"
+}
