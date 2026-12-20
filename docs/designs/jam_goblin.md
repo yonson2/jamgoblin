@@ -639,7 +639,8 @@ The work runs in **two tracks in parallel**. The code track never waits for the 
 - The fixtures use media made with no network by `tools/fixtures/make_media.py`.
 - The final art replaces the placeholders as a data-only change.
 
-M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with the final sprites.
+M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with the final sprites. **Done on
+2026-12-21:** the owner approved the M1 screens with the final sprites and the room.
 
 **Code track**
 
@@ -701,7 +702,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - **Budget cap:** $40 of API spend, now only for images. The paid scripts refuse a call that would pass the cap, and the owner decides.
       - **Output:** the result is written to `docs/art/pilot.md`.
     - **Style check.** Before step 6d, a fresh-context reviewer reads `style.md` and one approved pilot loop. This follows the "fresh read" process of the owner's Bevy template.
-    - **6d. Full production, one sub-step per character, then the room.**
+    - **6d. Full production, one sub-step per character, then the room.** Done on 2026-12-20: Codex built the
+      six characters (`art-src/studio/<c>/`) and the room (`art-src/studio/room/`, brief in
+      `docs/art/room-brief.md`). The owner approved every loop and the room. Spend: $0.95 of $100.
       - 6d-1 to 6d-6: one character each, 4 loops of 12 frames at 12 fps.
       - 6d-7: the room diorama, rendered to a background and up to 3 depth layers.
       - Every frame is rendered from the character's rigged model, with the shader from `style.md`.
@@ -709,7 +712,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 **Both tracks**
 
-7.  **Swap in the final sprites.** `tools/art/install_sprites.py` copies the approved loops from `tools/art/out/render/` into `crates/jg-app/assets/studio/`, and writes `manifest.toml` and the loop sidecars. This is a data change. Then the owner and the implementer do screenshot rounds until the owner approves the M1 screens.
+7.  **Swap in the final sprites.** Done on 2026-12-21: all six characters and the room are installed, and the
+    owner approved the M1 screens. `tools/art/install_sprites.py` copies the approved loops from `tools/art/out/render/` into `crates/jg-app/assets/studio/`, and writes `manifest.toml` and the loop sidecars. This is a data change. Then the owner and the implementer do screenshot rounds until the owner approves the M1 screens.
 
 **Files for each step** (numbers from the list below):
 
@@ -1669,7 +1673,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - The CI macOS job lists the changed screens.
     - The owner reviews the list of changed macOS images and the running app (`just dev`).
     - The code track is done when the owner approves the screens of all 8 fixtures and both first-run screens.
-    - M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with the final sprites.
+    - M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with the final sprites. **Done on
+2026-12-21:** the owner approved the M1 screens with the final sprites and the room.
 *   **Performance (Product Goal 8, measured on the owner's Mac; each line passes at its number):**
     - cold start to the first frame under 1 s, with `JAMGOBLIN_TIMING=1`, median of 5 runs;
     - idle memory (RSS) of the app and the service together under 200 MB, measured after 60 s with `decision-waiting` open;
