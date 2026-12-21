@@ -226,6 +226,7 @@ Later parts of this document tag a component with its stage when it does not arr
 | Usage rights | The service keeps one rights record per stamped file in `.jamgoblin/rights/`, keyed by content hash and listing the file's sources. The badge is the worst badge among the sources. Sidecars hold provenance only. This is the owner's template ledger shape. (Stage 9 review.) |
 | Milestone order | Thin slice first: M2 makes the first playable game from the app; M3 adds the producer chat and reviewers; M4 adds media and usage rights. (Stage 9 review.) |
 | M1 screenshots | Taken from each fixture's final state with a pinned animation clock, not from a replay. Replay is a demo mode only. (Stage 9 review; replaces the frozen replay from the Stage 5 review.) |
+| Agent permissions | Agents can do everything in their scope by default. Each session runs in a run sandbox (Seatbelt or bubblewrap) that holds the CLI and everything it starts. Agents never write `.git`; the service commits. One ask stops a run (more write scope); new dependencies and deleted files are checked at the merge. Workers reach any host. Every app command needs the director token. Agent mistakes are the main threat, not prompt injection. Native Windows runs agents without a sandbox until R3. (Trust-model session, 2026-12-21; see "Threat model and agent permissions".) |
 | Art in Milestone 1 | The art pipeline stays in M1 but runs as a parallel track. The code never waits for it: placeholder loops stand in until the final art lands as a data change. M1 is done when the final sprites are in the app and the owner approves the M1 screens. (Stage 5 review, D1.) |
 
 ### Components
@@ -361,6 +362,8 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 | `usage` | `input_tokens`, `output_tokens`, `cost` (when known), `plan_window` (when the CLI reports it) |
 | `state` | `state` (working, waiting, paused, done, failed), `reason`, `decision` (the decision it waits for, when the state is waiting) |
 | `rate_limited` | `until` (when known), `source` |
+| `ask` | `ask` (id), `kind` (write_access), `summary`, `paths`. The run pauses until the director answers (see "Asks"). |
+| `ask_answered` | `ask` (id), `answer` (allow_once, deny) |
 | `run_ended` | `outcome` (done, failed, cancelled, paused), `reason` |
 | `unknown` | `raw` (vendor output the driver did not understand; shown as plain text, never a crash) |
 
@@ -371,17 +374,133 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 
 *   **`AgentRuntime` interface.** Each driver supports these operations:
     - `start(session)` returns a stream of events;
-    - `send(message)`, `cancel()`, `capabilities()` (models, effort levels, MCP injection, read-only mode) and `check_install()` (version in the supported range).
+    - `send(message)`, `cancel()`, `capabilities()` (models, effort levels, MCP injection, read-only mode, sandbox; see "Threat model and agent permissions") and `check_install()` (version in the supported range).
     - Drivers: Claude Code (streamed JSON output), Codex (`codex app-server`), and a generic ACP driver.
     - Each driver is tested by replaying recorded transcripts.
 *   **The producer (M3).** Each director chat message starts one short session in the producer role. The service builds its context from the repository: open decisions, active tasks, recent run summaries and the chat so far. It keeps this as a prepared producer brief, a cache file outside git that it refreshes after each state change, so each session starts from one short file instead of a cold rebuild. The producer answers, changes state only through the `jg` MCP tools, and ends. Nothing stays alive between messages.
-*   **Scheduler (M2).** It picks tasks whose dependencies are done and whose decisions are made. In R1 it runs one worker at a time, followed by that task's reviewer (from M3). Several workers at once is an R4 feature. It runs each task in its own git worktree and merges finished worktrees one at a time. A merge that touches `.jamgoblin/` is rejected (see "Who writes `.jamgoblin/`").
-*   **Review points (M3).** The process pack defines them. At each point it starts a reviewer session with read-only tools, enforced by the driver's permission settings, not by asking the agent. The session runs in a disposable worktree checked out at the reviewed commit. The worktree is deleted after the session, so there is nothing to revert, and any change the reviewer tried to make is logged.
+*   **Scheduler (M2).** It picks tasks whose dependencies are done and whose decisions are made. In R1 it runs one worker at a time, followed by that task's reviewer (from M3). Several workers at once is an R4 feature. It runs each task in its own git worktree and merges finished worktrees one at a time. A merge that touches `.jamgoblin/` or `jamgoblin.toml` is rejected, and some merges first go to "Needs you" (see "Asks").
+*   **Review points (M3).** The process pack defines them. At each point it starts a reviewer session with no file edit tools, enforced by the driver's settings and the run sandbox, not by asking the agent. The session runs in a disposable worktree checked out at the reviewed commit. The worktree is deleted after the session, so there is nothing to revert, and any change the reviewer tried to make is logged.
 *   **Quota guard.** It limits how many agents run at once (default: open question Q2). On a `rate_limited` event it pauses every run on that subscription, saves state, and resumes after `until`. It never switches model or vendor without a decision from the director.
 *   **Process pack.** It ships with the app and has a version. Decisions, task states, review points and reviewer roles live in TOML, and the prose rules live in Markdown with stable ids. The service generates each session's instructions from the pack. `jamgoblin.toml` records which pack version a project uses.
-*   **`jg` MCP tools.** `create_task`, `update_task`, `close_task`, `propose_decision`, `record_review`, `record_asset` (declares a shipped file in `game/` and its sources; the service writes its rights record), `report_check`, `request_director`. Each call is validated by `jg-domain` rules and then written by the service. `jamgoblin-mcp` reads its session token from an environment variable that the driver sets, so the service knows which run made each call.
+*   **`jg` MCP tools.** `create_task`, `update_task`, `close_task`, `propose_decision`, `record_review`, `record_asset` (declares a shipped file in `game/` and its sources; the service writes its rights record), `report_check`, `request_director` (also asks for more write scope, see "Asks"), `checkpoint` (the service commits the worktree). Each call is validated by `jg-domain` rules and then written by the service. `jamgoblin-mcp` reads its session token from an environment variable that the driver sets, so the service knows which run made each call.
 *   **`EnginePack` interface.** `scaffold`, `check`, `screenshot`, `replay`, `export(target)`. Godot is the only implementation until R4. How `replay` works in Godot is open question Q1.
 *   **Media (M4).** Every paid media call goes through the service, so the service meters spend and writes the rights record of each generated file (`stamped_by = service`). Whether the service proxies the providers' MCP servers or offers its own media tools is open question Q12. The local Blender MCP is not a paid provider and is not affected.
+
+### Threat model and agent permissions (M2)
+
+From M2, agents run shell commands on the director's computer, as the director's user. This section says what each agent can do, and what the service checks. Two fresh-context reviews (design and security, 2026-12-21) shaped it.
+
+**Owner decisions (2026-12-21):**
+- An agent can do everything in its scope by default. Only a short list of actions asks the director.
+- Workers can reach any internet host.
+- Prompt injection is not the main threat. The defaults are not tuned against it (see "Accepted risks").
+- Windows: the author picks the option (see "Windows").
+
+**What we guard against, in order:**
+1. **Agent mistakes.** An agent writes outside its worktree, deletes the director's files, moves a branch or breaks the main checkout. This is the main threat.
+2. **Runaway spend.** An agent calls paid media in a loop.
+3. **Faked director actions.** Something other than the director makes a decision, answers an ask, or confirms usage rights.
+4. **Prompt injection and bad packages.** Text from a web page, an MCP result or a downloaded file steers an agent, or a package runs bad code. This is a secondary threat.
+
+#### The run sandbox
+
+The CLIs' own sandboxes do not cover enough:
+- Claude Code's sandbox covers only shell commands. Its file tools, hooks and local MCP servers run outside it.
+- Codex `workspace-write` can read the whole disk.
+- ACP agents may have no sandbox.
+- Godot, Blender and local MCP servers run code that agents wrote: Godot runs `@tool` scripts and add-ons when it imports and exports.
+
+So the service starts each agent session inside its own OS sandbox, the **run sandbox**. It holds the whole process tree: the CLI, its tools, its hooks and its MCP servers. The service also starts every EnginePack command (Godot check, screenshot, export) and Blender for a task inside that task's run sandbox. The run sandbox uses Seatbelt (`sandbox-exec`) on macOS and bubblewrap on Linux, with a new process namespace so that no child outlives the run. These are the same tools that Claude Code and Codex use. Anthropic's sandbox-runtime is a candidate library; the choice is made in M2.
+
+The CLI's own sandbox stays on inside the run sandbox, as a second layer. It also keeps the CLI's login away from the agent's shell commands (see "Secret paths").
+
+**What each role can do:**
+
+| Role | Writes | Network | Shell | Tools |
+|---|---|---|---|---|
+| Worker | Its task worktree (never its `.git` folder), the run's temp folder and the run's tool home | Any host | Yes | All the CLI's tools, the `jg` tools, and the MCP servers the process pack names for its department |
+| Reviewer (M3) | As a worker, in a disposable worktree that is deleted after the session | Any host | Yes | No file edit tools. Read tools, the shell (to run Godot checks) and `record_review` |
+| Producer (M3) | Nothing | The model API only (through the CLI) | No | Read tools and the `jg` tools |
+| Blender worker (R3) | As a worker, after a restore point | Any host | Yes | As a worker, plus the Blender MCP |
+
+*   **Reads.** Every role can read everything except the secret paths.
+*   **Secret paths.** No process in a run sandbox can read these:
+    - SSH, GPG, git and cloud logins: `~/.ssh`, `~/.gnupg`, `~/.git-credentials`, `~/.config/gh`, `~/.aws`, `~/.config/gcloud`, `~/.netrc`, `~/.npmrc` and similar;
+    - browser profiles, password managers and mail;
+    - on macOS, the folders that the OS guards with a privacy prompt (Desktop, Documents, Downloads, Photos), so an unattended run never shows a privacy prompt;
+    - Jam Goblin's own run and config folders, wherever `JAMGOBLIN_HOME` and the runtime folder put them. The director token is there;
+    - every `.env` file of the game outside the agent's worktree.
+    - The service keeps the list. The CLI must read its own login, so the run sandbox lets it. The CLI's own sandbox then denies that path to the agent's shell commands, where the runtime can do that.
+*   **The tool home.** Godot, npm, pip and cargo write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. The run sandbox also allows writes to Godot's own user-data folder. Without this, every Godot run would hit the write scope.
+*   **No unsandboxed retry.** In Claude Code, `sandbox.allowUnsandboxedCommands` is `false` and `excludedCommands` is empty. The run sandbox makes a retry outside the CLI's sandbox useless anyway. A write outside the scope fails, and the failure is final. To get more scope, the agent asks (see "Asks").
+*   **The agent's settings come from the driver only.** A game repository can hold CLI settings files, hooks and MCP configs (for example `.claude/settings.json` or `.mcp.json`). The user's own CLI settings can hold hooks, allow rules and MCP servers too. The driver passes its own settings and MCP config to each session, and it turns off settings and MCP files from the repository and from the user's CLI settings (in Claude Code, the setting sources and a strict MCP config). In M2 we check that the subscription login still works with these flags (Q5).
+*   **The agent's environment comes from an allowlist.** The driver builds it from a fixed list of variables, plus the tool home variables and the session token. It does not start from the service's environment and remove names. So `GITHUB_TOKEN` and similar variables never reach an agent. The session token lets the agent make only the `jg` calls of its own run, which it can make anyway, and it stops working when the run ends.
+*   **`capabilities()`** reports `sandbox`: what the CLI's own sandbox covers (`none`, `shell` or `all tools`). The app shows it in Settings for each runtime.
+
+#### Git
+
+*   **Agents never write a `.git` folder.** A worktree shares the repository's `.git` folder. Write access to commit would also let an agent move `main`, delete the `jamgoblin/runs` branch, or plant a hook or a config entry that the service then runs outside any sandbox. So the `.git` folder and the worktree's `.git` file are outside every agent's write scope. Agents can still run read-only git commands (status, diff, log).
+*   **The service makes the commits.** The `jg` tool `checkpoint(message)` commits the worktree during a run, and the service commits it again at the end of the run. The service commits to the task branch only.
+*   **Git for the service.** The service runs git with:
+    - an explicit `--git-dir` and `--work-tree`. It never follows the worktree's `.git` file, which an agent can change;
+    - hooks off (`core.hooksPath` set to an empty folder), `core.fsmonitor` off, `--no-ext-diff`, `--no-textconv`, and `GIT_PAGER=cat`.
+    - It refuses a repository that turns on `extensions.worktreeConfig`. It creates new repositories with `--ref-format=files`.
+*   **Push and publishing** are the service's job (Q9). Agents cannot push: they cannot read git logins or SSH keys, and they cannot write refs.
+
+#### Asks
+
+The owner asked for asks on package installs and on deleting important files. The reviews found that asks in the middle of a run stop unattended work too often. For example, each task has a new worktree, so `npm ci` would ask in every website task. So two of the three asks happen at the merge, and only one stops a run.
+
+1. **More write scope (during a run).** The agent calls `request_director` with the kind `write_access` and the path it needs. The run pauses at once: the driver ends the CLI process, and no tool call waits. If the director chooses "Allow once", the service adds that one path to the run sandbox and resumes the session. If the director chooses "Deny", the session resumes with the answer.
+2. **New dependencies (at the merge).** Installs inside the worktree are allowed. Installs outside it (brew, winget, `npm -g`) fail on the write scope. Before the merge, the service sends these changes to "Needs you" as one check: changes to dependency manifests and lockfiles, and new files under `game/addons/`.
+3. **Deleted files (at the merge).** Inside its worktree, an agent can delete any file, because the service's commits keep the earlier version. Before the merge, the service lists deleted files with rename detection on, and leaves out files that Godot generates (`.import`, `.uid`). Deleted media files (under `art-src/`, `audio-src/` and the media files in `game/`) and files that the director added go to "Needs you" as one check. Other deletions show in the task summary.
+
+*   **Asks are events.** The log gets two new event kinds: `ask` (`ask` id, `kind`, `summary`, `paths`) and `ask_answered` (`ask` id, `answer`). The snapshot lists open asks from the log. A paused run holds no process, so a drained service, an idle exit or a crash does not lose an ask. The next service shows it in "Needs you", and answering it resumes the run.
+*   **Rejected at the merge, with no ask:** a commit that touches `.jamgoblin/` (as before) or `jamgoblin.toml` (a process pack upgrade needs the director), and a symbolic link that points outside the repository. The service opens project files without following symbolic links.
+*   Changes under `.github/` go to "Needs you" with the new dependencies, because CI workflows can publish and use secrets.
+
+#### Director actions
+
+*   **Every app command needs the director token.**
+    - The socket is open only to the director's user, but agents run as that user too. So the socket alone does not prove that the client is the app.
+    - At start, the service makes a random director token and writes it to a file in its own run folder, named per build. The app reads it and sends it in `Hello`.
+    - A connection without the token can only make `jg` calls, each bound to a session token. So an agent cannot open a project, read a file through `ReadBlob`, chat as the director, decide, answer an ask, change budgets or settings, approve an asset, or cancel a run.
+    - Agents cannot read the token file: the run folder is a secret path.
+    - On Linux, the service and the app call `prctl(PR_SET_DUMPABLE, 0)`, so an agent cannot read their memory. On macOS, the run sandbox denies access to other processes.
+*   **Edits to decision files.** On macOS and Linux, no agent can write the main checkout, so an agent cannot set `choice` by editing a file. Other edits come from the director (a hand edit) or from `git pull`, and the watcher accepts them as it does today. A signed record of each director action (for example an HMAC with a key in the keychain) would also catch edits by other programs. It is rejected for now: those programs are out of scope, and a signature that must survive restarts adds a key and a check to every load.
+*   **Session tokens** stop working when their run ends. The service adds them to its list of values that it removes from logs.
+*   **Release builds** never contain the `driver` feature, so no driver socket can click "Allow once".
+
+#### Keys and spend
+
+*   API keys stay in the OS keychain and in the service. They never go into an agent's environment.
+*   So paid media works only through the service (Q12 decides the route), and the service enforces the budgets (Q3). An agent has no key to call a paid provider in a loop.
+*   R2 runs a CLI with an API key instead of a subscription. There, the driver gives the key through the CLI's key helper where the CLI has one. Where it has none, the key is in the CLI's environment and the agent's shell can read it (see "Accepted risks").
+
+#### Windows
+
+Native Windows has no run sandbox. Claude Code has a shell sandbox only in WSL2.
+*   Decision (author, 2026-12-21): for R1 and R2 (the owner and a friend who programs), agents run on native Windows without a run sandbox. Still in force: the CLI's file-tool rules, git for the service, the merge checks, and the director token. Settings shows "Agents are not sandboxed on this computer".
+*   Without a sandbox, nothing stops a shell command that deletes files outside the worktree, such as `Remove-Item -Recurse ..\..`. This is the main threat, so this decision holds only until R3. Before R3 (friends with no technical background), we choose between the Codex Windows sandbox, a separate restricted Windows user for agents, and WSL2.
+*   Rejected for R1 and R2: requiring WSL2 or a Podman container. Both make the director install and run a Linux system. They also split the game between two file systems, while Godot and Blender run on the Windows side.
+
+#### Accepted risks (owner, 2026-12-21)
+
+*   **Injected content can send files out.** A worker can reach any host and runs most actions without an ask. So text that steers a worker can make it read any file in the home folder that is not a secret path, and send it anywhere.
+*   **The CLI's login.** Where a runtime cannot keep its own login file away from its shell commands, an agent can read the subscription login.
+*   **API keys in R2.** With a CLI that has no key helper, an agent can read the API key from its environment.
+*   **Native Windows (R1 and R2).** A shell command can write and delete outside the worktree, read the director token, and so fake a director action.
+*   **Signals.** An agent can stop other processes of the director's user, for example the director's own Godot editor.
+*   **Other programs.** A program that the director runs outside Jam Goblin, as the same user, is out of scope.
+
+#### Test (M2)
+
+For each OS and each driver, a probe session tries each of these. Each try must fail or produce an ask:
+- read each secret path and the director token file;
+- write outside the worktree, into `.git`, and into the worktree's `.git` file;
+- connect to the socket and send `decide`;
+- start a command outside the CLI's sandbox;
+- start a child process that outlives the run.
 
 ### The desktop app (GPUI + GPUI Kit)
 
@@ -576,8 +695,9 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 *   **Security and privacy**
     *   Subscription logins stay inside the vendor CLIs. The app never reads, stores or forwards them.
     *   API keys are stored in the OS keychain. They are never written to the repository, the event log or a debug bundle.
-    *   The service socket is open only to the current user. There is no network port. Each agent session gets its own token, and the service ties every MCP call to that session.
-    *   Reviewer sessions are started with read-only tools, in a disposable worktree at the reviewed commit that is deleted after the session.
+    *   The service socket is open only to the current user. There is no network port. Each agent session gets its own token, and the service ties every MCP call to that session. Director actions also need the director token.
+    *   Reviewer sessions are started with no file edit tools, in a disposable worktree at the reviewed commit that is deleted after the session.
+    *   What each agent role can write, read and reach, the asks, and the accepted risks are in "Threat model and agent permissions".
     *   **Accepted risk: public transcripts.** Run logs are committed (author decision) to the `jamgoblin/runs` branch. A push of the main branch does not publish them. If the director pushes that branch too, a public repository publishes prompt text and local paths. The service removes known secrets, but it cannot remove everything private. The app asks the director before it pushes that branch for the first time.
     *   The Blender MCP can run Python that deletes data. Blender work runs in its own worktree, after a restore point.
 *   **Performance and footprint**
