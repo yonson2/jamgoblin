@@ -43,8 +43,8 @@ The app is written in Rust with GPUI and GPUI Kit 1.0. The game project is a git
 
 | Stage | First user | In scope |
 |---|---|---|
-| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Godot 2D, desktop and web export. The Claude Code driver. Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
-| R2 | programmer friend | The Codex driver, the API-key and OpenRouter path, the toolchain installer, Windows and Linux tested by hand, the diagnostics bundle. |
+| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Godot 2D, desktop and web export. The Claude Code and Codex drivers (owner, 2026-12-21). Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
+| R2 | programmer friend | The API-key and OpenRouter path, the toolchain installer, Windows and Linux tested by hand, the diagnostics bundle. |
 | R3 | friends | 3D (Blender, fal), Suno music, the story department, the promo website and the trailer. |
 | R4 | public | Mobile export, possibly a second engine (Unity is the candidate), and parallel department agents if one agent's speed is the bottleneck. |
 
@@ -55,8 +55,8 @@ Later parts of this document tag a component with its stage when it does not arr
 | Milestone | Delivers |
 |---|---|
 | M1 | The project format v0, a read-only service and its protocol, every UI screen on seed data, the screenshot loop, and the studio art (this plan). |
-| M2 | The Claude Code driver; the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Godot `EnginePack` (scaffold, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
-| M3 | The producer chat; reviewers in disposable worktrees; format v1, frozen with migrations; desktop export. |
+| M2 | The Claude Code and Codex drivers; the run sandbox on macOS and Linux; the producer chat (owner, 2026-12-21: it is how a game starts); the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Godot `EnginePack` (scaffold, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
+| M3 | Reviewers in disposable worktrees; format v1, frozen with migrations; desktop export. |
 | M4 | Paid media through the service (PixelLab, ElevenLabs); usage-rights records and stamping; budgets; the commercial export block. |
 
 **Product goals (R1 to R4)**
@@ -140,7 +140,7 @@ Later parts of this document tag a component with its stage when it does not arr
 *   **Q10. Licences.** What are the licences of the `saas-animation` skill, the full GPUI and GPUI Kit dependency tree (some Zed crates are GPL or AGPL), and `godot-mcp`?
 *   **Q11. Performance targets.** Are the numbers in Goal 8 the right targets?
 *   **Q12. Media metering route.** Every paid media call goes through the service, so it can enforce budgets (Q3) and stamp usage rights. Should the service proxy the providers' MCP servers, or offer its own media tools that call the providers' APIs? This decides how much each provider costs to add.
-*   **Q13. Service lifetime.** When the director quits the app (not just closes the window), does the service keep running agents in the background until the work is done, or does it pause everything?
+*   **Q13. Service lifetime.** Decided (owner, 2026-12-21): when the director quits the app, the service pauses every run with its state saved and exits. The next launch resumes. Closing a window does not pause.
 *   **Q14. Licence of the app's own art.** The studio characters and rooms are generated art committed in a GPL repository. Which licence covers them (for example CC-BY-SA-4.0, which is compatible one way with GPLv3), and do the output terms of the image, image-to-3D and rigging providers allow it?
 *   **Q15. Usage and spend screen.** M1 has no dashboard: the Studio shows a summary row. Which milestone (M2 to M4) adds a screen for subscription use, media spend against the budgets (Q3) and agent time per department, and what does it show first?
 
@@ -377,7 +377,7 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
     - `send(message)`, `cancel()`, `capabilities()` (models, effort levels, MCP injection, read-only mode, sandbox; see "Threat model and agent permissions") and `check_install()` (version in the supported range).
     - Drivers: Claude Code (streamed JSON output), Codex (`codex app-server`), and a generic ACP driver.
     - Each driver is tested by replaying recorded transcripts.
-*   **The producer (M3).** Each director chat message starts one short session in the producer role. The service builds its context from the repository: open decisions, active tasks, recent run summaries and the chat so far. It keeps this as a prepared producer brief, a cache file outside git that it refreshes after each state change, so each session starts from one short file instead of a cold rebuild. The producer answers, changes state only through the `jg` MCP tools, and ends. Nothing stays alive between messages.
+*   **The producer (M2).** Each director chat message starts one short session in the producer role. The service builds its context from the repository: open decisions, active tasks, recent run summaries and the chat so far. It keeps this as a prepared producer brief, a cache file outside git that it refreshes after each state change, so each session starts from one short file instead of a cold rebuild. The producer answers, changes state only through the `jg` MCP tools, and ends. Nothing stays alive between messages.
 *   **Scheduler (M2).** It picks tasks whose dependencies are done and whose decisions are made. In R1 it runs one worker at a time, followed by that task's reviewer (from M3). Several workers at once is an R4 feature. It runs each task in its own git worktree and merges finished worktrees one at a time. A merge that touches `.jamgoblin/` or `jamgoblin.toml` is rejected, and some merges first go to "Needs you" (see "Asks").
 *   **Review points (M3).** The process pack defines them. At each point it starts a reviewer session with no file edit tools, enforced by the driver's settings and the run sandbox, not by asking the agent. The session runs in a disposable worktree checked out at the reviewed commit. The worktree is deleted after the session, so there is nothing to revert, and any change the reviewer tried to make is logged.
 *   **Quota guard.** It limits how many agents run at once (default: open question Q2). On a `rate_limited` event it pauses every run on that subscription, saves state, and resumes after `until`. It never switches model or vendor without a decision from the director.
@@ -422,7 +422,7 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
 |---|---|---|---|---|
 | Worker | Its task worktree (never its `.git` folder), the run's temp folder and the run's tool home | Any host | Yes | All the CLI's tools, the `jg` tools, and the MCP servers the process pack names for its department |
 | Reviewer (M3) | As a worker, in a disposable worktree that is deleted after the session | Any host | Yes | No file edit tools. Read tools, the shell (to run Godot checks) and `record_review` |
-| Producer (M3) | Nothing | The model API only (through the CLI) | No | Read tools and the `jg` tools |
+| Producer (M2) | Nothing | The model API only (through the CLI) | No | Read tools and the `jg` tools |
 | Blender worker (R3) | As a worker, after a restore point | Any host | Yes | As a worker, plus the Blender MCP |
 
 *   **Reads.** Every role can read everything except the secret paths.
