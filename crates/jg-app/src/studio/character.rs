@@ -45,7 +45,7 @@ impl Character {
         still: bool,
     ) -> Shown {
         let (frames, fps) = frames_of(self.shown);
-        let tick = ms * u64::from(fps) / 1000;
+        let tick = ms * u64::from(fps) / 1000 + self.seed;
         if desired != self.shown {
             let frames = u64::from(frames.max(1));
             // A new loop started since the last frame drawn.
@@ -65,7 +65,7 @@ impl Character {
             };
         }
         let (frames, fps) = frames_of(self.shown);
-        let tick = ms * u64::from(fps) / 1000;
+        let tick = ms * u64::from(fps) / 1000 + self.seed;
         let frames = u64::from(frames.max(1));
         Shown {
             state: self.shown,

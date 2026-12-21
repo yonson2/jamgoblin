@@ -13,7 +13,7 @@ render seconds per frame.
 
 Usage: blender -b <character>.blend --python-exit-code 1 -P tools/art/blender/render.py --
        --loops Art_Idle:idle,Art_Working:working [--blink Art_Blink:idle] --out tools/art/out/render/art
-       [--frames 12] [--step 1] [--size 384] [--samples 22]
+       [--frames 12] [--step 1] [--size 384] [--samples 22] [--glance]
 """
 
 import argparse
@@ -44,6 +44,7 @@ def args():
     ap.add_argument("--step", type=int, default=1, help="scene frames between two sprite frames")
     ap.add_argument("--size", type=int, default=384)
     ap.add_argument("--samples", type=int, default=22)
+    ap.add_argument("--glance", action="store_true", help="Render just the three idle blink poses with a glance")
     return ap.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 
 
@@ -54,9 +55,26 @@ def use(rig, action):
         data.action_slot = action.slots[0]
 
 
-def frames(action, count, step):
+def frames(action, opts):
+    if opts.glance:
+        return range(6, 9)
     start = int(action.frame_range[0])
-    return [start + i * step for i in range(count)]
+    return [start + i * opts.step for i in range(opts.frames)]
+
+
+def glance(rig, scene):
+    """Keep the original blink. The gaze leads the head and the ears follow."""
+    from states import move, rot, turn
+
+    pose = rig.pose.bones
+    yaw, nod = {"Producer": (10, -3), "Art": (-11, 3), "Code": (8, 6),
+                "Story": (12, -2), "Audio": (7, 5), "Qa": (-12, -5)}[rig.name.split("_")[0]]
+    for frame, head, eyes, ears in [(6, .35, 1, 0), (7, 1, 1, .45), (8, .6, .35, 1)]:
+        scene.frame_set(frame)
+        turn(pose, "head", rot("Z", yaw*head) @ rot("X", nod*head), frame)
+        move(pose, "Gaze", (yaw*7*eyes, 0, -nod*6*eyes), frame)
+        for side in (".L", ".R"):
+            turn(pose, "ear_2"+side, rot("X", -7*ears), frame)
 
 
 def same(a: Path, b: Path) -> bool:
@@ -76,6 +94,10 @@ def main():
     rig = next(obj for obj in scene.objects if obj.type == "ARMATURE")
     meshes = [obj for obj in scene.objects if obj.type == "MESH" and obj.visible_get()]
     loops = [pair.split(":") for pair in opts.loops.split(",")]
+    if opts.glance:
+        sys.path.insert(0, str(Path(__file__).parent))
+        use(rig, bpy.data.actions[loops[0][0]])
+        glance(rig, scene)
 
     # Turn the camera to the front and the lights with it, around the character's vertical axis.
     camera = scene.camera
@@ -96,7 +118,7 @@ def main():
     blink = opts.blink.split(":") if opts.blink else None
     for action_name, _ in loops + ([blink] if blink else []):
         use(rig, bpy.data.actions[action_name])
-        for frame in frames(bpy.data.actions[action_name], opts.frames, opts.step):
+        for frame in frames(bpy.data.actions[action_name], opts):
             scene.frame_set(frame)
             depsgraph = bpy.context.evaluated_depsgraph_get()
             for obj in meshes:
@@ -128,18 +150,21 @@ def main():
     for action_name, state in loops:
         action = bpy.data.actions[action_name]
         use(rig, action)
-        for index, frame in enumerate(frames(action, opts.frames, opts.step)):
+        for index, frame in enumerate(frames(action, opts)):
             scene.frame_set(frame)
-            render.filepath = str(opts.out / state / f"{index:02}.png")
+            filename = f"blink-{frame:02}.png" if opts.glance else f"{index:02}.png"
+            render.filepath = str(opts.out / state / filename)
             started = time.time()
             bpy.ops.render.render(write_still=True)
             seconds.append(time.time() - started)
+    if opts.glance:
+        return
     if blink:
         action_name, state = blink
         use(rig, bpy.data.actions[action_name])
         for old in (opts.out / state).glob("blink-*.png"):
             old.unlink()
-        for index, frame in enumerate(frames(bpy.data.actions[action_name], opts.frames, opts.step)):
+        for index, frame in enumerate(frames(bpy.data.actions[action_name], opts)):
             scene.frame_set(frame)
             file = opts.out / state / f"blink-{index:02}.png"
             render.filepath = str(file)

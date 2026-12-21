@@ -1,0 +1,10 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/room_lights.py",
+  "prompt": "Soft shadow for the studio.",
+  "created": "2026-12-21T14:56:04Z",
+  "sources": [
+    "tools/art/room_lights.py"
+  ],
+  "content_hash": "21e03d71a9cc926073dbcdc80af78486f3c1df4668ce3168a94f3cc22da7f381"
+}

@@ -2,7 +2,9 @@
 
 Codex owns these passes from the Blender source through the running desktop app. Keep the six existing characters, the clay materials, the 30° camera and the scale in [the art style](style.md). The [original room brief](room-brief.md) records the first room build.
 
-The first layout and the [evening room](../../art-src/studio/room/NOTES.md) are in the app for review. The characters still use their original lighting and loops. Art's first brush stroke at the easel is next.
+The [day and evening rooms](../../art-src/studio/room/NOTES.md), five workstation loops and six idle glances are in the app for review. See the [rebuild instructions](../../tools/art/README.md#studio-workstations).
+
+Pec stays on the rug. A change of state switches the character to the new pose and location at a loop boundary. Visits between stations would need walking poses and foreground layers for the furniture. The easel and monitor keep their studio illustrations until a project supplies a selected image or a game preview. The app has a file list but no such selection yet.
 
 ## 1. Make the room easier to read
 

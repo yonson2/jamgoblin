@@ -1,13 +1,18 @@
 {
   "provider": "jamgoblin",
-  "model": "tools/art/blender/render.py",
+  "model": "tools/art/blender/stations.py",
   "prompt": "audio, working loop, 12 frames, sprite camera",
-  "created": "2026-12-20T18:19:18Z",
+  "created": "2026-12-21T20:29:03Z",
   "sources": [
     "art-src/studio/audio/key.png",
     "art-src/studio/audio/turnaround.png",
     "art-src/studio/audio/audio.blend",
-    "art-src/studio/audio/build.py"
+    "art-src/studio/audio/build.py",
+    "art-src/studio/room/room.blend",
+    "tools/art/blender/stations.py",
+    "tools/art/blender/states.py",
+    "tools/art/blender/room_parts.py",
+    "tools/art/blender/render.py"
   ],
-  "content_hash": "5541a37a156fb7b813124fb0c7fae7f98edcbedf2e88138d38825c47ca8fc66c"
+  "content_hash": "27f848b45cff55581236989bb9e6becb9bb808cb355b1978fbc3ecc95977c03d"
 }

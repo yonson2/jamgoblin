@@ -10,7 +10,7 @@ from mathutils import Color, Matrix, Vector
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / 'tools/art'))
 from common import ROOT, rel, sidecar
-from blender.room_parts import ORIGIN, PPM, ball, box, cord, cutout, group, point, ring, rod, tint
+from blender.room_parts import ORIGIN, PPM, ball, box, cord, cutout, group, ring, rod, tint
 
 pec = ROOT / 'art-src/brand/pec/3d/turnaround/pec.blend'
 manifest = ROOT / 'crates/jg-app/assets/studio/manifest.toml'
@@ -76,8 +76,8 @@ boards = tint('Maple', 'bf8151')
 yarn = tint('Wool', 'e39b34', 'Canvas')
 
 
-def finish(material, spots, edge=None):
-    """Use world coordinates so the shadow also follows the braided surface of the rug."""
+def finish(material, edge):
+    """Keep the wood grain and the window light. The app draws shadows under the moving cast."""
     mat = bpy.data.materials[material]
     tree = mat.node_tree
     bsdf = tree.nodes['Principled BSDF']
@@ -106,24 +106,18 @@ def finish(material, spots, edge=None):
         ramp.interpolation_type = 'SMOOTHERSTEP'
         return ramp.outputs[0]
 
-    shade = 1
-    for actor in spots:
-        x, y = actor['anchor']
-        distance = node('VectorMath', 'DISTANCE', xyz, point(x, y-19.2)).outputs['Value']
-        shade = product(shade, math('ADD', .46, product(.54, smooth(distance, .025, 49/PPM))))
-    if edge:
-        # Match the median colours of the key at both sides. Fade out all seams and shadows.
-        coords = node('SeparateXYZ', None, xyz)
-        x, y = [product(axis, PPM) for axis in coords.outputs[:2]]
-        fade = smooth(math('ABSOLUTE', x), 464, 495)
-        camera_ray = node('LightPath', None).outputs['Is Camera Ray']
-        rgb = Color(tuple(v/255 for v in bytes.fromhex(edge))).from_srgb_to_scene_linear()
-        flat = node('Emission', None, (*rgb, 1))
-        mix = node('MixShader', None, product(camera_ray, fade), bsdf.outputs[0], flat.outputs[0])
-        tree.links.new(mix.outputs[0], tree.nodes['Material Output'].inputs['Surface'])
+    # Match the median colours of the key at both sides. Fade out all seams and shadows.
+    coords = node('SeparateXYZ', None, xyz)
+    x, y = [product(axis, PPM) for axis in coords.outputs[:2]]
+    fade = smooth(math('ABSOLUTE', x), 464, 495)
+    camera_ray = node('LightPath', None).outputs['Is Camera Ray']
+    rgb = Color(tuple(v/255 for v in bytes.fromhex(edge))).from_srgb_to_scene_linear()
+    flat = node('Emission', None, (*rgb, 1))
+    mix = node('MixShader', None, product(camera_ray, fade), bsdf.outputs[0], flat.outputs[0])
+    tree.links.new(mix.outputs[0], tree.nodes['Material Output'].inputs['Surface'])
     if material == boards:
         seam = math('ABSOLUTE', math('PINGPONG', math('ADD', x, 22), 23))
-        shade = product(shade, math('ADD', .76, product(.24, smooth(seam, 0, .9))))
+        shade = math('ADD', .76, product(.24, smooth(seam, 0, .9)))
         # Four soft pools of light between the shadows of the window bars.
         u = math('ABSOLUTE', math('SUBTRACT', math('ADD', x, 96), product(y, .23)))
         v = math('ABSOLUTE', math('SUBTRACT', y, 335))
@@ -132,7 +126,6 @@ def finish(material, spots, edge=None):
             return product(smooth(d, 1, blur), smooth(d, width+blur, width-blur))
         sun = product(panes(u, 76, 11), panes(v, 82, 17))
         shade = math('ADD', shade, product(sun, .34))
-    if spots:
         color = node('MixRGB', None, 1, base, shade)
         color.blend_type = 'MULTIPLY'
         tree.links.new(color.outputs[0], bsdf.inputs['Base Color'])
@@ -152,9 +145,8 @@ def finish(material, spots, edge=None):
     arrange(tree.nodes['Material Output'], 0)
 
 
-finish(wall, [], 'fde8dd')
-finish(boards, [c for c in cast if c['id'] != 'producer'], 'e8a879')
-finish(yarn, [c for c in cast if c['id'] == 'producer'])
+finish(wall, 'fde8dd')
+finish(boards, 'e8a879')
 shell = group('Studio', 512, 260)
 box(shell, 'Wall', wall, (0, 6, 175), (1200, 12, 350)).visible_glossy = False
 box(shell, 'Floor', boards, (0, -550, -5), (1200, 1200, 10)).visible_glossy = False
@@ -431,12 +423,12 @@ story = desk('Story • writing desk', 238, 618, .05, 186, 78)
 box(story, 'Drawing board', oak, (17,30,99), (112,6,74), 2.8)
 drawing(story,5,25,100,'castle',.07)
 notes(story,53,24,97)
-rod(story, 'Saucer', ink, (2,-12,62), (2,-12,69), 19, 3)
-rod(story, 'Candle', cream, (2,-12,68), (2,-12,92), 11, 3)
-ring(story, 'Wax', milk, (2,-12,91), 9, 2.5)
+rod(story, 'Saucer', ink, (2,5,62), (2,5,69), 19, 3)
+rod(story, 'Candle', cream, (2,5,68), (2,5,92), 11, 3)
+ring(story, 'Wax', milk, (2,5,91), 9, 2.5)
 for i in range(3):
-    ball(story, 'Drip', milk, (-4+i*6,-21,89), (2,2,4+i))
-ball(story, 'Flame', 'Yellow', (2,-12,100), (5,4,9), (0,.18,0))
+    ball(story, 'Drip', milk, (-4+i*6,-4,89), (2,2,4+i))
+ball(story, 'Flame', 'Yellow', (2,5,100), (5,4,9), (0,.18,0))
 for i in range(4):
     page = box(story, 'Manuscript', (cream,milk)[i%2], (43,-13,65+i*5),
                (41,41,5), 1.6, (0,0,.1-i*.09))

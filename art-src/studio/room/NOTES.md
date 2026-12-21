@@ -42,7 +42,8 @@ ends in a plug inside the right margin.
 | Producer | Braided wool rug and a jar with a heart label | 0.350 m side table |
 
 The wall meets the floor at row 260. The floor shader makes the board seams and the four patches of
-sunlight. World distances from the six feet points set the contact shadows on the boards and rug.
+sunlight. The app places each contact shadow at the active loop's feet. The floor and rug no longer
+hold fixed shadows at the idle positions. The candle sits farther back to leave room for Story.
 The wall and floor fade to the median colours of the key at both side edges.
 
 ## Colours

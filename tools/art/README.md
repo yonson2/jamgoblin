@@ -34,3 +34,23 @@ Spend: every paid call needs `--step 6b|6c|6d`. The caps are $10, $40 and $100. 
 6. Codex on GPT-6.3 Astra builds the model, the rig and the loops in Blender from the 4 views, with `docs/art/codex-brief.md`.
 7. `blender -b art-src/studio/<c>/<c>.blend --python-exit-code 1 -P tools/art/blender/render.py -- --loops <C>_Idle:idle,<C>_Working:working --out tools/art/out/render/<c>`
 8. `pilot.py <c> --agent-minutes <n> --fixes <n>` (run from `tools/art/`). Props named other than `<C>_Prop_*` need `--hide <text>...`.
+
+## Studio workstations
+
+Run these commands from the repository root with the [room](../../art-src/studio/room/NOTES.md) and the original character files present. The bake reads the target surfaces from the room and creates editable copies in `tools/art/out/stations/<c>/`. The source actions stay intact.
+
+```sh
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/stations.py -- check art code audio story qa
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/stations.py -- art code audio story qa
+for c in art code audio story qa; do python3 tools/art/install_sprites.py "$c" --station; done
+python3 tools/art/room_lights.py
+```
+
+The check tests arm reach, foot positions and collisions with the station furniture. It allows contact between the tools or fingers and their work surfaces. The bake uses the shared 30° camera. The installer writes one working anchor per loop and keeps the idle anchor for the other states. Pec uses the original working loop on the rug.
+
+After rendering the normal idle and blink frames, add a glance to frames 6 through 8. Use the same command for each character with its own action name, including `Qa_Blink` and `Producer_Blink`.
+
+```sh
+blender -b art-src/studio/art/art.blend -t 3 --python-exit-code 1 -P tools/art/blender/render.py -- --loops Art_Blink:idle --glance --out tools/art/out/render/art
+python3 tools/art/install_sprites.py art idle
+```

@@ -35,6 +35,24 @@ fn room_variants_share_the_budgeted_dimensions() {
 }
 
 #[test]
+fn station_loops_stay_inside_the_room_and_leave_space_for_labels() {
+    let manifest = Manifest::load();
+    for spec in &manifest.character {
+        for animation in &spec.loops {
+            let at_station = spec.id != "producer" && animation.state == "working";
+            assert_eq!(animation.anchor.is_some(), at_station, "{}", spec.id);
+            let [x, y] = animation.anchor.unwrap_or(spec.anchor);
+            let half = spec.display_size / 2.;
+            assert!(x >= half && x + half <= f32::from(manifest.room.width));
+            assert!(y >= spec.display_size && y + 60. <= f32::from(manifest.room.height));
+            if animation.state == "idle" {
+                assert_eq!(animation.blink, [6, 7, 8]);
+            }
+        }
+    }
+}
+
+#[test]
 fn every_character_has_every_state() {
     let manifest = Manifest::load();
     assert_eq!(manifest.character.len(), 6);

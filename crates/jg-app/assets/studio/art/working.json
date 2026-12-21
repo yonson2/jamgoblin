@@ -1,13 +1,18 @@
 {
   "provider": "jamgoblin",
-  "model": "tools/art/blender/render.py",
+  "model": "tools/art/blender/stations.py",
   "prompt": "art, working loop, 12 frames, sprite camera",
-  "created": "2026-12-20T18:19:17Z",
+  "created": "2026-12-21T20:16:37Z",
   "sources": [
     "art-src/studio/art/key.png",
     "art-src/studio/art/turnaround.png",
     "art-src/studio/art/art.blend",
-    "art-src/studio/art/build.py"
+    "art-src/studio/art/build.py",
+    "art-src/studio/room/room.blend",
+    "tools/art/blender/stations.py",
+    "tools/art/blender/states.py",
+    "tools/art/blender/room_parts.py",
+    "tools/art/blender/render.py"
   ],
-  "content_hash": "334954331d08ab2c8b5150d0ba9157e5de89c30152a69a600bee5bbe85f01a3a"
+  "content_hash": "4e3a8b0dc2bb45ddfd7a8b202fa2edc96d76678f635d515f7dd6debab6fe8e39"
 }

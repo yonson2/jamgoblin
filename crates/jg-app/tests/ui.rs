@@ -387,6 +387,22 @@ fn a_pinned_clock_switches_the_loop_at_once() {
 }
 
 #[test]
+fn studio_motion_is_staggered_and_freezes_at_the_first_pose() {
+    let loops = |_| (12, 12);
+    let mut left = Character::new(CharacterState::Idle, 0);
+    let mut right = Character::new(CharacterState::Idle, 5);
+    let working = CharacterState::Working;
+    let a = left.step(working, PINNED_MS, loops, true, false);
+    let b = right.step(working, PINNED_MS, loops, true, false);
+    assert_ne!(a.frame, b.frame);
+    assert_eq!(b, right.step(working, PINNED_MS, loops, true, false));
+    for actor in [&mut left, &mut right] {
+        let still = actor.step(working, PINNED_MS + 300, loops, false, true);
+        assert_eq!((still.frame, still.blink), (0, false));
+    }
+}
+
+#[test]
 fn a_blink_cycle_comes_every_3_to_5_loops() {
     let loops = |_| (12, 12);
     let mut character = Character::new(CharacterState::Idle, 0);

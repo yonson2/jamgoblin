@@ -17,7 +17,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -51,7 +51,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -59,6 +59,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
+anchor = [156, 375]
 
 [[character.loop]]
 state = "waiting"
@@ -85,7 +86,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -93,6 +94,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
+anchor = [846, 361]
 
 [[character.loop]]
 state = "waiting"
@@ -119,7 +121,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -127,6 +129,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
+anchor = [250, 668]
 
 [[character.loop]]
 state = "waiting"
@@ -153,7 +156,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -161,6 +164,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
+anchor = [853, 671]
 
 [[character.loop]]
 state = "waiting"
@@ -187,7 +191,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
-blink = [7]
+blink = [6, 7, 8]
 
 [[character.loop]]
 state = "working"
@@ -195,6 +199,7 @@ frames = 12
 fps = 12
 width = 384
 height = 384
+anchor = [399, 352]
 
 [[character.loop]]
 state = "waiting"

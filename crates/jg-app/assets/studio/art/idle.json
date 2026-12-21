@@ -1,13 +1,15 @@
 {
   "provider": "jamgoblin",
   "model": "tools/art/blender/render.py",
-  "prompt": "art, idle loop, 13 frames, sprite camera",
-  "created": "2026-12-20T18:19:17Z",
+  "prompt": "art, idle loop, 15 frames, sprite camera",
+  "created": "2026-12-21T20:19:34Z",
   "sources": [
     "art-src/studio/art/key.png",
     "art-src/studio/art/turnaround.png",
     "art-src/studio/art/art.blend",
-    "art-src/studio/art/build.py"
+    "art-src/studio/art/build.py",
+    "tools/art/blender/render.py",
+    "tools/art/blender/states.py"
   ],
-  "content_hash": "8bc58db3ed1a1efab5301f83ba6988f635d0b65f1719d7bfc4a307d82f738cd1"
+  "content_hash": "2e84d0fe7612c241207e02eaa89223473cabcacf7965c6a18a71cc9c9f2b3720"
 }

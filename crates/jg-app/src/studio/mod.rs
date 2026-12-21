@@ -71,7 +71,14 @@ impl StudioView {
                     cx.background_executor()
                         .timer(Duration::from_millis(1000 / u64::from(fps)))
                         .await;
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    if this
+                        .update(cx, |view, cx| {
+                            if !view.reduce_motion {
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -122,26 +129,42 @@ impl StudioView {
         }
         let scale = layout.scale;
         let size = spec.display_size * scale;
-        let [x, y] = spec.anchor.map(|value| value * scale);
+        let animation = spec.loop_spec(shown.state)?;
+        let anchor = animation.anchor.unwrap_or(spec.anchor);
+        let [x, y] = anchor.map(|value| value * scale);
         let y = y - layout.crop;
-        let index = spec
-            .loop_spec(shown.state)
-            .map_or(shown.frame as usize, |spec| {
-                spec.index(shown.frame, shown.blink)
-            });
+        let index = animation.index(shown.frame, shown.blink);
         let frames = self.store.frames(&spec.id, shown.state);
         let frame = frames.get(index).or_else(|| frames.first()).cloned();
         let name = department_name(department);
         let id = SharedString::from(ids::spot(department));
         let state = self.state.clone();
-        let width = (layout.width * 0.34).min(260.).max(size);
+        // Keep the entire button inside its column, even when the sprite reaches sideways.
+        let split = if layout.testing { 272. } else { 350. };
+        let (start, end) = match department {
+            Department::Art => (0., split),
+            Department::Qa => (split, 675.),
+            Department::Audio => (675., 1024.),
+            Department::Story => (0., 382.),
+            Department::Producer => (382., 652.),
+            Department::Code => (652., 1024.),
+        };
+        let width = if status.line == words::IDLE {
+            size
+        } else {
+            ((end - start) * scale - 12.).min(208.).max(size)
+        };
+        let left = (x - width / 2.)
+            .max(start * scale + 6.)
+            .min(end * scale - width - 6.);
+        let centre = x - left;
         let full = format!("{name}, {}", status.line);
         let button = Button::new(id.clone())
             .accessibility_label(full.clone())
             .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
             .group(id.clone())
             .absolute()
-            .left(px(layout.left + x - width / 2.))
+            .left(px(layout.left + left))
             .top(px(y - size))
             .w(px(width))
             .h(px(size + PLATE_HEIGHT - 2.))
@@ -155,15 +178,46 @@ impl StudioView {
                     state.show(Screen::Department(department), cx);
                 });
             })
+            .child(
+                img(self.store.shadow.clone())
+                    .absolute()
+                    .left(px(centre - 42. * scale))
+                    .top(px(size - 33. * scale))
+                    .w(px(84. * scale))
+                    .h(px(34. * scale)),
+            )
             .children(frame.map(|image| {
                 img(image)
                     .absolute()
                     .top_0()
-                    .left(px((width - size) / 2.))
+                    .left(px(centre - size / 2.))
                     .size(px(size))
             }))
             .child(nameplate(department, status, tone, id, theme));
         Some(button)
+    }
+
+    fn room_motion(&self, layout: &RoomLayout, dark: bool) -> impl IntoElement {
+        let scale = layout.scale;
+        let seconds = if self.reduce_motion {
+            0.
+        } else {
+            Duration::from_millis(self.clock.ms() % 60_000).as_secs_f32()
+        };
+        let flicker = 0.12 * (seconds * 13.).sin() + 0.07 * (seconds * 21.).cos();
+        let glow = if dark { 0.75 } else { 0.32 };
+        div()
+            .absolute()
+            .size_full()
+            .child(
+                img(self.store.candle.clone())
+                    .absolute()
+                    .left(px(layout.left + 204. * scale))
+                    .top(px(493. * scale - layout.crop))
+                    .size(px(72. * scale))
+                    .opacity(glow + flicker),
+            )
+            .when(layout.testing, |layer| layer.child(arcade(layout, seconds)))
     }
 
     fn chat_button(&self, pending: bool, theme: &Theme) -> Button {
@@ -304,8 +358,8 @@ impl StudioView {
 struct RoomLayout {
     scale: f32,
     crop: f32,
-    width: f32,
     left: f32,
+    testing: bool,
 }
 
 fn nameplate(
@@ -396,6 +450,41 @@ fn nameplate(
         })
 }
 
+/// Project the paddles and ball onto the tilted cabinet display.
+fn arcade(layout: &RoomLayout, seconds: f32) -> impl IntoElement {
+    let scale = layout.scale;
+    let x = 1. - 2. * (seconds % 2. - 1.).abs();
+    let y = 1. - 2. * ((seconds * 1.5 + 0.5) % 2. - 1.).abs();
+    let pixel = |u: f32, v: f32, h: f32, color| {
+        div()
+            .absolute()
+            .left(px(layout.left + (360. + 0.96 * u) * scale))
+            .top(px((226. - 0.15 * u + v - h / 2.) * scale - layout.crop))
+            .w(px(3.5 * scale))
+            .h(px(h * scale))
+            .bg(gpui_kit::rgb(color))
+    };
+    div()
+        .absolute()
+        .size_full()
+        .child(pixel(-18., 8. * y, 10., 0x0064_efce))
+        .child(pixel(18., 8. * y, 10., 0x00ff_9689))
+        .child(pixel(14. * x, 9. * y, 3.5, 0x00ff_e491))
+}
+
+// GPUI clips images to a rectangle. Mask the corners with the page colour.
+fn corner_mask(width: f32, height: f32, theme: &Theme) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(-18.))
+        .left(px(-18.))
+        .w(px(width + 36.))
+        .h(px(height + 36.))
+        .rounded(px(36.))
+        .border(px(18.))
+        .border_color(theme.background)
+}
+
 impl Render for StudioView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
@@ -432,11 +521,15 @@ impl Render for StudioView {
             full_height - frame_height
         };
         let left = (frame_width - room_width) / 2.;
+        let testing = DEPARTMENTS
+            .iter()
+            .zip(&statuses)
+            .any(|(d, (s, _))| *d == Department::Qa && s.character == CharacterState::Working);
         let layout = RoomLayout {
             scale,
             crop,
-            width: room_width,
             left,
+            testing,
         };
         let theme = cx.theme();
         let dark = theme.mode.is_dark();
@@ -469,18 +562,8 @@ impl Render for StudioView {
                     .object_fit(ObjectFit::Fill),
             );
         }
-        // GPUI clips images to a rectangle. Mask the corners with the page colour.
-        frame = frame.child(
-            div()
-                .absolute()
-                .top(px(-18.))
-                .left(px(-18.))
-                .w(px(frame_width + 36.))
-                .h(px(frame_height + 36.))
-                .rounded(px(36.))
-                .border(px(18.))
-                .border_color(theme.background),
-        );
+        frame = frame.child(self.room_motion(&layout, dark));
+        frame = frame.child(corner_mask(frame_width, frame_height, theme));
         for (slot, (status, tone)) in statuses.iter().enumerate() {
             frame = frame.children(self.spot(slot, status, *tone, &layout, window, theme));
         }

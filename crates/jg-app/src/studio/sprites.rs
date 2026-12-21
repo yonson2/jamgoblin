@@ -49,6 +49,8 @@ pub struct CharacterSpec {
 #[derive(Clone, Debug, Deserialize)]
 pub struct LoopSpec {
     pub state: String,
+    /// Optional bottom centre for a loop at a workstation.
+    pub anchor: Option<[f32; 2]>,
     pub frames: u32,
     pub fps: u32,
     pub width: u32,
@@ -117,7 +119,8 @@ impl Manifest {
             .iter()
             .map(|layer| u64::from(layer.width) * u64::from(layer.height) * 4)
             .sum();
-        current + next + room
+        let lights = (168 * 68 + 144 * 144) * 4;
+        current + next + room + lights
     }
 
     pub fn budget_bytes(&self) -> u64 {
@@ -132,10 +135,19 @@ pub fn decode(path: &str) -> Option<Arc<RenderImage>> {
 
 /// PNG bytes to an image GPUI can draw (BGRA).
 pub fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
+    lit_png(bytes, [256; 3])
+}
+
+fn lit_png(bytes: &[u8], light: [u16; 3]) -> Option<Arc<RenderImage>> {
     let mut rgba = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
     for pixel in rgba.pixels_mut() {
+        if light != [256; 3] && pixel[3] != 0 {
+            for (channel, gain) in pixel.0.iter_mut().zip(light) {
+                *channel = ((u16::from(*channel) * gain) >> 8) as u8;
+            }
+        }
         pixel.0.swap(0, 2);
     }
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
@@ -144,15 +156,22 @@ pub fn decode_png(bytes: &[u8]) -> Option<Arc<RenderImage>> {
 /// Keeps the decoded frames of the loops in use, and frees a loop when it is released.
 pub struct SpriteStore {
     pub manifest: Manifest,
+    pub shadow: Arc<RenderImage>,
+    pub candle: Arc<RenderImage>,
     loops: HashMap<(String, CharacterState), Vec<Arc<RenderImage>>>,
     room: Vec<Arc<RenderImage>>,
     dark: Option<bool>,
 }
 
 impl SpriteStore {
+    /// # Panics
+    ///
+    /// If either of the built-in lighting masks is missing or invalid.
     pub fn new(manifest: Manifest) -> Self {
         Self {
             manifest,
+            shadow: decode("room/shadow.png").expect("studio contact shadow"),
+            candle: decode("room/candle.png").expect("studio candle glow"),
             loops: HashMap::new(),
             room: Vec::new(),
             dark: None,
@@ -162,6 +181,9 @@ impl SpriteStore {
     /// Keep a single decoded room even when the system appearance changes.
     pub fn room(&mut self, dark: bool, window: &mut Window) -> &[Arc<RenderImage>] {
         if self.dark != Some(dark) {
+            for frame in self.loops.drain().flat_map(|(_, frames)| frames) {
+                let _ = window.drop_image(frame);
+            }
             for image in self.room.drain(..) {
                 let _ = window.drop_image(image);
             }
@@ -181,6 +203,13 @@ impl SpriteStore {
     /// The frames of one loop, then its blink frames, decoded on first use. Empty if the manifest
     /// has no such loop.
     pub fn frames(&mut self, character: &str, state: CharacterState) -> &[Arc<RenderImage>] {
+        // The candle and rug lights are warmer than the window and monitor.
+        let light = match (self.dark, character) {
+            (Some(true), "story" | "producer") => [239, 201, 184],
+            (Some(true), "code") => [202, 216, 239],
+            (Some(true), _) => [184, 191, 218],
+            _ => [256; 3],
+        };
         let spec = self
             .manifest
             .character(character)
@@ -200,7 +229,10 @@ impl SpriteStore {
             .or_insert_with(|| {
                 names
                     .iter()
-                    .filter_map(|name| decode(&format!("{character}/{}/{name}", state.as_str())))
+                    .filter_map(|name| {
+                        let path = format!("{character}/{}/{name}", state.as_str());
+                        lit_png(&Studio::get(&path)?.data, light)
+                    })
                     .collect()
             })
     }
