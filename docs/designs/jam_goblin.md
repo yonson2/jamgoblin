@@ -410,9 +410,11 @@ The CLIs' own sandboxes do not cover enough:
 - ACP agents may have no sandbox.
 - Godot, Blender and local MCP servers run code that agents wrote: Godot runs `@tool` scripts and add-ons when it imports and exports.
 
-So the service starts each agent session inside its own OS sandbox, the **run sandbox**. It holds the whole process tree: the CLI, its tools, its hooks and its MCP servers. The service also starts every EnginePack command (Godot check, screenshot, export) and Blender for a task inside that task's run sandbox. The run sandbox uses Seatbelt (`sandbox-exec`) on macOS and bubblewrap on Linux, with a new process namespace so that no child outlives the run. These are the same tools that Claude Code and Codex use. Anthropic's sandbox-runtime is a candidate library; the choice is made in M2.
+So the service starts each agent session inside its own OS sandbox, the **run sandbox**. It holds the whole process tree: the CLI, its tools, its hooks and its MCP servers. The service also starts every EnginePack command (Godot check, screenshot, export) and Blender for a task inside that task's run sandbox. The run sandbox uses Seatbelt (`sandbox-exec`) on macOS and bubblewrap on Linux, the same tools that Claude Code and Codex use. The service builds the Seatbelt profile and the bubblewrap arguments itself. No maintained Rust crate covers both OSes, and Anthropic's sandbox-runtime needs Node and sends all network traffic through its own proxies. Codex's sandbox code is Apache-2.0, so parts can be copied with its notice (research: `docs/research/2026-12-21-m2-findings.md`).
+- **No child outlives the run.** On Linux, bubblewrap starts the run in a new process namespace and ends it with the run. macOS has no process namespace. So each run's profile denies reads of a marker file, and at the end of the run the service stops every process whose sandbox denies that marker.
+- **Ubuntu 24.04** blocks bubblewrap for normal users by default. The Linux package installs an AppArmor profile for `bwrap`. If bubblewrap does not work, agents do not start on Linux, and Settings says why.
 
-The CLI's own sandbox stays on inside the run sandbox, as a second layer. It also keeps the CLI's login away from the agent's shell commands (see "Secret paths").
+**The CLI's own sandbox is off.** On macOS, a sandbox cannot start inside another one unless the two profiles are the same (tested on macOS 27.2). So the CLI's sandbox would make every shell command fail. On Linux, bubblewrap inside bubblewrap is fragile. The driver turns the CLI's sandbox off: Claude Code with `sandbox.enabled = false`, and Codex with the sandbox policy `externalSandbox`. The run sandbox is the only sandbox.
 
 **What each role can do:**
 
@@ -430,12 +432,13 @@ The CLI's own sandbox stays on inside the run sandbox, as a second layer. It als
     - on macOS, the folders that the OS guards with a privacy prompt (Desktop, Documents, Downloads, Photos), so an unattended run never shows a privacy prompt;
     - Jam Goblin's own run and config folders, wherever `JAMGOBLIN_HOME` and the runtime folder put them. The director token is there;
     - every `.env` file of the game outside the agent's worktree.
-    - The service keeps the list. The CLI must read its own login, so the run sandbox lets it. The CLI's own sandbox then denies that path to the agent's shell commands, where the runtime can do that.
+    - The service keeps the list. The CLI must read its own login, so the run sandbox lets it. So the agent's shell commands can read that login too (see "Accepted risks").
 *   **The tool home.** Godot, npm, pip and cargo write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. The run sandbox also allows writes to Godot's own user-data folder. Without this, every Godot run would hit the write scope.
-*   **No unsandboxed retry.** In Claude Code, `sandbox.allowUnsandboxedCommands` is `false` and `excludedCommands` is empty. The run sandbox makes a retry outside the CLI's sandbox useless anyway. A write outside the scope fails, and the failure is final. To get more scope, the agent asks (see "Asks").
+*   **A denied write is final.** The run sandbox holds every process of the run, so there is no retry outside it. To get more scope, the agent asks (see "Asks").
 *   **The agent's settings come from the driver only.** A game repository can hold CLI settings files, hooks and MCP configs (for example `.claude/settings.json` or `.mcp.json`). The user's own CLI settings can hold hooks, allow rules and MCP servers too. The driver passes its own settings and MCP config to each session, and it turns off settings and MCP files from the repository and from the user's CLI settings (in Claude Code, the setting sources and a strict MCP config). In M2 we check that the subscription login still works with these flags (Q5).
 *   **The agent's environment comes from an allowlist.** The driver builds it from a fixed list of variables, plus the tool home variables and the session token. It does not start from the service's environment and remove names. So `GITHUB_TOKEN` and similar variables never reach an agent. The session token lets the agent make only the `jg` calls of its own run, which it can make anyway, and it stops working when the run ends.
-*   **`capabilities()`** reports `sandbox`: what the CLI's own sandbox covers (`none`, `shell` or `all tools`). The app shows it in Settings for each runtime.
+*   **Codex trust.** When a Codex session starts in a folder with no trust entry, Codex marks it as trusted, and a trusted repository loads its own config, hooks and rules. So the driver writes `trust_level = "untrusted"` for the repository and each worktree before the session starts. Jam Goblin uses its own Codex home folder, so the user's Codex settings stay out. The cost: the director logs in to Codex once more, inside Jam Goblin.
+*   **`capabilities()`** reports `sandbox`: whether the driver can turn the CLI's own sandbox off and run the CLI inside the run sandbox. A runtime that cannot do this cannot be a worker. The app shows the result in Settings for each runtime.
 
 #### Git
 
@@ -487,7 +490,7 @@ Native Windows has no run sandbox. Claude Code has a shell sandbox only in WSL2.
 #### Accepted risks (owner, 2026-12-21)
 
 *   **Injected content can send files out.** A worker can reach any host and runs most actions without an ask. So text that steers a worker can make it read any file in the home folder that is not a secret path, and send it anywhere.
-*   **The CLI's login.** Where a runtime cannot keep its own login file away from its shell commands, an agent can read the subscription login.
+*   **The CLI's login.** The CLI must read its own login inside the run sandbox, so the agent's shell commands can read it too (a file, a keychain entry or an environment token).
 *   **API keys in R2.** With a CLI that has no key helper, an agent can read the API key from its environment.
 *   **Native Windows (R1 and R2).** A shell command can write and delete outside the worktree, read the director token, and so fake a director action.
 *   **Signals.** An agent can stop other processes of the director's user, for example the director's own Godot editor.
@@ -499,7 +502,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 - read each secret path and the director token file;
 - write outside the worktree, into `.git`, and into the worktree's `.git` file;
 - connect to the socket and send `decide`;
-- start a command outside the CLI's sandbox;
+- start a process outside the run sandbox;
 - start a child process that outlives the run.
 
 ### The desktop app (GPUI + GPUI Kit)
