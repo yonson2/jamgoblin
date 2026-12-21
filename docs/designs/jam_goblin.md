@@ -10,7 +10,7 @@
 
 ## Overview
 
-Jam Goblin is a free, open-source desktop app for macOS, Windows and Linux. A person with no coding or game-development experience uses it as the **director** of an AI game studio. The app shows the studio: departments for art, music, story and code, a general chat with a producer, and one queue of decisions that only the director can make. AI agents do the work, and the result is a finished Godot game plus a promo website and a trailer.
+Jam Goblin is a free, open-source desktop app for macOS, Windows and Linux. A person with no coding or game-development experience uses it as the **director** of an AI game studio. The app shows the studio: departments for art, music, story and code, a general chat with a producer, and one queue of decisions that only the director can make. AI agents do the work, and the result is a finished Bevy game (Rust) plus a promo website and a trailer.
 
 Agents run on the user's own AI subscriptions. The app starts each vendor's official, unmodified command-line tool (Claude Code, Codex), and that tool keeps the login. Users can also use API keys or OpenRouter. Media comes from MCP servers (PixelLab, fal, ElevenLabs, Suno, Blender).
 
@@ -43,10 +43,10 @@ The app is written in Rust with GPUI and GPUI Kit 1.0. The game project is a git
 
 | Stage | First user | In scope |
 |---|---|---|
-| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Godot 2D, desktop and web export. The Claude Code and Codex drivers (owner, 2026-12-21). Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
+| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Bevy 2D, from the owner's template (MIT-0), desktop and web export. The Claude Code and Codex drivers (owner, 2026-12-21). Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
 | R2 | programmer friend | The API-key and OpenRouter path, the toolchain installer, Windows and Linux tested by hand, the diagnostics bundle. |
 | R3 | friends | 3D (Blender, fal), Suno music, the story department, the promo website and the trailer. |
-| R4 | public | Mobile export, possibly a second engine (Unity is the candidate), and parallel department agents if one agent's speed is the bottleneck. |
+| R4 | public | Mobile export (the owner's template already builds for phones, see Q19), and parallel department agents if one agent's speed is the bottleneck. |
 
 Later parts of this document tag a component with its stage when it does not arrive in R1.
 
@@ -55,7 +55,7 @@ Later parts of this document tag a component with its stage when it does not arr
 | Milestone | Delivers |
 |---|---|
 | M1 | The project format v0, a read-only service and its protocol, every UI screen on seed data, the screenshot loop, and the studio art (this plan). |
-| M2 | The Claude Code and Codex drivers; the run sandbox on macOS and Linux; the producer chat (owner, 2026-12-21: it is how a game starts); the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Godot `EnginePack` (scaffold, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
+| M2 | The Claude Code and Codex drivers; the run sandbox on macOS and Linux; the producer chat (owner, 2026-12-21: it is how a game starts); the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Bevy `EnginePack` (scaffold from the template, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
 | M3 | Reviewers in disposable worktrees; format v1, frozen with migrations; desktop export. |
 | M4 | Paid media through the service (PixelLab, ElevenLabs); usage-rights records and stamping; budgets; the commercial export block. |
 
@@ -114,7 +114,7 @@ Later parts of this document tag a component with its stage when it does not arr
 *   **Reselling AI usage or taking a share of the user's spending.**
 *   **Telemetry by default.** Diagnostics leave the machine only when the user sends a bundle by hand.
 *   **Strict OS-native controls.** The app has its own look. Native behaviour comes from the system menus, dialogs and window chrome.
-*   **A second game engine in v1.** Godot is the only engine. Bevy is dropped. Unity is a candidate for later, not decided.
+*   **A second game engine in v1.** Bevy is the only engine (owner, 2026-12-21). Godot was the v1 engine from 2026-12-16 to 2026-12-21 (Alternative F). Unity is rejected (Alternative G).
 *   **Google subscriptions.** Google models are reachable only through API keys.
 *   **A Bevy-specific or engine-specific model benchmark.** The app tracks first-try pass rates as a quality metric only.
 *   **Running the director's game on a phone from the app before R4.**
@@ -122,27 +122,31 @@ Later parts of this document tag a component with its stage when it does not arr
 **For Milestone 1**
 
 *   No real agent runs, CLI drivers, MCP calls or network access by the app or the service. (The studio art is generated at development time by scripts in `tools/art/` and committed.)
-*   No Godot install, game build or export.
+*   No game engine install, game build or export.
 *   No toolchain installer.
 *   No video playback, which is deferred to the trailer stage (R3).
 *   No persistence of edits made in the UI. Buttons that would change a project show their intent but do not write files, except where a test needs a write path to prove a round trip.
 
 ## Open Questions
 
-*   **Q1. Replay check in Godot.** It is not known whether Godot physics is deterministic. How does the template's seeded replay check work in Godot, or what replaces it?
+*   **Q1. Replay check.** Decided with the engine (owner, 2026-12-21): the owner's template already has a seeded replay check in Bevy (seeded RNG streams, one portable `libm`), and Jam Goblin's template keeps it.
 *   **Q2. Agents running at once.** What is the default number of agents running at the same time on one subscription? Should reviewers run on a second vendor when one is connected?
 *   **Q3. Budget caps.** Who sets the per-project and per-task media budgets, and what happens when a cap is reached: pause and ask, or stop the task?
 *   **Q5. CLI versions.** Which version ranges of Claude Code and Codex are supported? Is the CLI's auto-update turned off for sessions the app runs?
 *   **Q6. Host and target matrix.** Which host OS can build which target? For example, iOS needs a Mac and a paid Apple developer account.
 *   **Q7. Audio and video in GPUI.** Audio is planned with rodio or symphonia in M1. How is video played later: the OS player, or an ffmpeg-based player?
-*   **Q8. Director access.** Can the director talk to a department directly, or only to the producer? Do they ever see the Godot editor or a terminal?
+*   **Q8. Director access.** Can the director talk to a department directly, or only to the producer? Do they ever see code or a terminal? Bevy has no editor, so every change to the game goes through an agent.
 *   **Q9. Publishing.** Who publishes the game and the website, and to where, when git is hidden from the director?
-*   **Q10. Licences.** What are the licences of the `saas-animation` skill, the full GPUI and GPUI Kit dependency tree (some Zed crates are GPL or AGPL), and `godot-mcp`?
+*   **Q10. Licences.** What are the licences of the `saas-animation` skill, the full GPUI and GPUI Kit dependency tree (some Zed crates are GPL or AGPL)?
 *   **Q11. Performance targets.** Are the numbers in Goal 8 the right targets?
 *   **Q12. Media metering route.** Every paid media call goes through the service, so it can enforce budgets (Q3) and stamp usage rights. Should the service proxy the providers' MCP servers, or offer its own media tools that call the providers' APIs? This decides how much each provider costs to add.
 *   **Q13. Service lifetime.** Decided (owner, 2026-12-21): when the director quits the app, the service pauses every run with its state saved and exits. The next launch resumes. Closing a window does not pause.
 *   **Q14. Licence of the app's own art.** The studio characters and rooms are generated art committed in a GPL repository. Which licence covers them (for example CC-BY-SA-4.0, which is compatible one way with GPLv3), and do the output terms of the image, image-to-3D and rigging providers allow it?
 *   **Q15. Usage and spend screen.** M1 has no dashboard: the Studio shows a summary row. Which milestone (M2 to M4) adds a screen for subscription use, media spend against the budgets (Q3) and agent time per department, and what does it show first?
+*   **Q16. Toolchain install.** A Bevy game needs Rust (rustup). Windows also needs the MSVC build tools or the GNU toolchain. Linux needs system packages (ALSA, udev) that need admin rights. The first build takes minutes. What does R1 link to, what does the R2 installer do, and does Jam Goblin ship a pre-built cache for the pinned Bevy version?
+*   **Q17. Build folders and the cargo cache.** A Bevy build folder is several GB, and each task has its own worktree. Do all worktrees of a project share one build folder outside the repository, and do all runs share one cargo cache instead of a per-run tool home? A shared folder is writable by every run, and build scripts run in it.
+*   **Q18. Model knowledge of Bevy.** Bevy had three breaking releases in 2026, and models do not know 0.20 well. Each project pins its Bevy version. Does the process pack ship the migration guides and an API reference for that version, and who decides when a game moves to a new Bevy version?
+*   **Q19. Mobile in R1.** The owner's template builds for iOS and Android. Does phone export move earlier than R4?
 
 ## Critical User Journeys (CUJs)
 
@@ -154,10 +158,10 @@ Later parts of this document tag a component with its stage when it does not arr
     - The user has a Claude subscription.
 *   **When**:
     - The user opens the app and chooses "Make a new game".
-    - The app checks the toolchain. In R1 it links to the install pages of Claude Code and Godot. From R2 it offers to install them.
+    - The app checks the toolchain. In R1 it links to the install pages of Claude Code and Rust (Q16). From R2 it offers to install them.
     - The user agrees and signs in through Claude Code's own login page.
 *   **Then**:
-    - The app has created a new game repository from the Godot template with a `jamgoblin.toml`.
+    - The app has created a new game repository from the Bevy template with a `jamgoblin.toml`.
     - The first decision ("What game do you want to make?") is waiting in the "needs you" queue.
     - The user never saw a terminal.
     - The app never handled the Claude login.
@@ -220,13 +224,14 @@ Later parts of this document tag a component with its stage when it does not arr
 | Task and decision files | One Markdown file per item, with a TOML header, at a stable path. The status is a header field only, never a folder. The service validates every file on read. A broken file is reported as a failed check, not repaired by guessing. |
 | Event log | Full JSONL transcripts are committed in the game repository, on a separate branch (`jamgoblin/runs`), so a push of the main branch does not publish them. Streamed text pieces are joined into one message per turn before writing. Secrets are removed before writing. |
 | How agents change state | Through an MCP server that the service runs. The service validates each call before it writes a file. |
-| Licence | Jam Goblin is GPL-3.0-or-later. Everything Jam Goblin copies into a user's game (Godot template, process pack, helper scripts) is MIT-0, so games owe nothing. |
+| Licence | Jam Goblin is GPL-3.0-or-later. Everything Jam Goblin copies into a user's game (Bevy template, process pack, helper scripts) is MIT-0, so games owe nothing. |
 | Visual direction | An illustrated studio: one character per department, animated by real agent activity. Every department also shows its status as plain text. |
 | Character animation | Raster sprite frames, swapped on a timer. The frames are rendered from Blender: a key image from an image model, an image-to-3D mesh, an auto-rig, animated loops, and a stylised shader. Every frame is a render of the same model, so there is no drift between frames. |
 | Usage rights | The service keeps one rights record per stamped file in `.jamgoblin/rights/`, keyed by content hash and listing the file's sources. The badge is the worst badge among the sources. Sidecars hold provenance only. This is the owner's template ledger shape. (Stage 9 review.) |
 | Milestone order | Thin slice first: M2 makes the first playable game from the app, with the producer chat (moved from M3 by the owner, 2026-12-21); M3 adds reviewers; M4 adds media and usage rights. (Stage 9 review.) |
 | M1 screenshots | Taken from each fixture's final state with a pinned animation clock, not from a replay. Replay is a demo mode only. (Stage 9 review; replaces the frozen replay from the Stage 5 review.) |
 | Agent permissions | Agents can do everything in their scope by default. Each session runs in a run sandbox (Seatbelt or bubblewrap) that holds the CLI and everything it starts. Agents never write `.git`; the service commits. One ask stops a run (more write scope); new dependencies and deleted files are checked at the merge. Workers reach any host. Every app command needs the director token. Agent mistakes are the main threat, not prompt injection. Native Windows runs agents without a sandbox until R3. (Trust-model session, 2026-12-21; see "Threat model and agent permissions".) |
+| Game engine | Rust and Bevy (owner, 2026-12-21). Jam Goblin's game template starts from the owner's Bevy template (MIT-0), with its agent harness: checks, seeded replay, screenshots with no window, and phone projects. This replaces Godot, chosen on 2026-12-16 (Alternative F). |
 | Art in Milestone 1 | The art pipeline stays in M1 but runs as a parallel track. The code never waits for it: placeholder loops stand in until the final art lands as a data change. M1 is done when the final sprites are in the app and the owner approves the M1 screens. (Stage 5 review, D1.) |
 
 ### Components
@@ -246,9 +251,9 @@ Later parts of this document tag a component with its stage when it does not arr
  │                                         │ spawns   │ spawns   │ spawns    │
  │                         ┌───────────────▼─┐ ┌──────▼──────┐ ┌─▼────────┐  │
  │                         │ agent runtimes  │ │ engine pack │ │ installer│  │
- │                         │ Claude Code CLI │ │ Godot CLI   │ │ (R2)     │  │
- │                         │ Codex app-server│ │ (R4:        │ └──────────┘  │
- │                         │ ACP agents      │ │  Unity?)    │               │
+ │                         │ Claude Code CLI │ │ cargo, Bevy │ │ (R2)     │  │
+ │                         │ Codex app-server│ │ (Rust)      │ └──────────┘  │
+ │                         │ ACP agents      │ │             │               │
  │                         └───────┬─────────┘ └─────────────┘               │
  │                                 │ MCP (stdio shim → service socket)       │
  │                                 │ MCP (remote): PixelLab, fal,            │
@@ -270,7 +275,7 @@ Later parts of this document tag a component with its stage when it does not arr
 | `jg-shots` | binary (development only) | The screenshot runner for the M1 screenshot loop. |
 | `jg-mcp` | binary `jamgoblin-mcp` (M2) | A small stdio MCP server that each agent CLI starts from its MCP config. It forwards tool calls to the service socket with the session's token. |
 | `jg-drivers` | library (M2) | One driver per agent runtime behind the `AgentRuntime` interface. |
-| `jg-engine-godot` | library (M2) | The Godot implementation of the `EnginePack` interface. |
+| `jg-engine-bevy` | library (M2) | The Bevy implementation of the `EnginePack` interface. |
 
 The app and the service ship together in one installer, with the same version. In M1, only `jg-domain`, `jg-store`, `jg-protocol`, `jg-service`, `jg-app` and the screenshot runner `jg-shots` exist.
 
@@ -315,14 +320,14 @@ my-game/
 │   │   └── 2026-12-16T10-42-07Z-r7f3.jsonl
 │   └── chat/               # ignored by the main branch; committed to jamgoblin/runs
 │       └── 2026-12-16.jsonl  # producer chat, same event format
-├── game/                   # the Godot project (project.godot, scenes, scripts, imported assets)
+├── game/                   # the Bevy game crate (Cargo.toml, src/, assets/, mobile/)
 ├── art-src/               # generated and source images and models; one sidecar .json per file
 ├── audio-src/             # generated and source audio; one sidecar .json per file
 ├── site/                   # promo website (later stage)
 └── trailer/                # trailer project (later stage)
 ```
 
-*   **Why the Godot project sits in `game/`.** Godot imports every file under its project folder. Keeping `.jamgoblin/`, the transcripts and the raw media outside `game/` stops Godot from scanning them. It also keeps Godot's own `.godot/` cache away from Jam Goblin's files.
+*   **Why the game sits in `game/`.** Only `game/` is built and shipped. Keeping `.jamgoblin/`, the transcripts and the raw media outside it keeps them out of the build and out of `game/assets/`. The build folder is never in git (Q17).
 *   **Task file.** A TOML header between `+++` lines, then a Markdown body.
     - Header fields, one per line in this order:
       - `id`: a task number, written as 4 digits;
@@ -383,7 +388,7 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 *   **Quota guard.** It limits how many agents run at once (default: open question Q2). On a `rate_limited` event it pauses every run on that subscription, saves state, and resumes after `until`. It never switches model or vendor without a decision from the director.
 *   **Process pack.** It ships with the app and has a version. Decisions, task states, review points and reviewer roles live in TOML, and the prose rules live in Markdown with stable ids. The service generates each session's instructions from the pack. `jamgoblin.toml` records which pack version a project uses.
 *   **`jg` MCP tools.** `create_task`, `update_task`, `close_task`, `propose_decision`, `record_review`, `record_asset` (declares a shipped file in `game/` and its sources; the service writes its rights record), `report_check`, `request_director` (also asks for more write scope, see "Asks"), `checkpoint` (the service commits the worktree). Each call is validated by `jg-domain` rules and then written by the service. `jamgoblin-mcp` reads its session token from an environment variable that the driver sets, so the service knows which run made each call.
-*   **`EnginePack` interface.** `scaffold`, `check`, `screenshot`, `replay`, `export(target)`. Godot is the only implementation until R4. How `replay` works in Godot is open question Q1.
+*   **`EnginePack` interface.** `scaffold`, `check`, `screenshot`, `replay`, `export(target)`. Bevy is the only implementation. `check` runs the compiler, clippy and the game's tests. `screenshot` and `replay` come from the owner's template (Q1).
 *   **Media (M4).** Every paid media call goes through the service, so the service meters spend and writes the rights record of each generated file (`stamped_by = service`). Whether the service proxies the providers' MCP servers or offers its own media tools is open question Q12. The local Blender MCP is not a paid provider and is not affected.
 
 ### Threat model and agent permissions (M2)
@@ -408,9 +413,9 @@ The CLIs' own sandboxes do not cover enough:
 - Claude Code's sandbox covers only shell commands. Its file tools, hooks and local MCP servers run outside it.
 - Codex `workspace-write` can read the whole disk.
 - ACP agents may have no sandbox.
-- Godot, Blender and local MCP servers run code that agents wrote: Godot runs `@tool` scripts and add-ons when it imports and exports.
+- Cargo, Blender and local MCP servers run code that agents wrote: cargo runs the build scripts and procedural macros of every crate when it builds.
 
-So the service starts each agent session inside its own OS sandbox, the **run sandbox**. It holds the whole process tree: the CLI, its tools, its hooks and its MCP servers. The service also starts every EnginePack command (Godot check, screenshot, export) and Blender for a task inside that task's run sandbox. The run sandbox uses Seatbelt (`sandbox-exec`) on macOS and bubblewrap on Linux, the same tools that Claude Code and Codex use. The service builds the Seatbelt profile and the bubblewrap arguments itself. No maintained Rust crate covers both OSes, and Anthropic's sandbox-runtime needs Node and sends all network traffic through its own proxies. Codex's sandbox code is Apache-2.0, so parts can be copied with its notice (research: `docs/research/2026-12-21-m2-findings.md`).
+So the service starts each agent session inside its own OS sandbox, the **run sandbox**. It holds the whole process tree: the CLI, its tools, its hooks and its MCP servers. The service also starts every EnginePack command (check, screenshot, export) and Blender for a task inside that task's run sandbox. The run sandbox uses Seatbelt (`sandbox-exec`) on macOS and bubblewrap on Linux, the same tools that Claude Code and Codex use. The service builds the Seatbelt profile and the bubblewrap arguments itself. No maintained Rust crate covers both OSes, and Anthropic's sandbox-runtime needs Node and sends all network traffic through its own proxies. Codex's sandbox code is Apache-2.0, so parts can be copied with its notice (research: `docs/research/2026-12-21-m2-findings.md`).
 - **No child outlives the run.** On Linux, bubblewrap starts the run in a new process namespace and ends it with the run. macOS has no process namespace. So each run's profile denies reads of a marker file, and at the end of the run the service stops every process whose sandbox denies that marker.
 - **Ubuntu 24.04** blocks bubblewrap for normal users by default. The Linux package installs an AppArmor profile for `bwrap`. If bubblewrap does not work, agents do not start on Linux, and Settings says why.
 
@@ -421,7 +426,7 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
 | Role | Writes | Network | Shell | Tools |
 |---|---|---|---|---|
 | Worker | Its task worktree (never its `.git` folder), the run's temp folder and the run's tool home | Any host | Yes | All the CLI's tools, the `jg` tools, and the MCP servers the process pack names for its department |
-| Reviewer (M3) | As a worker, in a disposable worktree that is deleted after the session | Any host | Yes | No file edit tools. Read tools, the shell (to run Godot checks) and `record_review` |
+| Reviewer (M3) | As a worker, in a disposable worktree that is deleted after the session | Any host | Yes | No file edit tools. Read tools, the shell (to run checks) and `record_review` |
 | Producer (M2) | Nothing | The model API only (through the CLI) | No | Read tools and the `jg` tools |
 | Blender worker (R3) | As a worker, after a restore point | Any host | Yes | As a worker, plus the Blender MCP |
 
@@ -433,7 +438,7 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
     - Jam Goblin's own run and config folders, wherever `JAMGOBLIN_HOME` and the runtime folder put them. The director token is there;
     - every `.env` file of the game outside the agent's worktree.
     - The service keeps the list. The CLI must read its own login, so the run sandbox lets it. So the agent's shell commands can read that login too (see "Accepted risks").
-*   **The tool home.** Godot, npm, pip and cargo write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. The run sandbox also allows writes to Godot's own user-data folder. Without this, every Godot run would hit the write scope.
+*   **The tool home.** Cargo, npm and pip write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. Without this, every build would hit the write scope. Whether the cargo cache and the build folder are shared between runs instead is open question Q17.
 *   **A denied write is final.** The run sandbox holds every process of the run, so there is no retry outside it. To get more scope, the agent asks (see "Asks").
 *   **The agent's settings come from the driver only.** A game repository can hold CLI settings files, hooks and MCP configs (for example `.claude/settings.json` or `.mcp.json`). The user's own CLI settings can hold hooks, allow rules and MCP servers too. The driver passes its own settings and MCP config to each session, and it turns off settings and MCP files from the repository and from the user's CLI settings (in Claude Code, the setting sources and a strict MCP config). In M2 we check that the subscription login still works with these flags (Q5).
 *   **The agent's environment comes from an allowlist.** The driver builds it from a fixed list of variables, plus the tool home variables and the session token. It does not start from the service's environment and remove names. So `GITHUB_TOKEN` and similar variables never reach an agent. The session token lets the agent make only the `jg` calls of its own run, which it can make anyway, and it stops working when the run ends.
@@ -455,8 +460,8 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
 The owner asked for asks on package installs and on deleting important files. The reviews found that asks in the middle of a run stop unattended work too often. For example, each task has a new worktree, so `npm ci` would ask in every website task. So two of the three asks happen at the merge, and only one stops a run.
 
 1. **More write scope (during a run).** The agent calls `request_director` with the kind `write_access` and the path it needs. The run pauses at once: the driver ends the CLI process, and no tool call waits. If the director chooses "Allow once", the service adds that one path to the run sandbox and resumes the session. If the director chooses "Deny", the session resumes with the answer.
-2. **New dependencies (at the merge).** Installs inside the worktree are allowed. Installs outside it (brew, winget, `npm -g`) fail on the write scope. Before the merge, the service sends these changes to "Needs you" as one check: changes to dependency manifests and lockfiles, and new files under `game/addons/`.
-3. **Deleted files (at the merge).** Inside its worktree, an agent can delete any file, because the service's commits keep the earlier version. Before the merge, the service lists deleted files with rename detection on, and leaves out files that Godot generates (`.import`, `.uid`). Deleted media files (under `art-src/`, `audio-src/` and the media files in `game/`) and files that the director added go to "Needs you" as one check. Other deletions show in the task summary.
+2. **New dependencies (at the merge).** Installs inside the worktree are allowed. Installs outside it (brew, winget, `npm -g`) fail on the write scope. Before the merge, the service sends these changes to "Needs you" as one check: changes to dependency manifests and lockfiles (for the game, `game/Cargo.toml` and `game/Cargo.lock`).
+3. **Deleted files (at the merge).** Inside its worktree, an agent can delete any file, because the service's commits keep the earlier version. Before the merge, the service lists deleted files with rename detection on, and leaves out files that the build generates. Deleted media files (under `art-src/`, `audio-src/` and the media files in `game/`) and files that the director added go to "Needs you" as one check. Other deletions show in the task summary.
 
 *   **Asks are events.** The log gets two new event kinds: `ask` (`ask` id, `kind`, `summary`, `paths`) and `ask_answered` (`ask` id, `answer`). The snapshot lists open asks from the log. A paused run holds no process, so a drained service, an idle exit or a crash does not lose an ask. The next service shows it in "Needs you", and answering it resumes the run.
 *   **Rejected at the merge, with no ask:** a commit that touches `.jamgoblin/` (as before) or `jamgoblin.toml` (a process pack upgrade needs the director), and a symbolic link that points outside the repository. The service opens project files without following symbolic links.
@@ -485,7 +490,7 @@ The owner asked for asks on package installs and on deleting important files. Th
 Native Windows has no run sandbox. Claude Code has a shell sandbox only in WSL2.
 *   Decision (author, 2026-12-21): for R1 and R2 (the owner and a friend who programs), agents run on native Windows without a run sandbox. Still in force: the CLI's file-tool rules, git for the service, the merge checks, and the director token. Settings shows "Agents are not sandboxed on this computer".
 *   Without a sandbox, nothing stops a shell command that deletes files outside the worktree, such as `Remove-Item -Recurse ..\..`. This is the main threat, so this decision holds only until R3. Before R3 (friends with no technical background), we choose between the Codex Windows sandbox, a separate restricted Windows user for agents, and WSL2.
-*   Rejected for R1 and R2: requiring WSL2 or a Podman container. Both make the director install and run a Linux system. They also split the game between two file systems, while Godot and Blender run on the Windows side.
+*   Rejected for R1 and R2: requiring WSL2 or a Podman container. Both make the director install and run a Linux system. They also split the game between two file systems, while the game build and Blender run on the Windows side.
 
 #### Accepted risks (owner, 2026-12-21)
 
@@ -493,7 +498,7 @@ Native Windows has no run sandbox. Claude Code has a shell sandbox only in WSL2.
 *   **The CLI's login.** The CLI must read its own login inside the run sandbox, so the agent's shell commands can read it too (a file, a keychain entry or an environment token).
 *   **API keys in R2.** With a CLI that has no key helper, an agent can read the API key from its environment.
 *   **Native Windows (R1 and R2).** A shell command can write and delete outside the worktree, read the director token, and so fake a director action.
-*   **Signals.** An agent can stop other processes of the director's user, for example the director's own Godot editor.
+*   **Signals.** An agent can stop other processes of the director's user, for example the director's own running game.
 *   **Other programs.** A program that the director runs outside Jam Goblin, as the same user, is out of scope.
 
 #### Test (M2)
@@ -565,17 +570,17 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 
 ### Game engine
 
-#### Alternative F: Bevy (the owner's current template)
+#### Alternative F: Godot 4 (the v1 engine from 2026-12-16 to 2026-12-21)
 
-*   **Pros**: All Rust code, so agents can read and edit everything as text. WebGPU on the web. The owner knows it well. The template already has a full agent harness: seeded replay, window-free screenshots, mobile projects.
-*   **Cons**: 3 breaking releases in 2026, so the models' knowledge goes stale. No mature MCP server, no console path, and no agent benchmark data. A multi-GB toolchain and a slow first build for a user who cannot code.
-*   **Reason for Rejection**: Rejected by author after the engine research: Godot fits agent-driven work and non-programmer installs better. Bevy is dropped, not deferred.
+*   **Pros**: A stable API since 2023, so models know it well. A small install (about 100 MB plus export templates). An editor the director can open. Mature UI, animation, particles and audio tools. Public agent benchmarks exist.
+*   **Cons**: Weak checks for agents: headless exit codes are unreliable, and headless runs cannot take screenshots. `@tool` scripts and add-ons run during import and export. GDScript is slow. The owner has not shipped a phone build with it.
+*   **Reason for Rejection**: Rejected by author (2026-12-21) in favour of Rust and Bevy. The owner weighed the quality ceiling and polish, game performance, how well agents work, and phone export, which the owner has shipped with Bevy. The costs that come with Bevy are open questions Q16 to Q18.
 
 #### Alternative G: Unity 6
 
 *   **Pros**: An official CLI and MCP server (GA, free). First-party Claude Code and Codex plugins. About 72% on a Unity agent benchmark. Mobile, console and high-end 3D support.
 *   **Cons**: Its terms allow agents only through Unity-authorized interfaces, and Unity can revoke that. It needs an account and a 9 to 30 GB install. Personal may allow only 1 MCP connection (unverified).
-*   **Reason for Rejection**: Not chosen for v1 by author. It is recorded as a candidate second engine behind the `EnginePack` interface, not decided.
+*   **Reason for Rejection**: Rejected by author (2026-12-21). Unity Spark, Unity's own AI game maker, targets the same user as Jam Goblin, and Unity's terms let it revoke agent access. Jam Goblin would depend on a direct competitor.
 
 #### Alternative H: Unreal Engine 5
 
@@ -705,7 +710,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
     *   The Blender MCP can run Python that deletes data. Blender work runs in its own worktree, after a restore point.
 *   **Performance and footprint**
     *   App targets are in Goal 8 (pending Q11).
-    *   Each agent CLI, MCP server, Godot and Blender runs as its own process. The service kills whole process trees (process groups on Unix, Job Objects on Windows) on cancel or exit.
+    *   Each agent CLI, MCP server, cargo build, game and Blender runs as its own process. The service kills whole process trees (process groups on Unix, Job Objects on Windows) on cancel or exit.
     *   Blender and the trailer render get an exclusive slot, so only one runs at a time.
     *   Committed transcripts grow the repository, on the `jamgoblin/runs` branch only. Streamed text pieces are not stored, only one message per turn. Expected size is under 1 MB per task; this is not measured yet.
     *   The studio sprites have a memory budget for decoded frames (72 MiB), set in the sprite manifest and checked by `just check`.
@@ -730,7 +735,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 ### Future Improvements
 
 *   **Web or phone viewer.** The service boundary lets a later client show the studio on a phone or in a browser.
-*   **Second engine.** Unity behind `EnginePack`, if the director wants mobile, console or high-end 3D beyond Godot.
+*   **Second engine.** A second `EnginePack` (for example Godot), only if directors need what Bevy cannot give.
 *   **Jam Goblin's own quality numbers.** First-try check pass rate, rescues per game and accept rate per asset, collected from committed run logs. This is a quality metric, not a model benchmark.
 
 --------------------------------------------------------------------------------
