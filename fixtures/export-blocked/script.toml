@@ -57,3 +57,8 @@ path = "game/audio/jump.wav"
 kind = "audio"
 sources = ["audio-src/jump.wav"]
 stale = true
+
+[[media]]
+path = ".jamgoblin/preview.png"
+kind = "image"
+rights = "none"

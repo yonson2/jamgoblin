@@ -54,7 +54,9 @@ These are details that the design does not fix. Each has one defensible answer, 
 | Replay hash | The template's `state_hash` uses a fixed FNV-1a 64-bit hash, not `std`'s `DefaultHasher`, whose algorithm can change between Rust releases. |
 | Who runs checks | Agents run cargo commands in their shell to work. The service runs the `EnginePack` check itself before every merge, and only that result counts. |
 | Merge order | The service merges `main` into the task branch in the worktree, runs the check there, and then moves `main` forward with a fast-forward. `main` never gets a commit that did not pass the check. |
-| Commit author | Every service commit has the author `Jam Goblin <jamgoblin@localhost>` and names the department and task in the message. The director's name and email never go into a commit that the app writes. |
+| Commit author | The game is credited to the director who makes it (owner, 2026-12-21). Every service commit has the director as author and committer, and names the department and task in the message. "Make a new game" asks for the name and email, filled in from the director's git settings (`user.name`, `user.email`), and the service writes them to the game repository's own git settings. Jam Goblin's name goes into no commit. |
+| Producer tasks | The producer creates tasks with `create_task` without asking the director (owner, 2026-12-21). The director sees them on the board and in the chat. |
+| Studio images | The easel shows the image the director selects, `artwork` in `jamgoblin.toml` (a PNG in the project). The monitor shows `.jamgoblin/preview.png`, the latest game screenshot from a passed check. Only the service writes both. The snapshot carries the preview's content hash, and the app reads both images with `ReadBlob`. |
 | Web preview | The app (not the service) serves the web export to the browser from `127.0.0.1` on a random port, with a random path, only while the director plays. The service keeps no network port. |
 | Protocol version | `PROTOCOL_VERSION` becomes 1. Format v0 stays unstable until M3 (design). |
 
@@ -176,7 +178,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
 #### 10. `./crates/jg-service/src/git.rs` (Create)
 
 *   **Proposed Changes**:
-    - Every git command that the service runs uses the `git` program with: `--git-dir` and `--work-tree` given explicitly; `-c core.hooksPath=/dev/null` (`NUL` on Windows); `-c core.fsmonitor=false`; `--no-ext-diff` and `--no-textconv` where they apply; `GIT_PAGER=cat`; `GIT_CONFIG_NOSYSTEM=1`; and `-c user.name=Jam\ Goblin -c user.email=jamgoblin@localhost`. The service refuses a repository with `extensions.worktreeConfig`.
+    - Every git command that the service runs uses the `git` program with: `--git-dir` and `--work-tree` given explicitly; `-c core.hooksPath=/dev/null` (`NUL` on Windows); `-c core.fsmonitor=false`; `--no-ext-diff` and `--no-textconv` where they apply; `GIT_PAGER=cat`; `GIT_CONFIG_NOSYSTEM=1`; and the director's name and email from the game repository's git settings as author and committer (see "Commit author"). The service refuses a repository with `extensions.worktreeConfig`.
     - **New repository:** `git init --initial-branch=main --ref-format=files`.
     - **Work folder:** made once per game with `git worktree add <data>/worktrees/<project id>/worker`. For each run, the service runs `git checkout --force -B task/<task>-<run> main` and `git clean -ffdx` there. The build folder is outside it, so the clean keeps the build.
     - **`checkpoint(run, message)`:** `git add -A` and `git commit` in the worktree, by the service.
@@ -234,7 +236,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
       - a `web` feature (it turns on Bevy's `webgl2`) and `web/index.html`: the canvas fills the page, audio starts after the first tap or key (browsers block it before), saves use `localStorage` on wasm, and the random seed has an entropy source on wasm;
       - the replay script is not copied: the `EnginePack` runs the replay (file 16);
       - the sample game (`demo/`) stays as the starting point, and the starter tasks replace it.
-    - Root files: `.gitignore` (`.jamgoblin/runs/`, `.jamgoblin/chat/`, `game/target/`, `.env`), `art-src/` and `audio-src/` with a `README.md` each, and `game/README.md`.
+    - Root files: `.gitignore` (`.jamgoblin/runs/`, `.jamgoblin/chat/`, `.jamgoblin/preview.png`, `game/target/`, `.env`), `art-src/` and `audio-src/` with a `README.md` each, and `game/README.md`.
     - `templates/README.md` lists the source commit of the owner's template.
     - CI copies the template into a temporary game and runs the `EnginePack` check, replay and web export on macOS and Linux (file 34).
 *   **Rationale**: the engine decision; the template survey (`docs/research/2026-12-21-bevy-toolchain.md`).
@@ -351,7 +353,8 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - to "Needs you" as one check: changes to `game/Cargo.toml`, `game/Cargo.lock`, other dependency manifests and lockfiles, and `.github/`;
     - to "Needs you" as one check: deleted media files (`art-src/`, `audio-src/`, `game/assets/`) and deleted files that the director added;
     - then the `EnginePack` check (file 16) in the worktree.
-*   **Rationale**: the design's merge checks.
+    - After the fast-forward, the service takes the `EnginePack` screenshot of `main` and replaces `.jamgoblin/preview.png` in the main checkout: it writes a temporary file, then renames it, so the watcher never reads half a file. A failed screenshot keeps the old preview.
+*   **Rationale**: the design's merge checks; the studio monitor shows the game as it is on `main`.
 
 #### 29. `./crates/jg-service/src/asks.rs` (Create)
 
@@ -421,12 +424,12 @@ For each handoff, identify the model fields, available actions and a fixture or 
 
     M2 is done when the owner plays both web builds and approves the screens. The measures written down for later: the time from "Make a new game" to the first web build, the number of rescues by the owner, and the first-try check pass rate (design, Future Improvements).
 
-## Unresolved questions
+## Answered questions (owner, 2026-12-21)
 
-1. Rust in Jam Goblin's own folders, even when the user has Rust (about 600 MB more)?
-2. Web preview from the app on `127.0.0.1` (a network port, but only in the app)?
-3. Producer can create tasks without the director, or only propose them?
-4. Commit author `Jam Goblin`, never the director's name: OK?
-5. A failed check: one automatic retry, then "Needs you": OK?
-6. Windows: install VS Build Tools (2 to 4 GB, licence prompt), or test the `gnullvm` toolchain first (no Visual Studio, not proven with Bevy)?
-7. Shared build folder through one fixed work folder per game (cargo cannot share one between worktrees): OK?
+1. Rust in Jam Goblin's own folders, about 600 MB more: yes.
+2. Web preview from the app on `127.0.0.1`: yes.
+3. The producer creates tasks without the director: yes.
+4. Commit author: the director, never Jam Goblin (see "Commit author").
+5. A failed check: one automatic retry, then "Needs you": yes.
+6. Windows: install the VS Build Tools.
+7. Work folder: the owner left it to the plan. One fixed work folder per game, with one build folder.

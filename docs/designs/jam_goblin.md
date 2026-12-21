@@ -303,7 +303,7 @@ The app and the service ship together in one installer, with the same version. I
 ```text
 my-game/
 ├── jamgoblin.toml          # schema_version, process_pack_version, engine, engine_version,
-│                           # targets, title, created
+│                           # targets, title, created, artwork (optional)
 ├── .jamgoblin/
 │   ├── tasks/
 │   │   ├── 0001-the-game.md
@@ -317,8 +317,9 @@ my-game/
 │   │   └── 9f2c1e7a….toml    # one usage-rights record per stamped file, keyed by content hash
 │   ├── runs/               # ignored by the main branch; committed to jamgoblin/runs
 │   │   └── 2026-12-16T10-42-07Z-r7f3.jsonl
-│   └── chat/               # ignored by the main branch; committed to jamgoblin/runs
-│       └── 2026-12-16.jsonl  # producer chat, same event format
+│   ├── chat/               # ignored by the main branch; committed to jamgoblin/runs
+│   │   └── 2026-12-16.jsonl  # producer chat, same event format
+│   └── preview.png         # ignored; the latest game screenshot from a passed check
 ├── game/                   # the Bevy game crate (Cargo.toml, src/, assets/, mobile/)
 ├── art-src/               # generated and source images and models; one sidecar .json per file
 ├── audio-src/             # generated and source audio; one sidecar .json per file
@@ -1059,7 +1060,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 *   **Type / Scope**: Rust module.
 *   **Proposed Changes**:
     - **Types:**
-      - `ProjectConfig { schema_version: u32, process_pack_version: String, engine: Engine, engine_version: String, targets: Vec<Target>, title: String, created: Date }`;
+      - `ProjectConfig { schema_version: u32, process_pack_version: String, engine: Engine, engine_version: String, targets: Vec<Target>, title: String, created: Date, artwork: Option<RelPath> }`;
       - `Engine { Godot }`;
       - `Target { Windows, Macos, Linux, Web, Ios, Android }`.
     - It parses and writes `jamgoblin.toml`. A new file uses the field order above, one field per line.

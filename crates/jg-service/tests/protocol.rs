@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::tokio::Stream;
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, Name};
-use jg_domain::common::{ProjectId, RelPath};
+use jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_domain::event::{Event, parse_line};
-use jg_domain::snapshot::{LogRef, ProjectSnapshot};
+use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot};
 use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, service_socket};
 use jg_protocol::{
@@ -467,6 +467,53 @@ async fn a_file_change_pushes_a_new_snapshot() {
         took < Duration::from_secs(1),
         "the new snapshot took {took:?}"
     );
+}
+
+async fn blob_hash(client: &mut Client, project: &ProjectId, path: &str) -> ContentHash {
+    let reply = client
+        .command(CommandBody::ReadBlob {
+            project: project.clone(),
+            path: RelPath::new(path),
+            offset: 0,
+            len: 1,
+        })
+        .await;
+    let ReplyResult::Ok(ReplyBody::BlobChunk { content_hash, .. }) = reply else {
+        panic!("{reply:?}");
+    };
+    content_hash
+}
+
+#[tokio::test]
+async fn studio_images_are_read_blobs_and_a_replaced_preview_pushes_its_hash() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let copy = tempfile::tempdir().unwrap();
+    copy_folder(&fixture("export-blocked"), copy.path());
+    let root = copy.path().canonicalize().unwrap();
+    let project = client.open(&root).await;
+    let snapshot = client.subscribe(&project).await;
+
+    let artwork = snapshot.config.ok().unwrap().artwork.clone().unwrap();
+    let asset = snapshot.assets.iter().find(|a| a.media == artwork).unwrap();
+    assert_eq!(
+        blob_hash(&mut client, &project, artwork.as_str()).await,
+        asset.content_hash
+    );
+    let old = snapshot.game_preview.clone().unwrap();
+    assert_eq!(blob_hash(&mut client, &project, GAME_PREVIEW).await, old);
+
+    std::fs::copy(root.join("art-src/boss.png"), root.join(GAME_PREVIEW)).unwrap();
+    let new = ContentHash::of(&std::fs::read(root.join(GAME_PREVIEW)).unwrap());
+    assert_ne!(new, old);
+    loop {
+        if let PushEvent::Snapshot { snapshot, .. } = client.push().await
+            && snapshot.game_preview.as_ref() == Some(&new)
+        {
+            break;
+        }
+    }
+    assert_eq!(blob_hash(&mut client, &project, GAME_PREVIEW).await, new);
 }
 
 /// `(log, index)` of every line of every log, in replay order.

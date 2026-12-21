@@ -5,3 +5,4 @@ engine_version = "4.6"
 targets = ["windows", "macos", "linux"]
 title = "Moss Knight"
 created = 2026-12-10
+artwork = "art-src/hero.png"

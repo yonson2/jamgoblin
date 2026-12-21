@@ -53,6 +53,7 @@ fn snapshot() -> ProjectSnapshot {
         runs: Vec::new(),
         chat: Vec::new(),
         checks: Vec::new(),
+        game_preview: Some(jg_domain::common::ContentHash::of(b"preview")),
     }
 }
 

@@ -28,6 +28,8 @@ pub struct ProjectConfig {
     pub targets: Vec<Target>,
     pub title: String,
     pub created: Date,
+    /// The image the director selected for the studio easel.
+    pub artwork: Option<RelPath>,
 }
 
 #[derive(Deserialize)]
@@ -41,6 +43,7 @@ struct RawConfig {
     targets: Vec<Target>,
     title: String,
     created: toml::value::Datetime,
+    artwork: Option<String>,
 }
 
 /// The schema version a project needs, when it is newer than this build can read.
@@ -69,6 +72,7 @@ pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig,
         targets: raw.targets,
         title: raw.title,
         created: date_from_toml(&raw.created).map_err(|e| field_error(path, "created", e))?,
+        artwork: raw.artwork.map(RelPath::new),
     })
 }
 
@@ -81,5 +85,6 @@ pub fn write_project_config(config: &ProjectConfig) -> String {
         .list("targets", &config.targets)
         .str("title", &config.title)
         .raw("created", format_date(config.created))
+        .opt_str("artwork", config.artwork.as_ref().map(RelPath::as_str))
         .finish()
 }

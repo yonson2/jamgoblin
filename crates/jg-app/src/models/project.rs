@@ -4,11 +4,15 @@ use std::fmt::Write as _;
 
 use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blockers};
 use jg_protocol::jg_domain::check::CheckFailure;
-use jg_protocol::jg_domain::common::{DateTime, Entry, ItemRef, ProjectId, RunId, TaskId};
+use jg_protocol::jg_domain::common::{
+    ContentHash, DateTime, Entry, ItemRef, ProjectId, RelPath, RunId, TaskId,
+};
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine, Role};
 use jg_protocol::jg_domain::review::Verdict;
-use jg_protocol::jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState, department};
+use jg_protocol::jg_domain::snapshot::{
+    GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, department,
+};
 use jg_protocol::jg_domain::task::{Column, Department, Task, board_column, is_finished};
 use time::UtcOffset;
 
@@ -309,6 +313,32 @@ impl ProjectModel {
             .filter_map(Entry::ok)
             .rfind(|review| review.task == task)
             .map(|review| review.verdict)
+    }
+
+    /// The PNG the director selected for the studio easel, and its revision. `None` when no
+    /// image is selected or the file is missing. Read the bytes with `ReadBlob`.
+    pub fn studio_artwork(&self) -> Option<(RelPath, String)> {
+        let path = self.snapshot.config.ok()?.artwork.as_ref()?;
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            return None;
+        }
+        let asset = self.snapshot.assets.iter().find(|a| a.media == *path)?;
+        Some((path.clone(), self.revision(&asset.content_hash)))
+    }
+
+    /// The latest game screenshot from a passed check, and its revision. `None` before the first
+    /// one. Read the bytes with `ReadBlob`.
+    pub fn studio_game_preview(&self) -> Option<(RelPath, String)> {
+        let hash = self.snapshot.game_preview.as_ref()?;
+        Some((RelPath::new(GAME_PREVIEW), self.revision(hash)))
+    }
+
+    /// Changes when the project or the file's bytes change.
+    fn revision(&self, hash: &ContentHash) -> String {
+        format!("{}:{hash}", self.id.as_str())
     }
 
     /// The media files of the game, which an export would ship.

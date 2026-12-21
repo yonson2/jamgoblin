@@ -13,7 +13,9 @@ use jg_domain::event::EventLine;
 use jg_domain::project::{needed_schema, parse_project_config};
 use jg_domain::review::parse_review;
 use jg_domain::rules;
-use jg_domain::snapshot::{LogCursor, LogRef, ProjectSnapshot, RunSummary, summarize_run};
+use jg_domain::snapshot::{
+    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunSummary, summarize_run,
+};
 use jg_domain::task::parse_task;
 
 use crate::StoreError;
@@ -104,6 +106,11 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     }
 
     checks.sort();
+    let game_preview = match fs::read(root.join(GAME_PREVIEW)) {
+        Ok(bytes) => Some(ContentHash::of(&bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
     let assets = assets(&data);
     Ok(ProjectSnapshot {
         config: data.config,
@@ -114,6 +121,7 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
         runs,
         chat,
         checks,
+        game_preview,
     })
 }
 

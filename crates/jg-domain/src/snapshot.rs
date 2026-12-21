@@ -4,12 +4,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::asset::AssetEntry;
 use crate::check::CheckFailure;
-use crate::common::{Cost, Date, DateTime, DecisionId, Entry, ProjectData, RunId, TaskId};
+use crate::common::{
+    ContentHash, Cost, Date, DateTime, DecisionId, Entry, ProjectData, RunId, TaskId,
+};
 use crate::decision::Decision;
 use crate::event::{Event, EventLine, Outcome, Role, StateKind};
 use crate::project::ProjectConfig;
 use crate::review::Review;
 use crate::task::{Department, Task};
+
+/// The latest game screenshot from a passed check. Only the service writes it.
+pub const GAME_PREVIEW: &str = ".jamgoblin/preview.png";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSnapshot {
@@ -21,6 +26,8 @@ pub struct ProjectSnapshot {
     pub runs: Vec<RunSummary>,
     pub chat: Vec<LogCursor>,
     pub checks: Vec<CheckFailure>,
+    /// The content hash of [`GAME_PREVIEW`], when the file exists.
+    pub game_preview: Option<ContentHash>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
