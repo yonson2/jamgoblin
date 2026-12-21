@@ -43,10 +43,10 @@ The app is written in Rust with GPUI and GPUI Kit 1.0. The game project is a git
 
 | Stage | First user | In scope |
 |---|---|---|
-| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Bevy 2D, from the owner's template (MIT-0), desktop and web export. The Claude Code and Codex drivers (owner, 2026-12-21). Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
+| R1 | owner | The GPUI app, built and tested in CI on macOS, Windows and Linux. Bevy 2D, from the owner's template (MIT-0), desktop, web and phone export (owner, 2026-12-21, Q19). The Claude Code and Codex drivers (owner, 2026-12-21). Decisions, tasks, the "needs you" queue, review of images and audio. PixelLab and ElevenLabs. Usage rights block a commercial export. The UI is built first on seed data (Milestone 1 is the first part of R1). |
 | R2 | programmer friend | The API-key and OpenRouter path, the toolchain installer, Windows and Linux tested by hand, the diagnostics bundle. |
 | R3 | friends | 3D (Blender, fal), Suno music, the story department, the promo website and the trailer. |
-| R4 | public | Mobile export (the owner's template already builds for phones, see Q19), and parallel department agents if one agent's speed is the bottleneck. |
+| R4 | public | Parallel department agents if one agent's speed is the bottleneck. |
 
 Later parts of this document tag a component with its stage when it does not arrive in R1.
 
@@ -56,7 +56,7 @@ Later parts of this document tag a component with its stage when it does not arr
 |---|---|
 | M1 | The project format v0, a read-only service and its protocol, every UI screen on seed data, the screenshot loop, and the studio art (this plan). |
 | M2 | The Claude Code and Codex drivers; the run sandbox on macOS and Linux; the producer chat (owner, 2026-12-21: it is how a game starts); the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Bevy `EnginePack` (scaffold from the template, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
-| M3 | Reviewers in disposable worktrees; format v1, frozen with migrations; desktop export. |
+| M3 | Reviewers in disposable worktrees; format v1, frozen with migrations; desktop and phone export (iOS and Android, from the owner's template). |
 | M4 | Paid media through the service (PixelLab, ElevenLabs); usage-rights records and stamping; budgets; the commercial export block. |
 
 **Product goals (R1 to R4)**
@@ -117,7 +117,6 @@ Later parts of this document tag a component with its stage when it does not arr
 *   **A second game engine in v1.** Bevy is the only engine (owner, 2026-12-21). Godot was the v1 engine from 2026-12-16 to 2026-12-21 (Alternative F). Unity is rejected (Alternative G).
 *   **Google subscriptions.** Google models are reachable only through API keys.
 *   **A Bevy-specific or engine-specific model benchmark.** The app tracks first-try pass rates as a quality metric only.
-*   **Running the director's game on a phone from the app before R4.**
 
 **For Milestone 1**
 
@@ -143,10 +142,10 @@ Later parts of this document tag a component with its stage when it does not arr
 *   **Q13. Service lifetime.** Decided (owner, 2026-12-21): when the director quits the app, the service pauses every run with its state saved and exits. The next launch resumes. Closing a window does not pause.
 *   **Q14. Licence of the app's own art.** The studio characters and rooms are generated art committed in a GPL repository. Which licence covers them (for example CC-BY-SA-4.0, which is compatible one way with GPLv3), and do the output terms of the image, image-to-3D and rigging providers allow it?
 *   **Q15. Usage and spend screen.** M1 has no dashboard: the Studio shows a summary row. Which milestone (M2 to M4) adds a screen for subscription use, media spend against the budgets (Q3) and agent time per department, and what does it show first?
-*   **Q16. Toolchain install.** A Bevy game needs Rust (rustup). Windows also needs the MSVC build tools or the GNU toolchain. Linux needs system packages (ALSA, udev) that need admin rights. The first build takes minutes. What does R1 link to, what does the R2 installer do, and does Jam Goblin ship a pre-built cache for the pinned Bevy version?
-*   **Q17. Build folders and the cargo cache.** A Bevy build folder is several GB, and each task has its own worktree. Do all worktrees of a project share one build folder outside the repository, and do all runs share one cargo cache instead of a per-run tool home? A shared folder is writable by every run, and build scripts run in it.
-*   **Q18. Model knowledge of Bevy.** Bevy had three breaking releases in 2026, and models do not know 0.20 well. Each project pins its Bevy version. Does the process pack ship the migration guides and an API reference for that version, and who decides when a game moves to a new Bevy version?
-*   **Q19. Mobile in R1.** The owner's template builds for iOS and Android. Does phone export move earlier than R4?
+*   **Q16. Toolchain install.** Decided (owner, 2026-12-21): from R1, the app installs Rust with a script that runs rustup, then adds the targets that the game's export targets need. Windows also needs the MSVC build tools, and Linux needs system packages (ALSA, udev) that need admin rights; the script asks for them. The first build takes minutes. The M2 plan has the details.
+*   **Q17. Build folders and the cargo cache.** Decided (owner, 2026-12-21): all worktrees of a project share one build folder outside the repository, and all runs share one cargo cache. Every run can write to both, and build scripts run there: an accepted risk, because the merge checks and the service's commits still guard the repository.
+*   **Q18. Bevy versions.** Decided (owner, 2026-12-21): games use the latest Bevy, with no director decision. A new game starts on the Bevy version of the current template. When a Jam Goblin update brings a newer Bevy, the service adds an upgrade task to each game. An agent does it with that version's migration guide, which the process pack ships, and the normal checks gate the merge. Models know new Bevy versions poorly, so the process pack also ships an API reference for the current version.
+*   **Q19. Mobile in R1.** Decided (owner, 2026-12-21): yes. Phone export (iOS and Android) arrives in M3 with desktop export. iOS still needs a Mac, Xcode and an Apple developer account (Q6).
 
 ## Critical User Journeys (CUJs)
 
@@ -158,7 +157,7 @@ Later parts of this document tag a component with its stage when it does not arr
     - The user has a Claude subscription.
 *   **When**:
     - The user opens the app and chooses "Make a new game".
-    - The app checks the toolchain. In R1 it links to the install pages of Claude Code and Rust (Q16). From R2 it offers to install them.
+    - The app checks the toolchain. In R1 it links to the install page of Claude Code and installs Rust with a script (Q16). From R2 it offers to install the agent CLIs too.
     - The user agrees and signs in through Claude Code's own login page.
 *   **Then**:
     - The app has created a new game repository from the Bevy template with a `jamgoblin.toml`.
@@ -438,7 +437,7 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
     - Jam Goblin's own run and config folders, wherever `JAMGOBLIN_HOME` and the runtime folder put them. The director token is there;
     - every `.env` file of the game outside the agent's worktree.
     - The service keeps the list. The CLI must read its own login, so the run sandbox lets it. So the agent's shell commands can read that login too (see "Accepted risks").
-*   **The tool home.** Cargo, npm and pip write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. Without this, every build would hit the write scope. Whether the cargo cache and the build folder are shared between runs instead is open question Q17.
+*   **The tool home.** Cargo, npm and pip write caches and user data under the home folder. The driver points their variables (`XDG_*`, `npm_config_cache`, `PIP_CACHE_DIR`, `CARGO_HOME` and similar) at a per-run tool home folder. Without this, every build would hit the write scope. The exceptions are the cargo cache and the project's build folder: all runs share them, and the run sandbox lets every run write to them (Q17).
 *   **A denied write is final.** The run sandbox holds every process of the run, so there is no retry outside it. To get more scope, the agent asks (see "Asks").
 *   **The agent's settings come from the driver only.** A game repository can hold CLI settings files, hooks and MCP configs (for example `.claude/settings.json` or `.mcp.json`). The user's own CLI settings can hold hooks, allow rules and MCP servers too. The driver passes its own settings and MCP config to each session, and it turns off settings and MCP files from the repository and from the user's CLI settings (in Claude Code, the setting sources and a strict MCP config). In M2 we check that the subscription login still works with these flags (Q5).
 *   **The agent's environment comes from an allowlist.** The driver builds it from a fixed list of variables, plus the tool home variables and the session token. It does not start from the service's environment and remove names. So `GITHUB_TOKEN` and similar variables never reach an agent. The session token lets the agent make only the `jg` calls of its own run, which it can make anyway, and it stops working when the run ends.
@@ -574,7 +573,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 
 *   **Pros**: A stable API since 2023, so models know it well. A small install (about 100 MB plus export templates). An editor the director can open. Mature UI, animation, particles and audio tools. Public agent benchmarks exist.
 *   **Cons**: Weak checks for agents: headless exit codes are unreliable, and headless runs cannot take screenshots. `@tool` scripts and add-ons run during import and export. GDScript is slow. The owner has not shipped a phone build with it.
-*   **Reason for Rejection**: Rejected by author (2026-12-21) in favour of Rust and Bevy. The owner weighed the quality ceiling and polish, game performance, how well agents work, and phone export, which the owner has shipped with Bevy. The costs that come with Bevy are open questions Q16 to Q18.
+*   **Reason for Rejection**: Rejected by author (2026-12-21) in favour of Rust and Bevy. The owner weighed the quality ceiling and polish, game performance, how well agents work, and phone export, which the owner has shipped with Bevy. The costs that come with Bevy are handled in Q16 to Q18.
 
 #### Alternative G: Unity 6
 
