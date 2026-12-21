@@ -7,7 +7,11 @@ pub mod sprites;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::Button;
+use gpui_kit::component::theme::Theme;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -17,43 +21,25 @@ use gpui_kit::{
 use crate::clock::AnimationClock;
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{CharacterState, DEPARTMENTS};
+use crate::models::project::{CharacterState, DEPARTMENTS, DepartmentStatus, StatusFlag};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
 use crate::views::parts::needs_you_icon;
-use crate::views::parts::{
-    Tone, banner, chip, count_pill, dot, notice, open_button, page_title, status_tone,
-};
+use crate::views::parts::{Tone, banner, dot, open_button, page_title, status_tone};
 use crate::views::{Screen, department_name};
 use crate::words;
 use jg_protocol::jg_domain::task::Department;
 
-const LABEL_WIDTH: f32 = 200.;
-/// A label with a one-line status.
-const LABEL_HEIGHT: f32 = 50.;
-/// The least space between a label and the room's edge.
-const EDGE: f32 = 8.;
-const PAD_X: f32 = 32.;
-const PAD_Y: f32 = 24.;
-/// The title row and a one-line notice, each with the gap under it.
-const TITLE_HEIGHT: f32 = 28. + 16.;
-const NOTICE_HEIGHT: f32 = 50. + 16.;
-/// The pause banner has a title and a sentence.
-const BANNER_HEIGHT: f32 = 74.5 + 16.;
-/// Extra space under a banner, so its deeper wall cut misses the wall bars.
-const BANNER_GAP: f32 = 2.;
-/// How much of the room's top (the empty wall above the window) may be cut.
-const MAX_CROP: f32 = 0.13;
-/// The room art's wall and floor colours, and the floor's top edge in room pixels. They fill the
-/// frame beside a room that is narrower than the page.
-const WALL: u32 = 0x00fd_e8dd;
-const FLOOR: u32 = 0x00e8_a879;
+const PAD: f32 = 16.;
+const HEADER: f32 = 64.;
+const BANNER: f32 = 88.;
+const PLATE_HEIGHT: f32 = 30.;
+// Leave some wall above the arch even when the window is short.
+const MAX_CROP: f32 = 0.105;
 const HORIZON: f32 = 260.;
-/// The state mark beside a figure's head, as a part of the figure's size.
-const MARK_SIZE: f32 = 24.;
-const MARK_AT: [f32; 2] = [0.74, 0.2];
-/// The least width of a label, so that a short status does not give a small label.
-const LABEL_MIN_WIDTH: f32 = 96.;
+/// Edge colours measured by tools/art/blender/room.py.
+const DAY: (u32, u32) = (0x00fd_e8dd, 0x00e8_a879);
+const NIGHT: (u32, u32) = (0x0075_6f84, 0x0078_625e);
 
 pub struct StudioView {
     state: Entity<AppState>,
@@ -107,21 +93,22 @@ impl StudioView {
 }
 
 impl StudioView {
-    /// One character, clickable, and the point under its feet (window points, in the room).
+    /// Keep the sprite and its label in a single focus and click target.
     fn spot(
         &mut self,
         slot: usize,
-        department: Department,
-        desired: CharacterState,
-        scale: f32,
-        crop: f32,
+        status: &DepartmentStatus,
+        tone: Tone,
+        layout: &RoomLayout,
         window: &mut Window,
-    ) -> Option<(AnyElement, [f32; 2], f32)> {
+        theme: &Theme,
+    ) -> Option<Button> {
+        let department = DEPARTMENTS[slot];
         let spec = self.store.manifest.character(department.as_str())?.clone();
         let (clock, still) = (self.clock, self.reduce_motion);
         let previous = self.characters[slot].shown;
         let shown = self.characters[slot].step(
-            desired,
+            status.character,
             clock.ms(),
             |state| {
                 spec.loop_spec(state)
@@ -133,9 +120,10 @@ impl StudioView {
         if shown.state != previous {
             self.store.release(&spec.id, previous, window);
         }
+        let scale = layout.scale;
         let size = spec.display_size * scale;
         let [x, y] = spec.anchor.map(|value| value * scale);
-        let y = y - crop;
+        let y = y - layout.crop;
         let index = spec
             .loop_spec(shown.state)
             .map_or(shown.frame as usize, |spec| {
@@ -143,81 +131,140 @@ impl StudioView {
             });
         let frames = self.store.frames(&spec.id, shown.state);
         let frame = frames.get(index).or_else(|| frames.first()).cloned();
+        let name = department_name(department);
+        let id = SharedString::from(ids::spot(department));
         let state = self.state.clone();
-        let mut element = div()
-            .id(SharedString::from(ids::spot(department)))
-            .role(Role::Button)
-            .test_support()
-            .aria_label(crate::views::department_name(department))
+        let width = (layout.width * 0.34).min(260.).max(size);
+        let full = format!("{name}, {}", status.line);
+        let button = Button::new(id.clone())
+            .accessibility_label(full.clone())
+            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+            .group(id.clone())
             .absolute()
-            .left(px(x - size / 2.))
+            .left(px(layout.left + x - width / 2.))
             .top(px(y - size))
-            .size(px(size))
-            .rounded_xl()
+            .w(px(width))
+            .h(px(size + PLATE_HEIGHT - 2.))
+            .flex_col()
+            .justify_end()
             .cursor_pointer()
-            .hover(|style| style.bg(gpui_kit::white().opacity(0.25)))
+            .rounded_xl()
+            .focus_visible(|s| s.border_2().border_color(theme.primary))
             .on_click(move |_, _, cx| {
                 state.update(cx, |state, cx| {
                     state.show(Screen::Department(department), cx);
                 });
-            });
-        if let Some(frame) = frame {
-            element = element.child(img(frame).size_full());
-        }
-        Some((element.into_any_element(), [x, y], size))
+            })
+            .children(frame.map(|image| {
+                img(image)
+                    .absolute()
+                    .top_0()
+                    .left(px((width - size) / 2.))
+                    .size(px(size))
+            }))
+            .child(nameplate(department, status, tone, id, theme));
+        Some(button)
     }
-}
 
-impl StudioView {
-    /// The title row with what runs, and a notice for what needs the director.
-    /// The alert is a one-line notice, or a banner with a title and a sentence (`true`).
-    #[allow(clippy::too_many_lines, reason = "one element tree")]
-    fn header(
-        &self,
-        counts: [usize; 2],
-        cx: &Context<Self>,
-    ) -> (AnyElement, Option<(AnyElement, bool)>) {
+    fn chat_button(&self, pending: bool, theme: &Theme) -> Button {
+        let chat = self.state.clone();
+        Button::new(ids::TALK_TO_PEC)
+            .accessibility_label(words::TALK_TO_PEC)
+            .h(px(36.))
+            .px_3()
+            .flex_none()
+            .gap_2()
+            .rounded(px(11.))
+            .cursor_pointer()
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(theme.primary)
+            .text_color(theme.primary_foreground)
+            .when(pending, |button| {
+                button.bg(theme.sidebar_accent).text_color(theme.primary)
+            })
+            .hover(gpui_kit::Styled::shadow_md)
+            .focus_visible(|s| s.border_2().border_color(theme.danger))
+            .child(Icon::new(IconName::MessageSquare).size(px(16.)))
+            .child(words::TALK_TO_PEC)
+            .on_click(move |_, _, cx| chat.update(cx, |state, cx| state.show(Screen::Chat, cx)))
+    }
+
+    fn needs_you_button(&self, text: String, icon: IconName, theme: &Theme) -> Button {
+        let state = self.state.clone();
+        Button::new("studio-open-needs-you")
+            .accessibility_label(format!("{}, {text}", words::OPEN_NEEDS_YOU))
+            .min_w_0()
+            .gap_1p5()
+            .text_size(px(13.))
+            .cursor_pointer()
+            .text_color(theme.foreground)
+            .hover(|s| s.text_color(theme.primary))
+            .focus_visible(gpui_kit::Styled::underline)
+            .child(Icon::new(icon).size(px(15.)))
+            .child(
+                div()
+                    .id(ids::STUDIO_ALERT)
+                    .test_support()
+                    .role(Role::Alert)
+                    .aria_label(text.clone())
+                    .min_w_0()
+                    .truncate()
+                    .child(text),
+            )
+            .child(Icon::new(IconName::ChevronRight).size(px(14.)))
+            .on_click(move |_, _, cx| {
+                state.update(cx, |state, cx| state.show(Screen::NeedsYou, cx));
+            })
+    }
+
+    fn header(&self, working: usize, cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
         let theme = cx.theme();
         let state = self.state.read(cx);
+        let project = state.project.as_ref().map(|p| p.read(cx));
+        let title = project.map_or(words::STUDIO, |p| p.title()).to_owned();
         let needs_you = state.needs_you_count(cx);
-        let (first, paused) = state.project.as_ref().map_or((None, None), |project| {
-            let project = project.read(cx);
-            (
-                project
-                    .needs_you()
-                    .first()
-                    .map(|item| project.needs_you_title(item)),
-                project.paused_summary(state.clock.offset()),
-            )
-        });
-        let mut counts_row = div().flex().items_center().gap_4();
-        for ((word, tone), count) in [(words::WORKING, Tone::Good), (words::PAUSED, Tone::Warning)]
-            .into_iter()
-            .zip(counts)
-        {
-            if count > 0 {
-                counts_row =
-                    counts_row.child(chip(word, tone, theme).child(count_pill(count, theme)));
-            }
-        }
-        if counts.iter().all(|&count| count == 0) && needs_you == 0 && paused.is_none() {
-            counts_row = counts_row.child(
+        let summary = state.needs_you_text(cx);
+        let only_tool = state.tools.none_found() && needs_you == 1;
+        let paused = project.and_then(|p| p.paused_summary(state.clock.offset()));
+        let mut row = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_3()
+            .px_1()
+            .h(px(HEADER))
+            .child(
+                page_title(title)
+                    .min_w_0()
+                    .max_w(gpui_kit::relative(0.5))
+                    .truncate(),
+            );
+        if let Some(text) = summary.filter(|_| !only_tool) {
+            row = row.child(self.needs_you_button(text, needs_you_icon(project), theme));
+        } else if working > 0 || (paused.is_none() && !only_tool) {
+            let text = if working > 0 {
+                format!("{working} {}", words::WORKING.to_lowercase())
+            } else {
+                words::NOTHING_RUNNING.to_owned()
+            };
+            row = row.child(
                 div()
+                    .min_w_0()
+                    .truncate()
+                    .border_l_1()
+                    .border_color(theme.border)
+                    .pl_3()
+                    .text_size(px(13.))
                     .text_color(theme.muted_foreground)
-                    .child(words::NOTHING_RUNNING),
+                    .child(text),
             );
         }
-        let title = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .child(page_title(words::STUDIO))
-            .child(counts_row)
-            .into_any_element();
-        let alert = if needs_you == 1 && first.is_none() {
-            // Only the agent tool is missing: the same banner as the department pages.
-            Some((
+        row = row
+            .child(div().flex_1())
+            .child(self.chat_button(needs_you > 0, theme));
+        let alert = if only_tool {
+            Some(
                 banner(
                     Tone::Warning,
                     IconName::TriangleAlert,
@@ -236,134 +283,172 @@ impl StudioView {
                     &self.state,
                 ))
                 .into_any_element(),
-                true,
-            ))
-        } else if needs_you > 0 {
-            let text = state.needs_you_text(cx).unwrap_or_default();
-            let icon = needs_you_icon(state.project.as_ref().map(|project| project.read(cx)));
-            Some((
-                notice(Tone::Warning, theme)
-                    .id(ids::STUDIO_ALERT)
-                    .role(Role::Alert)
-                    .test_support()
-                    .aria_label(text.clone())
-                    .child(Icon::new(icon).size(px(16.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(text),
-                    )
-                    .child(open_button(
-                        "studio-open-needs-you",
-                        words::OPEN_NEEDS_YOU,
-                        Screen::NeedsYou,
-                        &self.state,
-                    ))
-                    .into_any_element(),
-                false,
-            ))
-        } else {
+            )
+        } else if needs_you == 0 {
             paused.map(|(title, body)| {
-                (
-                    banner(
-                        Tone::Neutral,
-                        IconName::Clock,
-                        title.clone(),
-                        Some(body.clone()),
-                        theme,
-                    )
+                let label = format!("{title}. {body}");
+                banner(Tone::Neutral, IconName::Clock, title, Some(body), theme)
                     .id(ids::STUDIO_ALERT)
                     .role(Role::Alert)
                     .test_support()
-                    .aria_label(format!("{title}. {body}"))
-                    .into_any_element(),
-                    true,
-                )
+                    .aria_label(label)
+                    .into_any_element()
             })
+        } else {
+            None
         };
-        (title, alert)
+        (row.into_any_element(), alert)
     }
 }
 
+struct RoomLayout {
+    scale: f32,
+    crop: f32,
+    width: f32,
+    left: f32,
+}
+
+fn nameplate(
+    department: Department,
+    status: &DepartmentStatus,
+    tone: Tone,
+    id: SharedString,
+    theme: &Theme,
+) -> impl IntoElement {
+    let idle = status.line == words::IDLE;
+    let urgent = status.flag == StatusFlag::NeedsYou;
+    let name = department_name(department);
+    let detail = match status.character {
+        CharacterState::Done | CharacterState::Working | CharacterState::Waiting
+            if tone != Tone::Warning =>
+        {
+            status
+                .line
+                .split_once(": ")
+                .map_or(status.line.as_str(), |(_, value)| value)
+        }
+        _ => status.line.as_str(),
+    };
+    let paper = if theme.mode.is_dark() {
+        theme.popover
+    } else {
+        theme.background
+    };
+    div()
+        .id(SharedString::from(ids::status(department)))
+        .role(Role::Status)
+        .test_support()
+        .aria_label(status.line.clone())
+        .max_w_full()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .h(px(if idle { 26. } else { PLATE_HEIGHT }))
+        .rounded(px(11.))
+        .shadow_sm()
+        .text_size(px(12.))
+        .text_color(theme.foreground)
+        .bg(if idle { paper.opacity(0.86) } else { paper })
+        .border_1()
+        .border_color(theme.border.opacity(0.45))
+        .group_hover(id, |s| s.border_color(theme.primary).shadow_md())
+        .when(!idle && !urgent, |tag| tag.child(dot(tone, theme)))
+        .when(urgent, |tag| {
+            tag.bg(theme.danger)
+                .border_color(theme.danger)
+                .text_color(theme.danger_foreground)
+        })
+        .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(
+            if idle && department == Department::Producer {
+                words::PEC
+            } else {
+                name
+            },
+        ))
+        .when(!idle || department == Department::Producer, |tag| {
+            tag.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .pl_1p5()
+                    .border_l_1()
+                    .border_color(if urgent {
+                        theme.danger_foreground.opacity(0.5)
+                    } else {
+                        theme.border
+                    })
+                    .text_color(if urgent {
+                        theme.danger_foreground
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .child(if idle {
+                        name.to_owned()
+                    } else {
+                        detail.to_owned()
+                    }),
+            )
+        })
+        .when(urgent, |tag| {
+            tag.child(Icon::new(IconName::ChevronRight).size(px(13.)))
+        })
+}
+
 impl Render for StudioView {
-    #[allow(clippy::too_many_lines, reason = "one element tree")]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let clock = state.clock;
         self.clock = clock;
         self.reduce_motion = state.settings.reduce_motion;
-        let statuses: Vec<_> = match &state.project {
-            Some(project) => {
-                let project = project.read(cx);
-                DEPARTMENTS
-                    .iter()
-                    .map(|&department| {
-                        let status = project.department_status(department, clock.offset());
-                        let tone = status_tone(&status, project.department_state(department));
-                        (status, tone)
-                    })
-                    .collect()
-            }
-            None => Vec::new(),
-        };
-        if self.store.manifest.room.layers.is_empty() {
+        let Some(project) = &state.project else {
             return div().into_any_element();
-        }
-        let mut counts = [0; 2];
-        for (status, _) in &statuses {
-            match status.character {
-                CharacterState::Working => counts[0] += 1,
-                _ if status.line.starts_with(words::PAUSED) => counts[1] += 1,
-                _ => {}
-            }
-        }
-        let (title, alert) = self.header(counts, cx);
-
-        // The room fills the page width. When the window is short, the empty wall above the
-        // window is cut first, then the room gets smaller.
+        };
+        let project = project.read(cx);
+        let statuses = DEPARTMENTS.map(|department| {
+            let status = project.department_status(department, clock.offset());
+            let tone = status_tone(&status, project.department_state(department));
+            (status, tone)
+        });
+        let working = statuses
+            .iter()
+            .filter(|(s, _)| s.character == CharacterState::Working)
+            .count();
+        let (header, alert) = self.header(working, cx);
         let viewport = window.viewport_size();
         let room_w = f32::from(self.store.manifest.room.width);
         let room_h = f32::from(self.store.manifest.room.height);
-        let free_w = f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD_X;
-        let (above, scale_above) = match &alert {
-            None => (TITLE_HEIGHT, TITLE_HEIGHT),
-            Some((_, false)) => (TITLE_HEIGHT + NOTICE_HEIGHT, TITLE_HEIGHT + NOTICE_HEIGHT),
-            // A taller banner cuts more wall, so the figures keep the size they have with a notice.
-            Some((_, true)) => (
-                TITLE_HEIGHT + BANNER_HEIGHT + BANNER_GAP,
-                TITLE_HEIGHT + NOTICE_HEIGHT,
-            ),
-        };
-        let free_h = f32::from(viewport.height) - 2. * PAD_Y - above;
-        let scale_h = f32::from(viewport.height) - 2. * PAD_Y - scale_above;
-        let scale = (free_w / room_w)
-            .min(scale_h / (room_h * (1. - MAX_CROP)))
-            .max(0.1);
-        let (room_width, full_height) = (room_w * scale, room_h * scale);
-        let crop = (full_height - free_h).max(0.);
-        let room_height = full_height - crop;
-        // The frame has the same width in every state; the room is centred in it.
-        let frame_width = free_w.max(room_width);
-        let frame_height = free_h.max(room_height);
-        let left = (frame_width - room_width) / 2.;
-
-        let theme = cx.theme().clone();
-        let banner_gap = if matches!(alert, Some((_, true))) {
-            BANNER_GAP
+        let frame_width = (f32::from(viewport.width) - crate::views::nav::WIDTH - 2. * PAD).max(1.);
+        let above = HEADER + if alert.is_some() { BANNER } else { 0. };
+        let frame_height = (f32::from(viewport.height) - PAD - above).max(320.);
+        let scale = (frame_width / room_w).min(frame_height / (room_h * (1. - MAX_CROP)));
+        let room_width = room_w * scale;
+        let full_height = room_h * scale;
+        // Centre the artwork in taller windows. Extend the plain wall and floor equally.
+        let crop = if full_height < frame_height {
+            (full_height - frame_height) / 2.
         } else {
-            0.
+            full_height - frame_height
         };
+        let left = (frame_width - room_width) / 2.;
+        let layout = RoomLayout {
+            scale,
+            crop,
+            width: room_width,
+            left,
+        };
+        let theme = cx.theme();
+        let dark = theme.mode.is_dark();
+        let (wall, floor) = if dark { NIGHT } else { DAY };
         let mut frame = div()
             .relative()
-            .mt(px(banner_gap))
             .w(px(frame_width))
             .h(px(frame_height))
             .flex_none()
             .overflow_hidden()
-            .rounded_lg()
-            .bg(gpui_kit::rgb(FLOOR))
+            .rounded(px(18.))
+            .bg(gpui_kit::rgb(floor))
             .child(
                 div()
                     .absolute()
@@ -371,198 +456,45 @@ impl Render for StudioView {
                     .left_0()
                     .w_full()
                     .h(px(HORIZON * scale - crop))
-                    .bg(gpui_kit::rgb(WALL)),
+                    .bg(gpui_kit::rgb(wall)),
             );
-        let mut room = div()
-            .absolute()
-            .top_0()
-            .left(px(left))
-            .w(px(room_width))
-            .h(px(room_height));
-        for image in self.store.room() {
-            room = room.child(
+        for image in self.store.room(dark, window) {
+            frame = frame.child(
                 img(image.clone())
                     .absolute()
                     .top(px(-crop))
-                    .left_0()
+                    .left(px(left))
                     .w(px(room_width))
                     .h(px(full_height))
                     .object_fit(ObjectFit::Fill),
             );
         }
-        frame = frame.child(room);
-        if theme.mode.is_dark() {
-            // The cream room would glare in a dark window.
-            frame = frame.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .rounded_lg()
-                    .bg(theme.background.opacity(0.6)),
-            );
-        }
-        // Clipping is square, so a ring in the page colour covers what shows past the round
-        // corners: its inner edge has the frame's radius. The edge then goes over every layer.
+        // GPUI clips images to a rectangle. Mask the corners with the page colour.
         frame = frame.child(
             div()
                 .absolute()
-                .top(px(-8.))
-                .left(px(-8.))
-                .w(px(frame_width + 16.))
-                .h(px(frame_height + 16.))
-                .rounded(px(16.))
-                .border(px(8.))
+                .top(px(-18.))
+                .left(px(-18.))
+                .w(px(frame_width + 36.))
+                .h(px(frame_height + 36.))
+                .rounded(px(36.))
+                .border(px(18.))
                 .border_color(theme.background),
         );
-        frame = frame.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded_lg()
-                .border_1()
-                .border_color(theme.input),
-        );
-
-        for (slot, (&department, (status, tone))) in DEPARTMENTS.iter().zip(&statuses).enumerate() {
-            let paused = status.line.starts_with(words::PAUSED);
-            let Some((character, [x, y], size)) =
-                self.spot(slot, department, status.character, scale, crop, window)
-            else {
-                continue;
-            };
-            let mark = state_mark(status.character, paused, &theme).map(|mark| {
-                mark.absolute()
-                    .left(px(left + x - size / 2. + MARK_AT[0] * size - MARK_SIZE / 2.))
-                    .top(px(y - size + MARK_AT[1] * size - MARK_SIZE / 2.))
-            });
-            let x = left + x;
-            // The label is centred on the figure, and narrower near the room's edges.
-            let half = (LABEL_WIDTH / 2.)
-                .min(x - EDGE)
-                .min(left + room_width - x - EDGE)
-                .max(LABEL_MIN_WIDTH / 2.);
-            frame = frame.child(div().absolute().left(px(left)).top_0().child(character));
-            frame = frame.children(mark).child(
-                div()
-                    .absolute()
-                    .left(px(x - half))
-                    .top(px((y + 4.).min(frame_height - LABEL_HEIGHT - 4.)))
-                    .w(px(2. * half))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id(SharedString::from(ids::status(department)))
-                            .role(Role::Status)
-                            .test_support()
-                            .aria_label(status.line.clone())
-                            .max_w_full()
-                            .min_w(px(LABEL_MIN_WIDTH))
-                            .px_2p5()
-                            .py_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.popover)
-                            .text_color(theme.foreground)
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_0p5()
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(department_name(department))
-                                    .child(
-                                        Icon::new(IconName::ChevronRight)
-                                            .size(px(12.))
-                                            .text_color(theme.muted_foreground),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .max_w_full()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(dot(*tone, &theme))
-                                    .child(div().min_w_0().truncate().child(status.line.clone())),
-                            ),
-                    ),
-            );
+        for (slot, (status, tone)) in statuses.iter().enumerate() {
+            frame = frame.children(self.spot(slot, status, *tone, &layout, window, theme));
         }
         div()
             .id("studio")
             .size_full()
             .overflow_y_scroll()
-            .px(px(PAD_X))
-            .py(px(PAD_Y))
+            .px(px(PAD))
+            .pb(px(PAD))
             .flex()
             .flex_col()
-            .gap_4()
-            .child(div().w(px(frame_width)).child(title))
-            .children(alert.map(|(alert, _)| div().w(px(frame_width)).child(alert)))
+            .child(header)
+            .children(alert.map(|banner| div().min_h(px(BANNER)).flex_none().child(banner)))
             .child(frame)
             .into_any_element()
     }
-}
-
-/// A round mark beside a figure's head: what the figure does, in a shape and a colour.
-fn state_mark(
-    character: CharacterState,
-    paused: bool,
-    theme: &gpui_kit::component::theme::Theme,
-) -> Option<gpui_kit::Div> {
-    let dark = theme.mode.is_dark();
-    // Light amber is too pale on the floor, so the pause mark uses a deeper amber in light mode.
-    let amber = if dark {
-        theme.warning
-    } else {
-        gpui_kit::hsla(theme.warning.h, theme.warning.s, 0.32, 1.)
-    };
-    let (icon, fill, colour) = match character {
-        CharacterState::Idle => return None,
-        CharacterState::Waiting if paused => (None, theme.popover, amber),
-        CharacterState::Waiting => (Some(IconName::Inbox), theme.danger, theme.danger_foreground),
-        CharacterState::Working => (
-            Some(IconName::Ellipsis),
-            theme.primary,
-            theme.primary_foreground,
-        ),
-        CharacterState::Done => (Some(IconName::Check), theme.popover, theme.primary),
-    };
-    let edge = if fill != theme.popover && dark {
-        // A light ring keeps a filled mark apart from the dimmed room.
-        theme.foreground
-    } else if fill == theme.popover {
-        colour
-    } else {
-        fill
-    };
-    let mark = div()
-        .size(px(MARK_SIZE))
-        .rounded_full()
-        .border_2()
-        .border_color(edge)
-        .bg(fill)
-        .flex()
-        .items_center()
-        .justify_center();
-    Some(match icon {
-        Some(icon) => mark.child(Icon::new(icon).size(px(14.)).text_color(colour)),
-        // Two solid bars: the pause sign.
-        None => mark
-            .gap(px(3.))
-            .child(div().w(px(3.)).h(px(10.)).rounded_sm().bg(colour))
-            .child(div().w(px(3.)).h(px(10.)).rounded_sm().bg(colour)),
-    })
 }

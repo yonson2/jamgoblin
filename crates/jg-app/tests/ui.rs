@@ -308,6 +308,53 @@ fn a_studio_spot_opens_its_department(cx: &mut TestAppContext) {
     assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
 }
 
+#[gpui_kit::test]
+fn studio_nameplates_open_the_same_department_as_the_character(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    for department in DEPARTMENTS {
+        cx.update_window(window, |_, window, cx| {
+            window.click(SharedString::from(ids::status(department)), cx);
+        })
+        .unwrap();
+        assert_eq!(screen(cx, &state), Screen::Department(department));
+        cx.update_window(window, |_, window, cx| {
+            window.click(SharedString::from(ids::nav(&Screen::Studio.id())), cx);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn studio_shortcuts_open_chat_and_pending_decisions(cx: &mut TestAppContext) {
+    for (id, target) in [
+        (ids::TALK_TO_PEC, Screen::Chat),
+        (ids::STUDIO_ALERT, Screen::NeedsYou),
+    ] {
+        let (window, state) = open(cx, "decision-waiting");
+        cx.update_window(window, |_, window, cx| window.click(id, cx))
+            .unwrap();
+        assert_eq!(screen(cx, &state), target);
+    }
+}
+
+#[gpui_kit::test]
+fn studio_spots_support_keyboard_activation(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    let id = SharedString::from(ids::spot(Department::Art));
+    cx.update_window(window, |_, window, cx| {
+        for _ in 0..=Screen::NAV.len() + DEPARTMENTS.len() {
+            window.press("tab", cx);
+            if window.find(id.clone()).focused() == Some(true) {
+                break;
+            }
+        }
+        assert_eq!(window.find(id).focused(), Some(true));
+        window.press("enter", cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
+}
+
 #[test]
 fn a_pinned_clock_switches_the_loop_at_once() {
     let loops = |_| (12, 12);

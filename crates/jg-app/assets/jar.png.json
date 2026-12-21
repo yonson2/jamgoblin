@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/jar.py",
+  "prompt": "Render the producer\u2019s jar for the navigation bar.",
+  "created": "2026-12-21T14:23:14Z",
+  "sources": [
+    "art-src/studio/room/room.blend",
+    "tools/art/blender/jar.py"
+  ],
+  "content_hash": "770ab9baef430a9e10a78c698bd9277fd7dee029a3d57de501587dfed5c2d665"
+}

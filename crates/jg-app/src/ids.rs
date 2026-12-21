@@ -4,6 +4,7 @@ use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId, TaskId};
 use jg_protocol::jg_domain::task::Department;
 
 pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
+pub const TALK_TO_PEC: &str = "talk-to-pec";
 pub const STUDIO_ALERT: &str = "studio-alert";
 pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
 pub const RIGHTS_SUMMARY: &str = "rights-summary";

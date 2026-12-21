@@ -2,8 +2,8 @@
 """Copies approved loops from tools/art/out/render/<character>/<state>/ into crates/jg-app/assets/studio/, and
 updates manifest.toml and the loop sidecars (design file 44, step 7). Blink frames (`blink-NN.png`, from
 render.py --blink) are copied too and listed in the loop's `blink`. Loops that are not named keep their files.
-`install_sprites.py room` copies the room background from tools/art/out/render/room/ (blender/room.py) with its
-sidecar, and sets its layer in manifest.toml.
+`install_sprites.py room` copies the day and night backgrounds from tools/art/out/render/room/ (blender/room.py) with their
+sidecars, and sets the shared layer in manifest.toml.
 
 Usage: install_sprites.py CHARACTER [STATE...] [--fps 12]   (default: every state that render.py wrote)
        install_sprites.py room
@@ -50,7 +50,9 @@ def manifest_text(manifest: dict) -> str:
         f"width = {manifest['room']['width']}",
         f"height = {manifest['room']['height']}",
         "layers = [" + ", ".join(
-            f'{{ file = "{layer["file"]}", width = {layer["width"]}, height = {layer["height"]} }}'
+            f'{{ file = "{layer["file"]}", '
+            + (f'night = "{layer["night"]}", ' if "night" in layer else "")
+            + f'width = {layer["width"]}, height = {layer["height"]} }}'
             for layer in manifest["room"]["layers"]) + "]",
     ]
     for character in manifest["character"]:
@@ -66,11 +68,15 @@ def manifest_text(manifest: dict) -> str:
 
 
 def install_room(manifest: dict) -> None:
-    source = OUT / "render" / "room" / "background.png"
-    width, height = Image.open(source).size
-    shutil.copyfile(source, STUDIO / "room" / source.name)
-    shutil.copyfile(source.with_name(source.name + ".json"), STUDIO / "room" / (source.name + ".json"))
-    manifest["room"]["layers"] = [{"file": "room/background.png", "width": width, "height": height}]
+    room = OUT / "render" / "room"
+    width, height = Image.open(room / "background.png").size
+    if Image.open(room / "night.png").size != (width, height):
+        raise SystemExit("Day and night studio renders must have the same size")
+    for name in ("background.png", "night.png"):
+        for file in (name, name + ".json"):
+            shutil.copyfile(room / file, STUDIO / "room" / file)
+    manifest["room"]["layers"] = [{"file": "room/background.png", "night": "room/night.png",
+                                   "width": width, "height": height}]
     print(f"room: background, {width} x {height} pixels for a {manifest['room']['width']} x "
           f"{manifest['room']['height']} room")
 

@@ -84,6 +84,20 @@ The steps build a **thin slice first**: by the end of step 8, the Claude Code dr
 - the Claude Code interrupt envelope (step 7);
 - (Godot web templates: no longer needed.)
 
+## Work split
+
+The [agent instructions](../../AGENTS.md#work-split) assign all art, 3D, animation and UI work to Codex. Claude agents own the remaining engineering. The file numbers below refer to this plan.
+
+| Feature | Claude agents supply | Codex delivers |
+|---|---|---|
+| Toolchain, files 12 and 13 | Tool checks, installation action, progress, errors and folder sizes | First-run and Settings screens, progress, recovery actions and wording |
+| New game and web preview, files 17 and 18 | Project creation, export state, preview server and browser launch | New game form and Play controls on the Studio and finished build |
+| Producer chat, files 22 to 25 | Session, client commands, reply stream and decision state | Chat entry from Pec, composer, streaming display and decision controls |
+| Live work, files 26 to 32 | Run events, department state, open asks, checks and actions to answer, stop or resume | Studio animation, department views, Needs you and all action controls |
+| Acceptance, files 33 and 34 | Fixtures, service and end-to-end tests, CI and platform checks | UI tests, before and after shots, visual review and baseline updates after owner approval |
+
+For each handoff, identify the model fields, available actions and a fixture or test for the relevant state. Codex can start with the existing replay fixtures while Claude implements live events.
+
 ## Target Files to Create/Modify
 
 ### Format, protocol and fixtures (step 1)

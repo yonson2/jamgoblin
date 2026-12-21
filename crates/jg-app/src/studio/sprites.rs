@@ -29,6 +29,7 @@ pub struct Room {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Layer {
     pub file: String,
+    pub night: Option<String>,
     pub width: u16,
     pub height: u16,
 }
@@ -145,24 +146,35 @@ pub struct SpriteStore {
     pub manifest: Manifest,
     loops: HashMap<(String, CharacterState), Vec<Arc<RenderImage>>>,
     room: Vec<Arc<RenderImage>>,
+    dark: Option<bool>,
 }
 
 impl SpriteStore {
     pub fn new(manifest: Manifest) -> Self {
-        let room = manifest
-            .room
-            .layers
-            .iter()
-            .filter_map(|layer| decode(&layer.file))
-            .collect();
         Self {
             manifest,
             loops: HashMap::new(),
-            room,
+            room: Vec::new(),
+            dark: None,
         }
     }
 
-    pub fn room(&self) -> &[Arc<RenderImage>] {
+    /// Keep a single decoded room even when the system appearance changes.
+    pub fn room(&mut self, dark: bool, window: &mut Window) -> &[Arc<RenderImage>] {
+        if self.dark != Some(dark) {
+            for image in self.room.drain(..) {
+                let _ = window.drop_image(image);
+            }
+            for layer in &self.manifest.room.layers {
+                let path = if dark {
+                    layer.night.as_ref().unwrap_or(&layer.file)
+                } else {
+                    &layer.file
+                };
+                self.room.extend(decode(path));
+            }
+            self.dark = Some(dark);
+        }
         &self.room
     }
 

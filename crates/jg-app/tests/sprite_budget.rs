@@ -20,6 +20,21 @@ fn the_worst_case_fits_the_budget() {
 }
 
 #[test]
+fn room_variants_share_the_budgeted_dimensions() {
+    for layer in Manifest::load().room.layers {
+        for file in [&layer.file, layer.night.as_ref().expect("night room")] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets/studio")
+                .join(file);
+            assert_eq!(
+                image::image_dimensions(path).unwrap(),
+                (u32::from(layer.width), u32::from(layer.height))
+            );
+        }
+    }
+}
+
+#[test]
 fn every_character_has_every_state() {
     let manifest = Manifest::load();
     assert_eq!(manifest.character.len(), 6);

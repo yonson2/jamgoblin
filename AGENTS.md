@@ -10,6 +10,16 @@ These rules are for agents that work on Jam Goblin itself. The design is in [doc
 - Take screenshots before and after every UI change (`just shots`).
 - Art is made only with `tools/art/`, and each file keeps its sidecar.
 
+## Work split
+
+The owner assigned these responsibilities on 2026-12-21. They apply to work on Jam Goblin itself. They supersede the installation assignments in the original art briefs.
+
+- **Codex owns all art, 3D and animation.** This includes modelling, rigging, props, materials, lighting, cameras, character and room motion, renders, art tools, asset installation, playback and visual checks.
+- **Codex owns UI and UX through implementation.** This includes screen layouts, navigation, controls, wording, themes, accessibility, interaction states, UI tests and screenshots. In `crates/jg-app/src/`, this covers `views/`, `studio/`, `theme.rs`, `words.rs` and UI identifiers in `ids.rs`.
+- **Claude agents own the remaining engineering.** This includes app state, commands, the service client, protocol, storage, agents, engine, builds, exports, fixtures, integration tests and CI.
+
+For a feature that crosses this split, Claude supplies the state, events, actions and example data. Codex connects the controls and animations to them. Keep one source of truth for task status in the app model. See the [M2 handoff](docs/designs/m2_plan.md#work-split) and [Studio art plan](docs/art/studio-plan.md).
+
 ## Crates
 
 | Crate | Kind | Job |

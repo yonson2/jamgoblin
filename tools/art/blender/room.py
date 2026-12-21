@@ -1,4 +1,4 @@
-"""Validate and render the studio. Run in Blender on room.blend with -- --out DIR [--cast]."""
+"""Validate and render the studio. Run in Blender on room.blend with -- --out DIR [--night] [--cast]."""
 import argparse
 import json
 import math
@@ -10,7 +10,7 @@ import tomllib
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Color, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common import OUT, ROOT, rel, sidecar
@@ -111,12 +111,67 @@ def preview(background, cast, target):
     return frames
 
 
+def evening(scene):
+    """Relight the existing room in memory. Keep the daytime scene and camera intact."""
+    from blender.room_parts import ball, tint
+
+    for light in bpy.data.lights:
+        light.energy *= .19
+        light.color = (.30, .47, 1)
+    scene.world.node_tree.nodes['Background'].inputs[0].default_value = (.028, .043, .115, 1)
+    plaster = bpy.data.materials['Plaster'].node_tree.nodes
+    plaster['Principled BSDF'].inputs['Base Color'].default_value = (.41,.46,.78,1)
+    maple = bpy.data.materials['Maple'].node_tree.nodes
+    grain = maple['Principled BSDF'].inputs['Base Color'].links[0].from_node
+    grain.inputs[1].default_value = (.29,.156,.125,1)
+    for name, code in [('Plaster', '756f84'), ('Maple', '78625e')]:
+        rgb = Color(tuple(v/255 for v in bytes.fromhex(code))).from_srgb_to_scene_linear()
+        bpy.data.materials[name].node_tree.nodes['Emission'].inputs[0].default_value = (*rgb, 1)
+
+    def glow(obj, color, strength):
+        obj.active_material = obj.active_material.copy()
+        inputs = obj.active_material.node_tree.nodes['Principled BSDF'].inputs
+        inputs['Emission Color'].default_value = (*color, 1)
+        inputs['Emission Strength'].default_value = strength
+
+    def light(name, location, color, power, radius):
+        data = bpy.data.lights.new(name, 'POINT')
+        data.energy, data.color, data.shadow_soft_size = power, color, radius
+        obj = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(obj)
+        obj.location = location
+
+    sky = scene.objects['Morning sky']
+    sky.active_material = bpy.data.materials[tint('Twilight', '182554')]
+    glow(sky, (.065, .13, .52), .8)
+    for x, z, r in [(-21, 148, 10), (15, 157, 2), (36, 140, 1.6), (-37, 139, 1.3),
+                    (24, 114, 1.6), (-12, 115, 1.5)]:
+        star = ball(sky, 'Moon' if r == 10 else 'Star', 'Ivory', (x,-2,z), (r,1,r))
+        glow(star, (1,.84,.59), 1.8)
+    light('Moonlight', (0,4.14,1.05), (.21,.41,1), 21, .5)
+    amber = (1, .47, .12)
+    for name, offset, power, radius in [('Flame', (0,-.015,.025), 6, .11),
+                                        ('Bulb', (.012,-.32,-.06), 8, .26)]:
+        obj = scene.objects[name]
+        obj.visible_shadow = False
+        glow(obj, amber, 3)
+        light(name+' light', obj.matrix_world.translation+Vector(offset), amber, power, radius)
+    glow(scene.objects['Screen.001'], (.08,.28,.84), .92)
+    light('Candle bounce', (-2.05,-1,.91), (1,.45,.16), 5, .3)
+    light('Lamp bounce', (2.78,-1.34,.83), (1,.56,.27), 5, .42)
+    light('Monitor', (2.7,-.97,.65), (.32,.72,1), 2, .22)
+    light('Rug', (0,-.2,1.5), (1,.54,.22), 46, .70)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--cast', action='store_true')
+    parser.add_argument('--night', action='store_true')
     opts = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     scene = bpy.context.scene
+    if opts.night:
+        evening(scene)
     cast = tomllib.loads(MANIFEST.read_text())['character']
     render = scene.render
     render.engine = 'CYCLES'
@@ -135,22 +190,23 @@ def main():
     spots = check(scene, cast)
     output = opts.out.resolve()
     output.mkdir(exist_ok=True, parents=True)
-    path = output / 'background.png'
+    path = output / ('night.png' if opts.night else 'background.png')
     render.filepath = str(path)
     started = time.perf_counter()
     bpy.ops.render.render(write_still=True)
     seconds = time.perf_counter()-started
     sources = [Path(bpy.data.filepath), MANIFEST, Path(__file__)]
-    sidecar(path, 'jamgoblin', rel(Path(__file__)), 'Render the studio room, without the cast.', sources=sources)
+    light = 'evening' if opts.night else 'day'
+    sidecar(path, 'jamgoblin', rel(Path(__file__)), f'Render the {light} studio room, without the cast.', sources=sources)
     wall, floor = edge_colors(path)
     report = dict(width=WIDTH, height=HEIGHT, pixels=PIXELS, camera=scene.camera.data.type, elevation_deg=30,
                   ortho_scale=scene.camera.data.ortho_scale, location=list(scene.camera.location),
                   feet_px=spots, samples=scene.cycles.samples, render_seconds=round(seconds, 2),
                   horizon=HORIZON, edge_px=EDGE, wall=wall, floor=floor)
-    (output / 'render.json').write_text(json.dumps(report, indent=2)+'\n')
+    (output / ('night.json' if opts.night else 'render.json')).write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps(report))
     if opts.cast:
-        target = output / 'with-cast.png'
+        target = output / ('night-with-cast.png' if opts.night else 'with-cast.png')
         frames = preview(path, cast, target)
         sidecar(target, 'jamgoblin', rel(Path(__file__)), 'Preview the room with the six idle sprites at their anchors.',
                 sources=sources+frames)

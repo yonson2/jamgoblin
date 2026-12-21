@@ -46,6 +46,8 @@ pub const USAGE_RIGHTS: &str = "Usage rights";
 pub const SETTINGS: &str = "Settings";
 
 // Departments. Qa is the second-opinion desk.
+pub const PEC: &str = "Pec";
+pub const TALK_TO_PEC: &str = "Talk to Pec";
 pub const PRODUCER: &str = "Producer";
 pub const ART: &str = "Art";
 pub const AUDIO: &str = "Audio";

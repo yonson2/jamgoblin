@@ -4,7 +4,7 @@ decoded_budget_mib = 72
 [room]
 width = 1024
 height = 768
-layers = [{ file = "room/background.png", width = 2048, height = 1536 }]
+layers = [{ file = "room/background.png", night = "room/night.png", width = 2048, height = 1536 }]
 
 [[character]]
 id = "producer"

@@ -11,7 +11,15 @@ The preview reads the existing 30° idle frames from `tools/art/out/render/<depa
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P art-src/studio/room/build.py
 blender -b art-src/studio/room/room.blend --python-exit-code 1 -P tools/art/blender/room.py -- --out tools/art/out/render/room --cast
+blender -b art-src/studio/room/room.blend --python-exit-code 1 -P tools/art/blender/room.py -- --out tools/art/out/render/room --night --cast
+python3 tools/art/install_sprites.py room
+blender -b art-src/studio/room/room.blend --python-exit-code 1 -P tools/art/blender/jar.py
 ```
+
+Omit `--cast` if you do not have the idle frames. The installer needs both room renders.
+The evening pass adds the moon, stars and local lights in memory. It keeps the same camera and
+character positions. Its wall and floor edge colours are `#756F84` and `#78625E`.
+The last command renders the sidebar icon from the jam jar on Pec's table.
 
 The build imports Pec's world, four lights and material templates. It removes the 24° turn of the reference
 camera from the lights. It scales their distances and diameters by 12 and power by 144. The large light
