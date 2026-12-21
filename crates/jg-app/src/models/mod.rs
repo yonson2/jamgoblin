@@ -8,8 +8,8 @@ pub mod tools;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui_kit::{App, AppContext as _, Context, Entity};
-use jg_protocol::jg_domain::common::{ProjectId, RunId};
+use gpui_kit::{App, AppContext as _, Context, Entity, Task};
+use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
 use jg_protocol::{CommandBody, PushEvent, ReplyBody};
 
 use crate::app_settings::AppSettings;
@@ -247,6 +247,30 @@ impl AppState {
             let _ = client.command(CommandBody::Subscribe { project }).await;
         })
         .detach();
+    }
+
+    /// Selects the studio artwork of the open project (`None` clears it). On success, the new
+    /// snapshot shows the change. An error is the service's reason.
+    pub fn set_artwork(
+        &self,
+        artwork: Option<RelPath>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        let project = self
+            .project
+            .as_ref()
+            .map(|project| project.read(cx).id.clone());
+        let (Some(client), Some(project)) = (self.client.clone(), project) else {
+            return Task::ready(Err("no project is open".to_owned()));
+        };
+        cx.spawn(async move |_, _| {
+            reply_body(
+                client
+                    .command(CommandBody::SetArtwork { project, artwork })
+                    .await,
+            )
+            .map(|_| ())
+        })
     }
 
     fn open_failed(&mut self, reason: &str, cx: &mut Context<Self>) {

@@ -237,6 +237,17 @@ pub fn assets(data: &ProjectData) -> Vec<AssetEntry> {
 }
 
 /// Every media file in `game/` whose badge is not `Sellable`.
+/// The asset that `path` names, when it can be the studio artwork: a PNG file in the project.
+pub fn artwork_asset<'a>(assets: &'a [AssetEntry], path: &RelPath) -> Option<&'a AssetEntry> {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        return None;
+    }
+    assets.iter().find(|asset| asset.media == *path)
+}
+
 pub fn export_blockers(assets: &[AssetEntry]) -> Vec<&AssetEntry> {
     assets
         .iter()

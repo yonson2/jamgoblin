@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use jg_protocol::jg_domain::asset::{AssetEntry, Badge, BlockerReason, export_blockers};
+use jg_protocol::jg_domain::asset::{
+    AssetEntry, Badge, BlockerReason, artwork_asset, export_blockers,
+};
 use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{
     ContentHash, DateTime, Entry, ItemRef, ProjectId, RelPath, RunId, TaskId,
@@ -319,14 +321,17 @@ impl ProjectModel {
     /// image is selected or the file is missing. Read the bytes with `ReadBlob`.
     pub fn studio_artwork(&self) -> Option<(RelPath, String)> {
         let path = self.snapshot.config.ok()?.artwork.as_ref()?;
-        if !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
-        {
-            return None;
-        }
-        let asset = self.snapshot.assets.iter().find(|a| a.media == *path)?;
+        let asset = artwork_asset(&self.snapshot.assets, path)?;
         Some((path.clone(), self.revision(&asset.content_hash)))
+    }
+
+    /// The files the director can select as the studio artwork, with `AppState::set_artwork`.
+    pub fn artwork_choices(&self) -> impl Iterator<Item = &RelPath> {
+        self.snapshot
+            .assets
+            .iter()
+            .map(|asset| &asset.media)
+            .filter(|path| artwork_asset(&self.snapshot.assets, path).is_some())
     }
 
     /// The latest game screenshot from a passed check, and its revision. `None` before the first

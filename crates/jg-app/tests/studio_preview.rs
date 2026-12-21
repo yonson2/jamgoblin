@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jg_app::models::project::ProjectModel;
-use jg_protocol::jg_domain::common::{ContentHash, ProjectId};
+use jg_protocol::jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_protocol::jg_domain::snapshot::GAME_PREVIEW;
 use tempfile::TempDir;
 
@@ -136,5 +136,23 @@ fn the_same_files_in_another_project_give_other_revisions() {
     assert_ne!(
         first.studio_game_preview().unwrap().1,
         second.studio_game_preview().unwrap().1
+    );
+}
+
+#[test]
+fn the_artwork_choices_are_the_png_files() {
+    let (_dir, root) = copy();
+    let model = load(&root);
+    let choices: Vec<&str> = model.artwork_choices().map(RelPath::as_str).collect();
+    assert_eq!(
+        choices,
+        [
+            "art-src/boss.png",
+            "art-src/hero.png",
+            "art-src/tiles.png",
+            "game/sprites/boss.png",
+            "game/sprites/hero.png",
+            "game/sprites/tiles.png",
+        ]
     );
 }

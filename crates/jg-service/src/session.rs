@@ -145,6 +145,10 @@ impl Session {
                 Ok(loaded) => loaded.read_blob(path, offset, len).await,
                 Err(rejected) => rejected,
             },
+            CommandBody::SetArtwork { project, artwork } => match self.project(&project) {
+                Ok(loaded) => loaded.set_artwork(artwork).await,
+                Err(rejected) => rejected,
+            },
             CommandBody::Decide { .. }
             | CommandBody::SendChat { .. }
             | CommandBody::Approve { .. } => rejected("read-only in Milestone 1"),

@@ -1312,6 +1312,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - `Subscribe { project }` and `Unsubscribe { project }`;
         - `ReadLog { project, log: LogRef, from: u32, max: u32 }`, answered with `LogLines { lines: Vec<EventLine> }`;
         - `ReadBlob { project, path: RelPath, offset: u64, len: u32 }`, with `len` at most 1 MiB, answered with `BlobChunk { bytes (base64), total_len: u64, content_hash }`. The client checks that every chunk of one file carries the same `content_hash`. If not, it starts again;
+        - `SetArtwork { project, artwork: Option<RelPath> }`, answered with `Done`. The service checks that the file is a PNG in the project, writes `jamgoblin.toml` and pushes the new snapshot. A replayed project rejects it. (Added on 2026-12-21 for the studio easel.)
         - `Decide`, `SendChat` and `Approve`, which in M1 answer `Rejected { reason: "read-only in Milestone 1" }`.
     - **Service to client:**
       - `Welcome { protocol_version, service_build }` or `VersionMismatch { expected }`;

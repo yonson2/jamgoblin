@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 
+use jg_domain::asset::artwork_asset;
 use jg_domain::common::{ProjectId, RelPath};
+use jg_domain::project::ProjectConfig;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, replay_start};
 use jg_protocol::{MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult};
 use jg_store::StoreError;
@@ -168,6 +170,44 @@ impl LoadedProject {
             })
         })
         .await
+    }
+}
+
+impl LoadedProject {
+    pub async fn set_artwork(self: &Arc<Self>, artwork: Option<RelPath>) -> ReplyResult {
+        if self.replay.is_some() {
+            return rejected("a replayed project is read-only");
+        }
+        let project = Arc::clone(self);
+        match tokio::task::spawn_blocking(move || project.write_artwork(artwork)).await {
+            Ok(result) => result,
+            Err(error) => internal(&error),
+        }
+    }
+
+    /// Checks the choice against the files on disk now, writes `jamgoblin.toml`, and reloads.
+    fn write_artwork(&self, artwork: Option<RelPath>) -> ReplyResult {
+        let snapshot = match jg_store::load_project(&self.root) {
+            Ok(snapshot) => snapshot,
+            Err(error) => return store_error(&error),
+        };
+        let Some(config) = snapshot.config.ok() else {
+            return rejected("jamgoblin.toml has an error; fix it first");
+        };
+        if let Some(path) = &artwork
+            && artwork_asset(&snapshot.assets, path).is_none()
+        {
+            return rejected("the artwork must be a PNG file in the project");
+        }
+        let config = ProjectConfig {
+            artwork,
+            ..config.clone()
+        };
+        if let Err(error) = jg_store::write_config(&self.root, &config) {
+            return store_error(&error);
+        }
+        self.reload();
+        ReplyResult::Ok(ReplyBody::Done)
     }
 }
 

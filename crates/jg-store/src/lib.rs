@@ -2,11 +2,13 @@
 
 mod load;
 mod logs;
+mod write;
 
 use std::io;
 
 pub use load::{blob_info, load_project, log_path, read_chunk};
 pub use logs::{append, read_lines};
+pub use write::write_config;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

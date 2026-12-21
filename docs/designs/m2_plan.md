@@ -128,7 +128,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - `PROTOCOL_VERSION = 1`.
     - `Hello` gets `director_token: Option<String>` and `session_token: Option<String>`. A connection with neither is closed. A connection with only a session token may send only `JgCall`.
     - New commands: `CreateProject { parent, title, targets }`, `CheckTools`, `InstallToolchain`, `AnswerAsk { project, ask, answer }`, `CancelRun { project, run }`, `ResumeRun { project, run }`, `Export { project, target }`, `PauseAll` (sent by the app when the director quits), and `JgCall { tool, args }` (the shim only).
-    - `Decide` and `SendChat` stop being rejected. `Approve` stays rejected until M3.
+    - `Decide` and `SendChat` stop being rejected. `Approve` stays rejected until M3. `SetArtwork` (added before M2) needs the director token, as every command that writes does.
     - New pushes: `ToolStatus { tool, state, version, detail }` (`git`, `linker`, `rust`, `wasm-bindgen`, `bubblewrap`), `InstallProgress { step, done, total, line }`, `ExportReady { project, target, path }`, and `ProjectBusy { path }` (an older service holds the project lock). `RuntimeStatus` gets `logged_in: Option<bool>` for Codex (step 9).
 *   **Rationale**: the design's commands and the director token.
 

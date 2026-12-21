@@ -56,6 +56,11 @@ pub enum CommandBody {
         offset: u64,
         len: u32,
     },
+    /// Selects the studio artwork, a PNG file in the project. `None` clears it.
+    SetArtwork {
+        project: ProjectId,
+        artwork: Option<RelPath>,
+    },
     Decide {
         project: ProjectId,
         decision: DecisionId,
