@@ -11,8 +11,8 @@ use jg_domain::event::EventLine;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
 
-/// Stays 0 until agents exist (M2), to match format v0.
-pub const PROTOCOL_VERSION: u32 = 0;
+/// 1 from M2: `Hello` carries a token.
+pub const PROTOCOL_VERSION: u32 = 1;
 /// The build version of both the app and the service.
 pub const BUILD: &str = env!("CARGO_PKG_VERSION");
 /// The largest `ReadBlob` chunk.
@@ -21,9 +21,13 @@ pub const MAX_BLOB_CHUNK: u32 = 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientMessage {
+    /// The app sends `director_token`; an agent's MCP shim sends `session_token`. The service
+    /// closes a connection with neither.
     Hello {
         protocol_version: u32,
         client_build: String,
+        director_token: Option<String>,
+        session_token: Option<String>,
     },
     Command {
         id: u64,

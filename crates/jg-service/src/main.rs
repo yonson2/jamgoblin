@@ -7,6 +7,7 @@ mod session;
 mod socket;
 #[cfg(windows)]
 mod socket_windows;
+mod tokens;
 mod watch;
 
 use std::ffi::OsString;
@@ -16,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use clap::Parser;
-use jg_protocol::paths::{Folders, SocketName, service_socket};
+use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::{BUILD, PushEvent};
 use tokio::sync::watch as state;
 
@@ -38,6 +39,8 @@ pub struct Service {
     pub projects: Projects,
     /// One `RuntimeStatus` per agent tool, sent to each client after `Welcome`.
     pub runtime_status: Vec<PushEvent>,
+    /// `Hello` must carry it.
+    pub director_token: String,
     clients: state::Sender<usize>,
 }
 
@@ -59,6 +62,7 @@ impl Drop for ClientGuard {
 
 struct Config {
     socket: SocketName,
+    token_path: PathBuf,
     replay: Option<f64>,
     claude_path: Option<OsString>,
     codex_path: Option<OsString>,
@@ -88,6 +92,7 @@ fn main() -> anyhow::Result<()> {
         None => service_socket(&folders, BUILD),
     };
     let config = Config {
+        token_path: director_token_path(&folders, &socket),
         socket,
         replay: args.replay,
         claude_path,
@@ -117,6 +122,9 @@ async fn run(config: Config) -> anyhow::Result<()> {
         tracing::info!(socket = %config.socket, "another service is live; exiting");
         return Ok(());
     }
+    // Written before the socket opens, so a client that connects can read it.
+    let director_token = tokens::write_director_token(&config.token_path)
+        .with_context(|| format!("cannot write {}", config.token_path.display()))?;
     let listener =
         socket::bind(&config.socket).with_context(|| format!("cannot bind {}", config.socket))?;
     tracing::info!(socket = %config.socket, build = BUILD, replay = ?config.replay, "service started");
@@ -130,6 +138,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
     let service = Arc::new(Service {
         projects: Projects::new(config.replay),
         runtime_status,
+        director_token,
         clients,
     });
 
@@ -157,6 +166,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
     }
     drop(listener);
     socket::cleanup(&config.socket);
+    let _ = std::fs::remove_file(&config.token_path);
     Ok(())
 }
 

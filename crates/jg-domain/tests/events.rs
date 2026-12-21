@@ -3,6 +3,7 @@ use std::path::Path;
 
 use jg_domain::common::RelPath;
 use jg_domain::event::{Event, is_live_only, parse_line, split_message, write_line};
+use jg_domain::snapshot::{LogRef, RunState, RunSummary};
 
 fn path() -> RelPath {
     RelPath::new(".jamgoblin/runs/2026-12-16T10-42-07Z-r-art.jsonl")
@@ -11,14 +12,16 @@ fn path() -> RelPath {
 const HEAD: &str = r#"{"v":0,"ts":"2026-12-16T10:42:07Z","run":"r-art","seq":3,"kind":"#;
 
 const KINDS: &[&str] = &[
-    r#""run_started","task":"0005","role":"worker","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-sonnet-5-5","effort":"high"}"#,
+    r#""run_started","task":"0005","role":"worker","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-sonnet-5-5","effort":"high","session":"s-1"}"#,
     r#""text_delta","text":"Hel"}"#,
     r#""message","role":"agent","text":"Hello"}"#,
-    r#""tool_call","tool":"Write","summary":"game/player.gd","call_id":"c1"}"#,
+    r#""tool_call","tool":"Write","summary":"game/src/player.rs","call_id":"c1"}"#,
     r#""tool_result","call_id":"c1","ok":true,"summary":"Wrote 84 lines"}"#,
     r#""usage","input_tokens":48210,"output_tokens":6120,"cost":"0.41","plan_window":"5h"}"#,
     r#""state","state":"waiting","reason":"needs a choice","decision":"0003"}"#,
     r#""rate_limited","until":"2026-12-16T14:00:00Z","source":"Claude subscription"}"#,
+    r#""ask","ask":"a1","ask_kind":"write_access","summary":"Edit the CI file","paths":[".github/workflows/ci.yml"]}"#,
+    r#""ask_answered","ask":"a1","answer":"allow_once"}"#,
     r#""run_ended","outcome":"done","reason":"finished"}"#,
     r#""unknown","raw":"vendor output"}"#,
 ];
@@ -131,4 +134,66 @@ fn every_fixture_log_line_round_trips() {
         }
     }
     assert!(checked > 50, "only {checked} lines were checked");
+}
+
+#[test]
+fn an_ask_stays_open_until_answered_or_the_run_ends() {
+    let line = |seq: u32, kind: &str| {
+        let text = format!(
+            r#"{{"v":0,"ts":"2026-12-16T10:42:07Z","run":"r-cod","seq":{seq},"kind":{kind}"#
+        );
+        parse_line(&path(), seq, &text).unwrap()
+    };
+    let ask = line(
+        2,
+        r#""ask","ask":"a1","ask_kind":"write_access","summary":"Edit CI","paths":[".github/workflows/ci.yml"]}"#,
+    );
+    let first = line(1, r#""state","state":"working"}"#);
+    let log = LogRef::Run(first.run.clone());
+
+    let mut summary = RunSummary::start(log.clone(), &first);
+    summary.apply(&ask);
+    summary.apply(&line(
+        3,
+        r#""state","state":"paused","reason":"Waiting for you"}"#,
+    ));
+    summary.apply(&line(4, r#""run_ended","outcome":"paused"}"#));
+    assert_eq!(summary.state, RunState::Paused);
+    assert_eq!(
+        summary.ask.as_ref().unwrap().paths[0].as_str(),
+        ".github/workflows/ci.yml"
+    );
+
+    summary.apply(&line(5, r#""ask_answered","ask":"other","answer":"deny"}"#));
+    assert!(summary.ask.is_some());
+    summary.apply(&line(
+        6,
+        r#""ask_answered","ask":"a1","answer":"allow_once"}"#,
+    ));
+    assert!(summary.ask.is_none());
+
+    let mut cancelled = RunSummary::start(log, &first);
+    cancelled.apply(&ask);
+    cancelled.apply(&line(3, r#""run_ended","outcome":"cancelled"}"#));
+    assert!(cancelled.ask.is_none());
+}
+
+#[test]
+fn a_merge_ask_after_the_run_ended_stays_open() {
+    let text = |seq: u32, kind: &str| {
+        format!(r#"{{"v":0,"ts":"2026-12-16T10:42:07Z","run":"r-cod","seq":{seq},"kind":{kind}"#)
+    };
+    let first = parse_line(&path(), 1, &text(1, r#""state","state":"working"}"#)).unwrap();
+    let mut summary = RunSummary::start(LogRef::Run(first.run.clone()), &first);
+    for (seq, kind) in [
+        (2, r#""run_ended","outcome":"done"}"#),
+        (
+            3,
+            r#""ask","ask":"m1","ask_kind":"new_dependencies","summary":"New crates","paths":["game/Cargo.toml","game/Cargo.lock"]}"#,
+        ),
+    ] {
+        summary.apply(&parse_line(&path(), seq, &text(seq, kind)).unwrap());
+    }
+    assert_eq!(summary.state, RunState::Done);
+    assert_eq!(summary.ask.unwrap().paths.len(), 2);
 }

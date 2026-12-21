@@ -67,6 +67,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Logs go to `<logs>/jamgoblind.log`, never to stdout.
 - Socket: a Unix socket in a 0700 folder, or on Windows a named pipe whose SDDL `D:P(A;;GA;;;OW)` lets only its owner open it.
 - If another service answers on the socket, a new one exits with code 0.
+- At start, before the socket opens, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). `Hello` must carry it, or the service closes the connection. The app reads it on each connect.
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
 ## GPUI source

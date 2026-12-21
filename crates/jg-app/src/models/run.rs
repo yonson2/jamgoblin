@@ -140,7 +140,7 @@ impl RunModel {
     }
 }
 
-/// A tool call in plain words: "Looked at idle-03.png", "Ran godot --headless test".
+/// A tool call in plain words: "Looked at idle-03.png", "Ran cargo test".
 pub fn tool_line(tool: &str, summary: &str) -> String {
     // A path shows as its file name.
     let name = if summary.contains('/') && !summary.contains(' ') {

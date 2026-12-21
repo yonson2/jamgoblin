@@ -71,6 +71,8 @@ async fn every_client_message_round_trips() {
         ClientMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             client_build: BUILD.into(),
+            director_token: Some("ab".repeat(32)),
+            session_token: None,
         },
         ClientMessage::Command {
             id: 1,

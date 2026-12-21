@@ -20,7 +20,7 @@ use std::time::Instant;
 use audio::{Audio, AudioMode};
 use gpui_kit::{AppContext as _, TaskExt as _, WindowOptions};
 use jg_protocol::BUILD;
-use jg_protocol::paths::{Folders, SocketName, service_socket};
+use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
@@ -60,6 +60,7 @@ pub fn run(config: AppConfig) {
                 })
                 .unwrap_or_default();
             let (client, mut events) = ServiceClient::start(ClientConfig {
+                director_token: director_token_path(&folders, &socket),
                 socket,
                 socket_arg: config.socket.clone(),
                 service_program,

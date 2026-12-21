@@ -112,21 +112,22 @@ For each handoff, identify the model fields, available actions and a fixture or 
 #### 2. `./crates/jg-domain/src/event.rs` and `./crates/jg-domain/src/snapshot.rs` (Modify)
 
 *   **Proposed Changes**:
-    - New event kinds `Ask { ask, kind, summary, paths }` and `AskAnswered { ask, answer }`, with `AskKind { WriteAccess }` and `AskAnswer { AllowOnce, Deny }`. They join `KNOWN_KINDS`.
+    - New event kinds `Ask { ask, ask_kind, summary, paths }` and `AskAnswered { ask, answer }`, with `AskKind { WriteAccess }` and `AskAnswer { AllowOnce, Deny }`. They join `KNOWN_KINDS`.
     - `RunStarted` gets `session: Option<String>`: the vendor's session or thread id, so a paused run can resume. `worktree` is not logged: it is a local path, and run logs can become public (design NFR).
-    - The snapshot gets `asks: Vec<OpenAsk>` (an `ask` with no `ask_answered` in the same log) and the run state `Paused`.
+    - Each run summary gets `ask: Option<OpenAsk>` (an `ask` with no `ask_answered` in the same log; cleared when the run ends other than paused). A run waits on one ask at a time, so the ask lives on its run, and the app's live run models follow it. The run state `Paused` exists since M1.
 *   **Rationale**: the design's event table, and pause and resume (Q13).
 
-#### 3. `./crates/jg-domain/src/check.rs` and `./crates/jg-domain/src/rules.rs` (Modify)
+#### 3. `./crates/jg-domain/src/event.rs` (Modify)
 
-*   **Proposed Changes**: the merge-check kinds that go to "Needs you": `NewDependencies { paths }` and `DeletedFiles { paths }`. Each names the task and the run.
+*   **Proposed Changes**: the merge checks that go to "Needs you" are asks too: `AskKind` gets `NewDependencies` (`new_dependencies`) and `DeletedFiles` (`deleted_files`). At the merge, the service writes the `ask` event, with the paths, to the log of the run that made the task branch, so a restart keeps it; `allow_once` merges and `deny` leaves the branch unmerged. A failed check is not a `CheckFailure`: those are problems in project files, found again on every load. (Changed from two `CheckFailure` kinds on 2026-12-22.)
 *   **Rationale**: the design's "Asks" 2 and 3.
 
 #### 4. `./crates/jg-protocol/src/lib.rs` (Modify)
 
 *   **Proposed Changes**:
     - `PROTOCOL_VERSION = 1`.
-    - `Hello` gets `director_token: Option<String>` and `session_token: Option<String>`. A connection with neither is closed. A connection with only a session token may send only `JgCall`.
+    - `Hello` gets `director_token: Option<String>` and `session_token: Option<String>`. A connection with neither is closed. A connection with only a session token may send only `JgCall`. Done in step 1 with the director token of file 19; session tokens come in step 6.
+    - Each new command and push below is added in the step that implements it, not in step 1, so its fields come from the code that uses them. (Changed on 2026-12-22.)
     - New commands: `CreateProject { parent, title, targets }`, `CheckTools`, `InstallToolchain`, `AnswerAsk { project, ask, answer }`, `CancelRun { project, run }`, `ResumeRun { project, run }`, `Export { project, target }`, `PauseAll` (sent by the app when the director quits), and `JgCall { tool, args }` (the shim only).
     - `Decide` and `SendChat` stop being rejected. `Approve` stays rejected until M3. `SetArtwork` (added before M2) needs the director token, as every command that writes does.
     - New pushes: `ToolStatus { tool, state, version, detail }` (`git`, `linker`, `rust`, `wasm-bindgen`, `bubblewrap`), `InstallProgress { step, done, total, line }`, `ExportReady { project, target, path }`, and `ProjectBusy { path }` (an older service holds the project lock). `RuntimeStatus` gets `logged_in: Option<bool>` for Codex (step 9).
@@ -279,7 +280,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
 #### 19. `./crates/jg-service/src/tokens.rs` (Create)
 
 *   **Proposed Changes**:
-    - **Director token:** 32 random bytes, written at service start to `<run folder>/director-<build>.token` with mode 0600 (on Windows, an owner-only ACL). The app reads it and sends it in `Hello`. Every command except `JgCall` needs it. On Linux the service calls `prctl(PR_SET_DUMPABLE, 0)` at start (through `jg-sandbox`, the only crate with `unsafe`).
+    - **Director token:** 32 random bytes (hex), written at service start, before the socket opens, to `<run folder>/director-<hash of the socket name>.token` with mode 0600 in a 0700 folder (on Windows, an owner-only ACL: not done yet; the file inherits the ACL of the user's profile folder). The service deletes it at exit. Done in step 1. The app reads it and sends it in `Hello`. Every command except `JgCall` needs it. On Linux the service calls `prctl(PR_SET_DUMPABLE, 0)` at start (through `jg-sandbox`, the only crate with `unsafe`).
     - **Session tokens:** one per run, random, valid until the run ends. A `JgCall` with a session token acts only on that run's project and task.
 *   **Rationale**: the design's director token.
 

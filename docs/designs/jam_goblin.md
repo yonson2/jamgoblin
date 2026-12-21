@@ -367,7 +367,7 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 | `usage` | `input_tokens`, `output_tokens`, `cost` (when known), `plan_window` (when the CLI reports it) |
 | `state` | `state` (working, waiting, paused, done, failed), `reason`, `decision` (the decision it waits for, when the state is waiting) |
 | `rate_limited` | `until` (when known), `source` |
-| `ask` | `ask` (id), `kind` (write_access), `summary`, `paths`. The run pauses until the director answers (see "Asks"). |
+| `ask` | `ask` (id), `ask_kind` (write_access, new_dependencies, deleted_files; not `kind`, which names the event), `summary`, `paths`. The run pauses until the director answers (see "Asks"). |
 | `ask_answered` | `ask` (id), `answer` (allow_once, deny) |
 | `run_ended` | `outcome` (done, failed, cancelled, paused), `reason` |
 | `unknown` | `raw` (vendor output the driver did not understand; shown as plain text, never a crash) |
@@ -463,7 +463,7 @@ The owner asked for asks on package installs and on deleting important files. Th
 2. **New dependencies (at the merge).** Installs inside the worktree are allowed. Installs outside it (brew, winget, `npm -g`) fail on the write scope. Before the merge, the service sends these changes to "Needs you" as one check: changes to dependency manifests and lockfiles (for the game, `game/Cargo.toml` and `game/Cargo.lock`).
 3. **Deleted files (at the merge).** Inside its worktree, an agent can delete any file, because the service's commits keep the earlier version. Before the merge, the service lists deleted files with rename detection on, and leaves out files that the build generates. Deleted media files (under `art-src/`, `audio-src/` and the media files in `game/`) and files that the director added go to "Needs you" as one check. Other deletions show in the task summary.
 
-*   **Asks are events.** The log gets two new event kinds: `ask` (`ask` id, `kind`, `summary`, `paths`) and `ask_answered` (`ask` id, `answer`). The snapshot lists open asks from the log. A paused run holds no process, so a drained service, an idle exit or a crash does not lose an ask. The next service shows it in "Needs you", and answering it resumes the run.
+*   **Asks are events.** The log gets two new event kinds: `ask` (`ask` id, `ask_kind`, `summary`, `paths`) and `ask_answered` (`ask` id, `answer`). All three asks use them: `ask_kind` is `write_access`, `new_dependencies` or `deleted_files`, and the two merge asks go to the log of the run that made the task branch. The snapshot lists open asks from the log. A paused run holds no process, so a drained service, an idle exit or a crash does not lose an ask. The next service shows it in "Needs you", and answering it resumes the run.
 *   **Rejected at the merge, with no ask:** a commit that touches `.jamgoblin/` (as before) or `jamgoblin.toml` (a process pack upgrade needs the director), and a symbolic link that points outside the repository. The service opens project files without following symbolic links.
 *   Changes under `.github/` go to "Needs you" with the new dependencies, because CI workflows can publish and use secrets.
 

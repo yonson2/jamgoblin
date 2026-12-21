@@ -89,6 +89,15 @@ pub fn service_socket(folders: &Folders, build: &str) -> SocketName {
     }
 }
 
+/// `<runtime>/director-<hash of the socket name>.token`. Each service has its own, so a second
+/// service with another socket never replaces the token of the first.
+pub fn director_token_path(folders: &Folders, socket: &SocketName) -> PathBuf {
+    folders.runtime.join(format!(
+        "director-{}.token",
+        short_hash(&socket.to_string())
+    ))
+}
+
 /// `<runtime>/service-<build>.sock`, or `/tmp/jamgoblin-<hash>/service.sock` when that path is too long.
 pub fn unix_socket_path(runtime: &Path, build: &str) -> PathBuf {
     let path = runtime.join(format!("service-{build}.sock"));

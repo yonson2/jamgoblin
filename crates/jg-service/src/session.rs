@@ -37,6 +37,8 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
         Ok(Ok(Some(ClientMessage::Hello {
             protocol_version,
             client_build,
+            director_token,
+            ..
         }))) => {
             if protocol_version != PROTOCOL_VERSION {
                 tracing::info!(protocol_version, client_build, "protocol version mismatch");
@@ -44,6 +46,11 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
                     expected: PROTOCOL_VERSION,
                 };
                 let _ = write_frame(&mut reader, &mismatch).await;
+                return;
+            }
+            // Session tokens come with the agent tools (M2 step 6). Until then only the app connects.
+            if director_token.as_deref() != Some(service.director_token.as_str()) {
+                tracing::warn!(client_build, "Hello without the director token; closing");
                 return;
             }
             tracing::info!(client_build, "client connected");

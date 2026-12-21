@@ -67,7 +67,7 @@ fn each_fixture_matches_its_expect_file() {
         assert_eq!(blockers, want, "{name}");
         count += 1;
     }
-    assert_eq!(count, 8);
+    assert_eq!(count, 9);
 }
 
 #[test]
@@ -143,6 +143,32 @@ fn a_folder_without_config_is_not_a_project() {
 }
 
 #[test]
+fn build_output_is_not_an_asset() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::copy(
+        fixture("new-project").join("jamgoblin.toml"),
+        root.join("jamgoblin.toml"),
+    )
+    .unwrap();
+    for path in [
+        "game/assets/hero.png",
+        "game/target/debug/hero.png",
+        "game/mobile/android/app/build/hero.png",
+    ] {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), b"png").unwrap();
+    }
+    let assets: Vec<_> = load_project(root)
+        .unwrap()
+        .assets
+        .into_iter()
+        .map(|asset| asset.media)
+        .collect();
+    assert_eq!(assets, [RelPath::new("game/assets/hero.png")]);
+}
+
+#[test]
 fn a_newer_schema_does_not_open() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("jamgoblin.toml"), "schema_version = 3\n").unwrap();
@@ -161,6 +187,16 @@ fn replay_start_has_no_runs_and_chat_at_zero() {
     assert_eq!(start.runs.len(), 0);
     assert_ne!(start.chat.len(), 0);
     assert!(start.chat.iter().all(|cursor| cursor.lines == 0));
+}
+
+#[test]
+fn a_paused_run_keeps_its_open_ask() {
+    let snapshot = load_project(&fixture("ask-waiting")).unwrap();
+    let run = &snapshot.runs[0];
+    assert_eq!(run.state, RunState::Paused);
+    let ask = run.ask.as_ref().unwrap();
+    assert_eq!(ask.ask, "a1");
+    assert_eq!(ask.paths, [RelPath::new(".github/workflows/ci.yml")]);
 }
 
 #[test]

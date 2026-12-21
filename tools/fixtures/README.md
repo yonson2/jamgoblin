@@ -15,7 +15,7 @@ so tests and CI never run them. They use no network.
 ## `script.toml`
 
 - `start`: the time of second 0, for example `"2026-12-16T10:00:00Z"`.
-- `[[run]]`: `id`, `task` (optional), `role` and `model`, with `[[run.event]]` tables. Each event has `at_s`
+- `[[run]]`: `id`, `task` (optional), `role`, `model` and `session` (optional), with `[[run.event]]` tables. Each event has `at_s`
   (seconds after `start`), `kind` and the fields of that kind.
 - `[[chat]]`: `date` and `model`, with `[[chat.turn]]` tables, each with `run`, `at_s`, `role` and `text`.
 - `[[media]]`: `path`, `kind` (`image` or `audio`), `sources` (optional), `sidecar` (default: true in

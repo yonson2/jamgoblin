@@ -8,7 +8,7 @@ use crate::common::{
     Date, RelPath, TomlWriter, date_from_toml, field_error, format_date, parse_toml,
 };
 
-word_enum!(Engine { Godot = "godot" });
+word_enum!(Engine { Bevy = "bevy" });
 
 word_enum!(Target {
     Windows = "windows",
@@ -61,6 +61,16 @@ pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig,
             format!(
                 "this project needs schema version {needed}, and this Jam Goblin reads up to {SCHEMA_VERSION}"
             ),
+        ));
+    }
+    if text
+        .parse::<toml::Table>()
+        .is_ok_and(|table| table.get("engine").and_then(toml::Value::as_str) == Some("godot"))
+    {
+        return Err(CheckFailure::new(
+            path,
+            None,
+            "this game was made for Godot, which Jam Goblin no longer supports",
         ));
     }
     let raw: RawConfig = parse_toml(path, text, 1)?;

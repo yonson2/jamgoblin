@@ -1,9 +1,10 @@
 //! Watches a project folder. Each burst of changes gives one reload and one new snapshot.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Weak;
 use std::time::Duration;
 
+use jg_domain::common::RelPath;
 use notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 
@@ -13,11 +14,15 @@ pub type Watcher = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 const BURST: Duration = Duration::from_millis(150);
 
-/// Changes under these folders never reload the project.
-const IGNORED: &[&str] = &[".git", "game/.godot"];
-
 pub fn start(project: Weak<LoadedProject>, root: &Path) -> Option<Watcher> {
-    let ignored: Vec<PathBuf> = IGNORED.iter().map(|dir| root.join(dir)).collect();
+    let root_path = root.to_path_buf();
+    // Changes in `.git` and in build output never reload the project.
+    let ignored = move |path: &Path| {
+        path.strip_prefix(&root_path).is_ok_and(|relative| {
+            relative.starts_with(".git")
+                || jg_store::is_build_output(&RelPath::new(relative.to_string_lossy()))
+        })
+    };
     let handler = move |result: DebounceEventResult| {
         let events = match result {
             Ok(events) => events,
@@ -29,7 +34,7 @@ pub fn start(project: Weak<LoadedProject>, root: &Path) -> Option<Watcher> {
         let relevant = events
             .iter()
             .flat_map(|event| &event.paths)
-            .any(|path| !ignored.iter().any(|dir| path.starts_with(dir)));
+            .any(|path| !ignored(path));
         // The handler runs on the debouncer's thread, so the blocking reload is fine here.
         if relevant && let Some(project) = project.upgrade() {
             project.reload();

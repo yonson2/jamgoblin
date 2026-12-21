@@ -11,7 +11,7 @@ use jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_domain::event::{Event, parse_line};
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot};
 use jg_protocol::frame::{read_frame, write_frame};
-use jg_protocol::paths::{Folders, SocketName, service_socket};
+use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
     ReplyResult, ServiceMessage,
@@ -84,6 +84,13 @@ async fn start() -> Service {
     start_with(|_| {}).await
 }
 
+impl Service {
+    fn director_token(&self) -> String {
+        let folders = Folders::new(Some(self.home.path().to_path_buf()));
+        std::fs::read_to_string(director_token_path(&folders, &self.socket)).unwrap()
+    }
+}
+
 fn name(socket: &SocketName) -> Name<'_> {
     match socket {
         SocketName::Unix(path) => path.as_os_str().to_fs_name::<GenericFilePath>().unwrap(),
@@ -98,6 +105,14 @@ struct Client {
 
 impl Client {
     async fn connect(service: &Service, protocol_version: u32) -> Self {
+        Self::connect_with(service, protocol_version, Some(service.director_token())).await
+    }
+
+    async fn connect_with(
+        service: &Service,
+        protocol_version: u32,
+        director_token: Option<String>,
+    ) -> Self {
         let mut client = Self {
             stream: Stream::connect(name(&service.socket)).await.unwrap(),
             next_id: 0,
@@ -106,6 +121,8 @@ impl Client {
             .send(&ClientMessage::Hello {
                 protocol_version,
                 client_build: BUILD.to_owned(),
+                director_token,
+                session_token: None,
             })
             .await;
         client
@@ -280,6 +297,27 @@ async fn wrong_protocol_version_gets_mismatch_and_close() {
         }
     );
     assert_eq!(client.try_recv().await, None);
+}
+
+#[tokio::test]
+async fn hello_without_the_director_token_is_closed() {
+    let service = start().await;
+    let token = service.director_token();
+    assert_eq!(token.len(), 64);
+    let folders = Folders::new(Some(service.home.path().to_path_buf()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(director_token_path(&folders, &service.socket))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    for wrong in [None, Some("0".repeat(64))] {
+        let mut client = Client::connect_with(&service, PROTOCOL_VERSION, wrong).await;
+        assert_eq!(client.try_recv().await, None);
+    }
 }
 
 #[tokio::test]

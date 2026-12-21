@@ -45,9 +45,6 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     let mut sidecars = Vec::new();
     for dir in ["art-src", "audio-src", "game"] {
         for path in walk(root, dir)? {
-            if path.is_in("game/.godot") {
-                continue;
-            }
             if is_media(&path) {
                 let bytes = fs::read(root.join(path.as_str()))?;
                 files.insert(path, ContentHash::of(&bytes));
@@ -245,7 +242,17 @@ fn walk_ext(root: &Path, dir: &str, ext: &str) -> io::Result<Vec<RelPath>> {
     Ok(paths)
 }
 
-/// Every file under `dir`, recursively, sorted. A missing folder gives no files.
+/// Build output inside the game folder: `game/target` and the Android `build` folders.
+pub fn is_build_output(path: &RelPath) -> bool {
+    let path = path.as_str();
+    path == "game/target"
+        || path.starts_with("game/target/")
+        || path
+            .strip_prefix("game/mobile/android/")
+            .is_some_and(|rest| rest.split('/').any(|part| part == "build"))
+}
+
+/// Every file under `dir`, recursively, sorted, without build output. A missing folder gives no files.
 fn walk(root: &Path, dir: &str) -> io::Result<Vec<RelPath>> {
     let mut paths = Vec::new();
     let mut pending = vec![dir.to_owned()];
@@ -259,7 +266,9 @@ fn walk(root: &Path, dir: &str) -> io::Result<Vec<RelPath>> {
             let entry = entry?;
             let path = format!("{dir}/{}", entry.file_name().to_string_lossy());
             if entry.file_type()?.is_dir() {
-                pending.push(path);
+                if !is_build_output(&RelPath::new(&path)) {
+                    pending.push(path);
+                }
             } else {
                 paths.push(RelPath::new(path));
             }

@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,6 +55,8 @@ pub struct ClientConfig {
     pub socket_arg: Option<String>,
     /// `jamgoblind`, next to the app.
     pub service_program: PathBuf,
+    /// The service writes it at start. `Hello` sends its text.
+    pub director_token: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -281,7 +283,7 @@ async fn connect(config: &ClientConfig, tries: u32, gap: Duration) -> Result<Arc
         if let Ok(name) = name(&config.socket)
             && let Ok(stream) = Stream::connect(name).await
         {
-            return handshake(stream).await;
+            return handshake(stream, &config.director_token).await;
         }
         if !started {
             started = true;
@@ -292,12 +294,14 @@ async fn connect(config: &ClientConfig, tries: u32, gap: Duration) -> Result<Arc
     Err(Failure::Unreachable)
 }
 
-async fn handshake(stream: Stream) -> Result<Arc<Stream>, Failure> {
+async fn handshake(stream: Stream, token_file: &Path) -> Result<Arc<Stream>, Failure> {
     let stream = Arc::new(stream);
     let mut stream_ref = &*stream;
     let hello = ClientMessage::Hello {
         protocol_version: PROTOCOL_VERSION,
         client_build: BUILD.to_owned(),
+        director_token: std::fs::read_to_string(token_file).ok(),
+        session_token: None,
     };
     write_frame(&mut stream_ref, &hello)
         .await

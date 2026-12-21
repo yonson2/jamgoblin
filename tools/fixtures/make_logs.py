@@ -14,7 +14,7 @@ from pathlib import Path
 
 # The fields of each kind, in the order of the "Event log v0" table (and of the Rust struct).
 FIELDS = {
-    "run_started": ["task", "role", "runtime", "runtime_version", "model", "effort"],
+    "run_started": ["task", "role", "runtime", "runtime_version", "model", "effort", "session"],
     "text_delta": ["text"],
     "message": ["role", "text"],
     "tool_call": ["tool", "summary", "call_id"],
@@ -22,6 +22,8 @@ FIELDS = {
     "usage": ["input_tokens", "output_tokens", "cost", "plan_window"],
     "state": ["state", "reason", "decision"],
     "rate_limited": ["until", "source"],
+    "ask": ["ask", "ask_kind", "summary", "paths"],
+    "ask_answered": ["ask", "answer"],
     "run_ended": ["outcome", "reason"],
     "unknown": ["raw"],
 }
@@ -48,10 +50,12 @@ class Run:
         return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def started(task, role: str, model: str) -> dict:
+def started(task, role: str, model: str, session=None) -> dict:
     fields = {"role": role, "runtime": RUNTIME, "runtime_version": RUNTIME_VERSION, "model": model}
     if task is not None:
         fields["task"] = task
+    if session is not None:
+        fields["session"] = session
     return fields
 
 
@@ -78,7 +82,7 @@ def main() -> None:
         run = Run(spec["id"])
         events = sorted(spec.get("event", []), key=lambda e: e["at_s"])
         first = start + timedelta(seconds=events[0]["at_s"] if events else 0)
-        lines = [run.line(first, "run_started", started(spec.get("task"), spec["role"], spec["model"]))]
+        lines = [run.line(first, "run_started", started(spec.get("task"), spec["role"], spec["model"], spec.get("session")))]
         for event in events:
             fields = {k: v for k, v in event.items() if k not in ("at_s", "kind")}
             lines.append(run.line(start + timedelta(seconds=event["at_s"]), event["kind"], fields))

@@ -22,6 +22,18 @@ word_enum!(StateKind {
     Failed = "failed",
 });
 
+// `write_access` pauses a run. The other two hold a finished task's merge.
+word_enum!(AskKind {
+    WriteAccess = "write_access",
+    NewDependencies = "new_dependencies",
+    DeletedFiles = "deleted_files",
+});
+
+word_enum!(AskAnswer {
+    AllowOnce = "allow_once",
+    Deny = "deny",
+});
+
 word_enum!(Outcome {
     Done = "done",
     Failed = "failed",
@@ -42,6 +54,9 @@ pub enum Event {
         model: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+        /// The vendor's session or thread id, so a paused run can resume.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     TextDelta {
         text: String,
@@ -84,6 +99,17 @@ pub enum Event {
         until: Option<DateTime>,
         source: String,
     },
+    /// The run pauses until the director answers.
+    Ask {
+        ask: String,
+        ask_kind: AskKind,
+        summary: String,
+        paths: Vec<RelPath>,
+    },
+    AskAnswered {
+        ask: String,
+        answer: AskAnswer,
+    },
     RunEnded {
         outcome: Outcome,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,6 +129,8 @@ const KNOWN_KINDS: &[&str] = &[
     "usage",
     "state",
     "rate_limited",
+    "ask",
+    "ask_answered",
     "run_ended",
     "unknown",
 ];

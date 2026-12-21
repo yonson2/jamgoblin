@@ -26,8 +26,8 @@ fn decision(id: &str, extra: &str) -> String {
     )
 }
 
-const CONFIG: &str = "schema_version = 0\nprocess_pack_version = \"0.1.0\"\nengine = \"godot\"\n\
-    engine_version = \"4.6\"\ntitle = \"T\"\ncreated = 2026-12-16\n";
+const CONFIG: &str = "schema_version = 0\nprocess_pack_version = \"0.1.0\"\nengine = \"bevy\"\n\
+    engine_version = \"0.20.1\"\ntitle = \"T\"\ncreated = 2026-12-16\n";
 
 fn data(tasks: &[String], decisions: &[String]) -> ProjectData {
     let entries = |texts: &[String], dir: &str| -> Vec<_> {
@@ -208,6 +208,8 @@ fn project_config_versions() {
     let error = parse_project_config(&path, &CONFIG.replace("2026-12-16", "2026-12-16T10:00:00Z"))
         .unwrap_err();
     assert!(error.problem.starts_with("created"), "{error}");
+    let error = parse_project_config(&path, &CONFIG.replace("bevy", "godot")).unwrap_err();
+    assert!(error.problem.contains("made for Godot"), "{error}");
 }
 
 #[test]

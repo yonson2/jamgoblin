@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::asset::AssetEntry;
 use crate::check::CheckFailure;
 use crate::common::{
-    ContentHash, Cost, Date, DateTime, DecisionId, Entry, ProjectData, RunId, TaskId,
+    ContentHash, Cost, Date, DateTime, DecisionId, Entry, ProjectData, RelPath, RunId, TaskId,
 };
 use crate::decision::Decision;
-use crate::event::{Event, EventLine, Outcome, Role, StateKind};
+use crate::event::{AskKind, Event, EventLine, Outcome, Role, StateKind};
 use crate::project::ProjectConfig;
 use crate::review::Review;
 use crate::task::{Department, Task};
@@ -58,6 +58,8 @@ pub struct RunSummary {
     pub started: DateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ended: Option<DateTime>,
+    /// The ask the run waits on: an `ask` with no `ask_answered` yet.
+    pub ask: Option<OpenAsk>,
     pub cursor: LogCursor,
 }
 
@@ -103,6 +105,7 @@ impl RunSummary {
             cost: None,
             started: first.ts,
             ended: None,
+            ask: None,
             cursor: LogCursor { log, lines: 0 },
         }
     }
@@ -143,7 +146,29 @@ impl RunSummary {
                         .map_or_else(|| cost.clone(), |sum| sum.add(cost)),
                 );
             }
+            Event::Ask {
+                ask,
+                ask_kind,
+                summary,
+                paths,
+            } => {
+                self.ask = Some(OpenAsk {
+                    ask: ask.clone(),
+                    kind: *ask_kind,
+                    summary: summary.clone(),
+                    paths: paths.clone(),
+                    at: line.ts,
+                });
+            }
+            Event::AskAnswered { ask, .. } => {
+                if self.ask.as_ref().is_some_and(|open| open.ask == *ask) {
+                    self.ask = None;
+                }
+            }
             Event::RunEnded { outcome, reason } => {
+                if *outcome != Outcome::Paused {
+                    self.ask = None;
+                }
                 self.state = match outcome {
                     Outcome::Done => RunState::Done,
                     Outcome::Failed => RunState::Failed,
@@ -159,6 +184,16 @@ impl RunSummary {
             _ => {}
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenAsk {
+    pub ask: String,
+    pub kind: AskKind,
+    pub summary: String,
+    pub paths: Vec<RelPath>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: DateTime,
 }
 
 /// The department of a run: the producer's, or its task's.

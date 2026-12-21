@@ -169,6 +169,17 @@ impl ProjectModel {
         }
     }
 
+    /// The runs that wait on an ask, oldest ask first. Each has `summary.ask`.
+    pub fn open_asks(&self) -> Vec<&RunModel> {
+        let mut runs: Vec<&RunModel> = self
+            .runs
+            .iter()
+            .filter(|run| run.summary.ask.is_some())
+            .collect();
+        runs.sort_by_key(|run| run.summary.ask.as_ref().map(|ask| ask.at));
+        runs
+    }
+
     pub fn run(&self, id: &RunId) -> Option<&RunModel> {
         self.runs.iter().find(|run| run.summary.run == *id)
     }

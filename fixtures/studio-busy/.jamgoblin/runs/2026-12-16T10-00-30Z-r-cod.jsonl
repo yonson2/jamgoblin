@@ -1,6 +1,6 @@
 {"v":0,"ts":"2026-12-16T10:00:30Z","run":"r-cod","seq":1,"kind":"run_started","task":"0004","role":"worker","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-sonnet-5-5"}
 {"v":0,"ts":"2026-12-16T10:00:30Z","run":"r-cod","seq":2,"kind":"state","state":"working"}
-{"v":0,"ts":"2026-12-16T10:01:50Z","run":"r-cod","seq":3,"kind":"tool_call","tool":"Edit","summary":"game/player/player.gd","call_id":"c1"}
+{"v":0,"ts":"2026-12-16T10:01:50Z","run":"r-cod","seq":3,"kind":"tool_call","tool":"Edit","summary":"game/src/player.rs","call_id":"c1"}
 {"v":0,"ts":"2026-12-16T10:01:52Z","run":"r-cod","seq":4,"kind":"tool_result","call_id":"c1","ok":true,"summary":"OK"}
-{"v":0,"ts":"2026-12-16T10:03:10Z","run":"r-cod","seq":5,"kind":"tool_call","tool":"Bash","summary":"godot --headless test","call_id":"c2"}
+{"v":0,"ts":"2026-12-16T10:03:10Z","run":"r-cod","seq":5,"kind":"tool_call","tool":"Bash","summary":"cargo test","call_id":"c2"}
 {"v":0,"ts":"2026-12-16T10:03:12Z","run":"r-cod","seq":6,"kind":"tool_result","call_id":"c2","ok":true,"summary":"OK"}

@@ -1,0 +1,46 @@
+start = "2026-12-16T12:00:00Z"
+
+[[run]]
+id = "r-cod"
+task = "0001"
+role = "worker"
+model = "claude-sonnet-5-5"
+session = "fixture-session-r-cod"
+
+[[run.event]]
+at_s = 0
+kind = "state"
+state = "working"
+
+[[run.event]]
+at_s = 60
+kind = "tool_call"
+tool = "Read"
+summary = ".github/workflows/ci.yml"
+call_id = "c1"
+
+[[run.event]]
+at_s = 62
+kind = "tool_result"
+call_id = "c1"
+ok = true
+summary = "OK"
+
+[[run.event]]
+at_s = 120
+kind = "ask"
+ask = "a1"
+ask_kind = "write_access"
+summary = "Add a web build step to the CI workflow"
+paths = [".github/workflows/ci.yml"]
+
+[[run.event]]
+at_s = 121
+kind = "state"
+state = "paused"
+reason = "Waiting for write access to one file"
+
+[[run.event]]
+at_s = 122
+kind = "run_ended"
+outcome = "paused"
