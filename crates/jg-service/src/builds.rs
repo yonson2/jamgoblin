@@ -19,7 +19,7 @@ pub struct WebFolders {
     work: PathBuf,
     /// The build folder.
     build: PathBuf,
-    /// One folder per commit of `main`.
+    /// One folder for each version of the game's files on `main`.
     exports: PathBuf,
 }
 
@@ -39,9 +39,17 @@ pub fn last_web_build(root: &Path, folders: &WebFolders) -> Option<WebBuild> {
     if !folders.exports.is_dir() {
         return None;
     }
-    let commit = Repo::open(root).ok()?.main_commit().ok()?;
-    let folder = folders.exports.join(commit);
-    folder.is_dir().then_some(WebBuild::Ready { folder })
+    let repo = Repo::open(root).ok()?;
+    let folder = folders.exports.join(repo.game_tree().ok()?);
+    folder.is_dir().then(|| ready(&repo, folder))
+}
+
+fn ready(repo: &Repo, folder: PathBuf) -> WebBuild {
+    let run = repo.game_run().ok().flatten();
+    WebBuild::Ready {
+        folder,
+        run: run.and_then(|run| run.parse().ok()),
+    }
 }
 
 /// Starts the web build. The result arrives as `WebBuild` pushes.
@@ -59,13 +67,13 @@ pub fn start_web_build(service: &Arc<Service>, project: &Arc<LoadedProject>) -> 
         return rejected("the web build is running");
     }
     // The build keeps the service open, as a client does.
-    let guard = service.client();
+    let guard = service.work();
     let service = Arc::clone(service);
     let project = Arc::clone(project);
     tokio::spawn(async move {
         let _guard = guard;
-        let build = match web_build(&service, &project).await {
-            Ok(folder) => WebBuild::Ready { folder },
+        let build = match newest_web_build(&service, &project).await {
+            Ok(build) => build,
             Err(Failure::Game { stage, output }) => {
                 tracing::info!(project = project.id.as_str(), %stage, output, "web build failed");
                 WebBuild::Failed { reason: output }
@@ -82,11 +90,30 @@ pub fn start_web_build(service: &Arc<Service>, project: &Arc<LoadedProject>) -> 
     ReplyResult::Ok(ReplyBody::Done)
 }
 
+/// Builds again when a task changed the game during the build.
+async fn newest_web_build(
+    service: &Service,
+    project: &Arc<LoadedProject>,
+) -> Result<WebBuild, Failure> {
+    loop {
+        let folder = web_build(service, project).await?;
+        let root = project.root.clone();
+        let build = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let repo = Repo::open(&root)?;
+            let current = folder.ends_with(repo.game_tree()?);
+            Ok(current.then(|| ready(&repo, folder)))
+        });
+        if let Some(build) = build.await?? {
+            return Ok(build);
+        }
+    }
+}
+
 async fn web_build(service: &Service, project: &Arc<LoadedProject>) -> Result<PathBuf, Failure> {
     let checked_out = Arc::clone(project);
-    let commit = tokio::task::spawn_blocking(move || check_out_main(&checked_out)).await??;
+    let tree = tokio::task::spawn_blocking(move || check_out_main(&checked_out)).await??;
     let folders = &project.web_folders;
-    let out = folders.exports.join(commit);
+    let out = folders.exports.join(tree);
     if out.is_dir() {
         return Ok(out);
     }
@@ -114,15 +141,17 @@ async fn web_build(service: &Service, project: &Arc<LoadedProject>) -> Result<Pa
     Ok(out)
 }
 
+/// Returns the version of the game's files.
 fn check_out_main(project: &LoadedProject) -> anyhow::Result<String> {
     let repo = Repo::open(&project.root)?;
     let commit = repo.main_commit()?;
+    let tree = repo.game_tree()?;
     if let Some(parent) = project.web_folders.work.parent() {
         fs::create_dir_all(parent)?;
     }
     repo.work_folder(&project.web_folders.work)?
         .checkout(&commit)?;
-    Ok(commit)
+    Ok(tree)
 }
 
 /// Keeps the new export and the one before it: a browser can still play that one.

@@ -72,6 +72,7 @@ fn a_ready_build_plays_in_the_browser(cx: &mut TestAppContext) {
     let export = tempfile::tempdir().unwrap();
     let ready = WebBuild::Ready {
         folder: export.path().to_path_buf(),
+        run: None,
     };
     push(cx, &ProjectId::from_canonical_path("/other"), &ready);
     assert_eq!(build(cx), None);

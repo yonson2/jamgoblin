@@ -8,10 +8,10 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use jg_domain::common::{DateTime, DecisionId, Entry, ItemRef, RunId};
+use jg_domain::common::{DecisionId, Entry, ItemRef};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
-use jg_domain::snapshot::{LogRef, ProjectSnapshot};
+use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
 use jg_drivers::{CLAUDE_CODE, Session, SessionSpec, Tools};
 use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use jg_sandbox::SandboxSpec;
@@ -20,9 +20,9 @@ use tokio::sync::mpsc;
 
 use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
-use crate::recorder::{Recorder, Sinks};
+use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, tokens};
+use crate::{Service, runs, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -31,22 +31,27 @@ const INSTRUCTIONS: &[&str] = &[
     include_str!("../../../templates/process/rules/director.md"),
     include_str!("../../../templates/process/starter/first-tasks.md"),
 ];
+/// The role of the director's messages in a chat log.
+const DIRECTOR: &str = "director";
 const BRIEF_MESSAGES: usize = 20;
 const BRIEF_RUNS: usize = 10;
-/// When the vendor does not say when a limit ends.
-const LIMIT_WAIT: Duration = Duration::from_mins(15);
 
 /// The producer of one open project. One turn runs at a time.
 #[derive(Default)]
 pub struct Producer {
     running: bool,
-    /// What the director said since the running turn began. It goes into the next turn.
+    /// What was said since the running turn began. It goes into the next turn.
     next: Option<Turn>,
 }
 
 struct Turn {
+    /// The end of the prompt, for example "# The director says".
     said: Vec<String>,
     recorder: Recorder,
+}
+
+fn director_says(text: &str) -> String {
+    format!("# The director says\n\n{text}\n")
 }
 
 /// Records what the director says, and starts the producer's turn.
@@ -81,6 +86,7 @@ pub async fn decide(
     }
     let written = Arc::clone(project);
     let written = tokio::task::spawn_blocking(move || {
+        written.work.allow();
         written.write_item(|snapshot| {
             let (path, decision) = find(&snapshot.decisions, |decision| decision.id == id)
                 .ok_or_else(|| format!("there is no decision {id}"))?;
@@ -93,7 +99,7 @@ pub async fn decide(
             let mut decision = decision.clone();
             let said = format!("{}: {choice}", decision.title);
             decision.choice = Some(choice);
-            decision.decided_at = Some(now());
+            decision.decided_at = Some(runs::now());
             Ok((path.clone(), write_decision(&decision), said))
         })
     });
@@ -120,24 +126,127 @@ fn has_agent(service: &Service) -> bool {
 }
 
 fn say(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) -> Result<()> {
+    project.work.allow();
+    turn(service, project, |turn| {
+        turn.recorder.record(Event::Message {
+            role: DIRECTOR.to_owned(),
+            text: text.to_owned(),
+        })?;
+        turn.said.push(director_says(text));
+        Ok(())
+    })
+}
+
+/// The studio tells the producer something, for example that a worker has a question.
+pub fn hear(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) {
+    let heard = turn(service, project, |turn| {
+        turn.said.push(format!("# The studio says\n\n{text}\n"));
+        Ok(())
+    });
+    if let Err(error) = heard {
+        tracing::warn!(?error, "the producer did not hear the studio");
+    }
+}
+
+/// Adds to the next turn, and starts it when no turn runs.
+fn turn(
+    service: &Arc<Service>,
+    project: &Arc<LoadedProject>,
+    add: impl FnOnce(&mut Turn) -> Result<()>,
+) -> Result<()> {
     let mut producer = lock(project);
     let turn = match &mut producer.next {
         Some(turn) => turn,
         next => next.insert(Turn {
             said: Vec::new(),
-            recorder: recorder(service, project)?,
+            recorder: runs::record(service, project, runs::new_id("c")?, true)?,
         }),
     };
-    turn.recorder.record(Event::Message {
-        role: "director".to_owned(),
-        text: text.to_owned(),
-    })?;
-    turn.said.push(text.to_owned());
+    add(turn)?;
+    start(service, project, &mut producer);
+    Ok(())
+}
+
+fn start(service: &Arc<Service>, project: &Arc<LoadedProject>, producer: &mut Producer) {
     if !producer.running {
         producer.running = true;
         tokio::spawn(work(Arc::clone(service), Arc::clone(project)));
     }
-    Ok(())
+}
+
+/// Answers what the director said before the app quit or the service crashed.
+pub fn go_on(service: &Arc<Service>, project: &Arc<LoadedProject>) {
+    if project.is_replayed() || !project.work.is_allowed() || !has_agent(service) {
+        return;
+    }
+    let (service, project) = (Arc::clone(service), Arc::clone(project));
+    tokio::task::spawn_blocking(move || {
+        let mut producer = lock(&project);
+        if producer.running || producer.next.is_some() {
+            return;
+        }
+        match left_over(&service, &project) {
+            Ok(Some(turn)) => {
+                producer.next = Some(turn);
+                start(&service, &project, &mut producer);
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!(?error, "cannot go on with the chat"),
+        }
+    });
+}
+
+/// The turns that did not end, as one turn (blocking).
+fn left_over(service: &Service, project: &LoadedProject) -> Result<Option<Turn>> {
+    let snapshot = jg_store::load_project(&project.root)?;
+    let mut cut: Vec<_> = snapshot
+        .runs
+        .iter()
+        .filter(|run| run.role == Role::Producer)
+        .filter(|run| matches!(run.state, RunState::Working | RunState::Paused))
+        .collect();
+    cut.sort_by_key(|run| run.started);
+    let mut said = Vec::new();
+    let mut turn: Option<Turn> = None;
+    for run in cut {
+        let (recorder, lines) = runs::reopen(service, project, run)?;
+        said.extend(lines.iter().filter_map(|line| match &line.event {
+            Event::Message { role, text } if role == DIRECTOR => Some(director_says(text)),
+            _ => None,
+        }));
+        let next = Turn {
+            said: Vec::new(),
+            recorder,
+        };
+        if let Some(mut before) = turn.replace(next) {
+            before.recorder.record(cancelled())?;
+        }
+    }
+    if let Some(turn) = &mut turn {
+        if said.is_empty() {
+            // The director did not wait for this one.
+            turn.recorder.record(cancelled())?;
+            return Ok(None);
+        }
+        turn.said = said;
+        turn.recorder.record(working())?;
+    }
+    Ok(turn)
+}
+
+fn cancelled() -> Event {
+    Event::RunEnded {
+        outcome: Outcome::Cancelled,
+        reason: None,
+    }
+}
+
+fn working() -> Event {
+    Event::State {
+        state: StateKind::Working,
+        reason: None,
+        decision: None,
+    }
 }
 
 fn lock(project: &LoadedProject) -> std::sync::MutexGuard<'_, Producer> {
@@ -147,29 +256,10 @@ fn lock(project: &LoadedProject) -> std::sync::MutexGuard<'_, Producer> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-fn recorder(service: &Service, project: &LoadedProject) -> Result<Recorder> {
-    let run: RunId = format!("c-{}", &tokens::random()?[..12])
-        .parse()
-        .map_err(anyhow::Error::msg)?;
-    let sinks = Sinks {
-        project: project.id.clone(),
-        secrets: Arc::clone(&service.secrets),
-        events: project.events.clone(),
-        own_writes: project.own_writes.clone(),
-    };
-    Ok(Recorder::new(&project.root, run, true, now(), sinks)?)
-}
-
-fn now() -> DateTime {
-    OffsetDateTime::now_utc()
-        .replace_nanosecond(0)
-        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
-}
-
 /// Runs turns until the director has said nothing new.
 async fn work(service: Arc<Service>, project: Arc<LoadedProject>) {
-    // A turn keeps the service open, as a client does.
-    let _guard = service.client();
+    let _guard = service.work();
+    let mut quits = false;
     loop {
         let next = {
             let mut producer = lock(&project);
@@ -178,9 +268,15 @@ async fn work(service: Arc<Service>, project: Arc<LoadedProject>) {
             next
         };
         let Some(mut turn) = next else {
+            // A quit can stop a turn after the next app has opened the game.
+            if quits && service.takes_work() {
+                go_on(&service, &project);
+            }
             return;
         };
-        if let Err(error) = answer(&service, &project, &mut turn).await {
+        let answered = answer(&service, &project, &mut turn).await;
+        quits = matches!(answered, Ok(End::Quit));
+        if let Err(error) = answered {
             tracing::warn!(project = project.id.as_str(), ?error, "the producer failed");
             let reason = format!("{error:#}");
             let ended = turn.recorder.record(Event::RunEnded {
@@ -194,38 +290,55 @@ async fn work(service: Arc<Service>, project: Arc<LoadedProject>) {
                 text: reason.clone(),
             });
         }
+        worker::save_records(&project, "Update the plan").await;
     }
 }
 
-/// One turn. When the subscription is at its limit, it waits and asks again.
-async fn answer(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn) -> Result<()> {
+/// One turn. When the subscription is at its limit, it waits and asks again. When the director
+/// quits the app, the turn stops, and the next start of the app answers.
+async fn answer(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn) -> Result<End> {
     loop {
-        let Some(until) = session(service, project, turn).await? else {
-            return Ok(());
-        };
-        turn.recorder.record(Event::State {
-            state: StateKind::Paused,
-            reason: Some("The subscription limit was reached".to_owned()),
-            decision: None,
-        })?;
-        let wait = until
-            .and_then(|until| Duration::try_from(until - OffsetDateTime::now_utc()).ok())
-            .unwrap_or(LIMIT_WAIT);
-        tokio::time::sleep(wait).await;
-        turn.recorder.record(Event::State {
-            state: StateKind::Working,
-            reason: None,
-            decision: None,
-        })?;
+        if let Some(until) = service.limited_until() {
+            turn.recorder.record(Event::RateLimited {
+                until: Some(until),
+                source: "The subscription".to_owned(),
+            })?;
+            turn.recorder.record(Event::State {
+                state: StateKind::Paused,
+                reason: Some(worker::LIMIT_REASON.to_owned()),
+                decision: None,
+            })?;
+            let wait = Duration::try_from(until - OffsetDateTime::now_utc()).unwrap_or_default();
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = service.quit() => return quit(turn),
+            }
+            turn.recorder.record(working())?;
+        }
+        match session(service, project, turn).await? {
+            End::Done => return Ok(End::Done),
+            End::Limit => {}
+            End::Quit => return quit(turn),
+        }
     }
 }
 
-/// Runs one session and records it. `Some` when it stopped at a limit, with the limit's end.
-async fn session(
-    service: &Service,
-    project: &Arc<LoadedProject>,
-    turn: &mut Turn,
-) -> Result<Option<Option<DateTime>>> {
+fn quit(turn: &mut Turn) -> Result<End> {
+    turn.recorder.record(Event::RunEnded {
+        outcome: Outcome::Paused,
+        reason: Some(worker::QUIT_REASON.to_owned()),
+    })?;
+    Ok(End::Quit)
+}
+
+enum End {
+    Done,
+    Limit,
+    Quit,
+}
+
+/// Runs one session and records it.
+async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn) -> Result<End> {
     let program = service.program(CLAUDE_CODE).context("no agent tool")?;
     let temp = tempfile::Builder::new().prefix("jg-").tempdir()?;
     let folder = temp.path().canonicalize()?;
@@ -252,10 +365,7 @@ async fn session(
         task: None,
         folder: project.root.clone(),
         instructions: INSTRUCTIONS.join("\n"),
-        prompt: format!(
-            "{brief}\n# The director says\n\n{}\n",
-            turn.said.join("\n\n")
-        ),
+        prompt: format!("{brief}\n{}", turn.said.join("\n")),
         model: None,
         effort: None,
         resume: None,
@@ -275,40 +385,47 @@ async fn session(
         temp: folder,
     };
     let mut session = Session::start(&spec).await?;
-    let recorded = record(&mut session, &mut turn.recorder).await;
+    let recorded = record(service, &mut session, &mut turn.recorder).await;
     session.end().await;
     recorded
 }
 
-async fn record(
-    session: &mut Session,
-    recorder: &mut Recorder,
-) -> Result<Option<Option<DateTime>>> {
-    let mut limit = None;
-    while let Some(event) = session.next().await {
-        match &event {
-            Event::RateLimited { until, .. } => limit = Some(*until),
-            // The turn goes on after the limit, so the run has not ended.
-            Event::RunEnded {
+async fn record(service: &Service, session: &mut Session, recorder: &mut Recorder) -> Result<End> {
+    let mut quits = false;
+    loop {
+        let event = tokio::select! {
+            event = session.next() => event,
+            () = service.quit(), if !quits => {
+                quits = true;
+                session.stop(Outcome::Paused).await;
+                continue;
+            }
+        };
+        match event {
+            None => return Ok(End::Done),
+            Some(Event::RateLimited { until, .. }) => {
+                let until = until.unwrap_or_else(|| OffsetDateTime::now_utc() + worker::LIMIT_WAIT);
+                service.set_limit(Some(until));
+            }
+            // The turn goes on later, so the run has not ended.
+            Some(Event::RunEnded {
                 outcome: Outcome::Paused,
                 ..
-            } => {
+            }) => {
                 recorder.end_turn()?;
-                return Ok(Some(limit.flatten()));
+                return Ok(if quits { End::Quit } else { End::Limit });
             }
-            Event::RunEnded {
+            Some(Event::RunEnded {
                 outcome: Outcome::Failed,
                 reason,
-            } => anyhow::bail!(reason.clone().unwrap_or_default()),
-            _ => {}
+            }) => anyhow::bail!(reason.unwrap_or_default()),
+            Some(event) => recorder.record(event)?,
         }
-        recorder.record(event)?;
     }
-    Ok(None)
 }
 
 /// `jamgoblin-mcp` is beside the service.
-fn shim() -> Result<PathBuf> {
+pub fn shim() -> Result<PathBuf> {
     let name = format!("jamgoblin-mcp{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::current_exe()?.with_file_name(name);
     if !path.is_file() {
@@ -410,9 +527,7 @@ fn write_chat(text: &mut String, root: &Path, snapshot: &ProjectSnapshot) -> Res
         };
         let lines = jg_store::read_lines(&path, 0, u32::MAX)?;
         messages.extend(lines.into_iter().rev().filter_map(|line| match line.event {
-            Event::Message { role, text } if role == "director" => {
-                Some(format!("Director: {text}"))
-            }
+            Event::Message { role, text } if role == DIRECTOR => Some(format!("Director: {text}")),
             Event::Message { text, .. } => Some(format!("You: {text}")),
             _ => None,
         }));

@@ -139,6 +139,12 @@ impl RunSummary {
                 };
                 self.reason.clone_from(reason);
                 self.decision = *decision;
+                if self.state == RunState::Working {
+                    // The run started again after a pause or a failure.
+                    self.until = None;
+                    self.outcome = None;
+                    self.ended = None;
+                }
             }
             Event::RateLimited { until, .. } => self.until = *until,
             Event::Usage {

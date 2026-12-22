@@ -65,6 +65,8 @@ pub fn run(config: AppConfig) {
                 socket,
                 socket_arg: config.socket.clone(),
                 service_program,
+                // A developer builds the same version again and again.
+                versions: (!cfg!(debug_assertions)).then(|| folders.versions.clone()),
             });
             let settings = AppSettings::load(&folders.config);
             let clock = config.pin_clock_ms.map_or_else(
@@ -89,6 +91,14 @@ pub fn run(config: AppConfig) {
             cx.spawn(async move |cx| {
                 while let Some(event) = events.recv().await {
                     events_state.update(cx, |state, cx| state.on_event(event, cx));
+                }
+            })
+            .detach();
+            let quit_state = state.clone();
+            cx.on_app_quit(move |cx| {
+                let paused = quit_state.update(cx, |state, cx| state.pause_all(cx));
+                async move {
+                    let _ = paused.await;
                 }
             })
             .detach();

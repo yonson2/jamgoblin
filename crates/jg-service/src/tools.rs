@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jg_domain::common::{Date, DecisionId, Entry, ItemRef, RelPath, TaskId};
+use jg_domain::common::{Date, DecisionId, Entry, ItemRef, RelPath, RunId, TaskId};
 use jg_domain::decision::{
     Decision, DecisionKind, DecisionOption, DecisionStatus, parse_decision, write_decision,
 };
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
 
-use crate::git::Repo;
+use crate::git::{Repo, work_message};
 use crate::new_game::slug;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Secrets;
@@ -33,10 +33,17 @@ pub struct Run {
     pub role: Role,
     /// A worker's task.
     pub task: Option<TaskId>,
-    /// A worker's work folder.
-    pub work_folder: Option<PathBuf>,
+    pub work_folder: Option<WorkFolder>,
     pub secrets: Arc<Secrets>,
     pub requests: mpsc::UnboundedSender<Request>,
+}
+
+/// Where a worker works, and what its commits say.
+pub struct WorkFolder {
+    pub path: PathBuf,
+    /// The department and the task.
+    pub label: String,
+    pub run: RunId,
 }
 
 /// What the owner of the run must act on.
@@ -436,8 +443,11 @@ impl Run {
         let args: Checkpoint = self.args(args)?;
         let folder = self.work_folder.as_ref().ok_or("there is no work folder")?;
         let saved = Repo::open(&self.project.root)
-            .and_then(|repo| repo.work_folder(folder))
-            .and_then(|git| git.checkpoint(args.message.trim()))
+            .and_then(|repo| repo.work_folder(&folder.path))
+            .and_then(|git| {
+                let message = work_message(&folder.label, &args.message, folder.run.as_str());
+                git.checkpoint(&message)
+            })
             .map_err(|error| format!("cannot save: {error:#}"))?;
         Ok(match saved {
             Some(_) => "Saved.".to_owned(),
@@ -460,6 +470,10 @@ impl Run {
                 let path = args.path.ok_or("`write_access` needs a path")?;
                 if !std::path::Path::new(&path).is_absolute() {
                     return Err("give the full path".to_owned());
+                }
+                // The run sandbox opens only a path that exists.
+                if !std::path::Path::new(&path).exists() {
+                    return Err(format!("{path} does not exist: ask for its folder"));
                 }
                 let path = RelPath::new(path);
                 (
@@ -507,6 +521,64 @@ impl Run {
             Ok((path.clone(), write_task(&task), answer))
         })
     }
+}
+
+/// The service moves a task along. A task that has the status already stays as it is.
+pub fn set_status(project: &LoadedProject, id: TaskId, status: TaskStatus) -> Result<(), String> {
+    project
+        .write_item(|snapshot| {
+            let (path, task) = find(&snapshot.tasks, |task| task.id == id)
+                .ok_or_else(|| format!("there is no task {id}"))?;
+            let mut task = task.clone();
+            if task.status != status {
+                task.status = status;
+                task.updated = today();
+            }
+            Ok((path.clone(), write_task(&task), String::new()))
+        })
+        .map(drop)
+}
+
+/// Makes an open decision from a worker's question. The task is open again, and waits for it.
+pub fn ask_question(
+    project: &LoadedProject,
+    task: TaskId,
+    question: &str,
+) -> Result<DecisionId, String> {
+    let mut made = None;
+    project.write_item(|snapshot| {
+        let id = DecisionId(next_number(&snapshot.decisions));
+        made = Some(id);
+        let first = question.lines().next().unwrap_or_default().trim();
+        let mut title: String = first.chars().take(MAX_TITLE).collect();
+        if title.len() < first.len() {
+            title.pop();
+            title.push('…');
+        }
+        let path = format!(".jamgoblin/decisions/{id}-{}.md", slug(&title));
+        let text = write_decision(&Decision {
+            id,
+            title,
+            kind: DecisionKind::Scope,
+            options: Vec::new(),
+            recommendation: None,
+            decided_at: None,
+            choice: None,
+            body: format!("## Context\n\nTask {task} asks:\n\n{}", markdown(question)),
+        });
+        Ok((RelPath::new(path), text, String::new()))
+    })?;
+    let decision = made.ok_or("no decision was made")?;
+    project.write_item(|snapshot| {
+        let (path, task) = find(&snapshot.tasks, |item| item.id == task)
+            .ok_or_else(|| format!("there is no task {task}"))?;
+        let mut task = task.clone();
+        task.status = TaskStatus::Open;
+        task.depends_on.push(ItemRef::Decision(decision));
+        task.updated = today();
+        Ok((path.clone(), write_task(&task), String::new()))
+    })?;
+    Ok(decision)
 }
 
 fn today() -> Date {
@@ -615,7 +687,11 @@ pub mod tests {
             let repo = Repo::open(&run.project.root).unwrap();
             let git = repo.work_folder(&folder).unwrap();
             git.start_task("task/0001-r-1").unwrap();
-            run.work_folder = Some(folder);
+            run.work_folder = Some(WorkFolder {
+                path: folder,
+                label: "Code 0001".to_owned(),
+                run: "r-1".parse().unwrap(),
+            });
         }
         Rig {
             _home: home,
@@ -752,7 +828,7 @@ pub mod tests {
     async fn a_worker_works_only_on_its_task() {
         let mut rig = rig(Role::Worker).await;
         let run = &rig.run;
-        let folder = run.work_folder.clone().unwrap();
+        let folder = run.work_folder.as_ref().unwrap().path.clone();
         std::fs::write(folder.join("game/notes.txt"), "It jumps").unwrap();
         assert_eq!(
             ok(run, "checkpoint", json!({ "message": "Jump" })),
@@ -776,13 +852,12 @@ pub mod tests {
         );
         refused(run, "propose_decision", json!({}));
 
-        let font = if cfg!(windows) {
-            r"C:\fonts\a.otf"
-        } else {
-            "/fonts/a.otf"
-        };
-        let need = json!({ "kind": "write_access", "reason": "The font", "path": font });
-        ok(run, "request_director", need);
+        let fonts = tempfile::tempdir().unwrap();
+        let fonts = fonts.path().to_str().unwrap();
+        let need =
+            |path: &str| json!({ "kind": "write_access", "reason": "The font", "path": path });
+        ok(run, "request_director", need(fonts));
+        refused(run, "request_director", need(&format!("{fonts}/none")));
         refused(
             run,
             "request_director",
@@ -812,7 +887,7 @@ pub mod tests {
              - Check failed: cargo test\n  \n  ```\n  1 failed\n  ```\n\n- Done: The knight jumps\n"
         );
         let access = Request::WriteAccess {
-            path: RelPath::new(font),
+            path: RelPath::new(fonts),
             reason: "The font".into(),
         };
         let question = Request::Question {

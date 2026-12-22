@@ -202,6 +202,21 @@ impl Recorder {
         })
     }
 
+    /// Goes on with a run that has `lines` lines in its log.
+    pub fn reopen(path: PathBuf, log: LogRef, run: RunId, lines: u64, sinks: Sinks) -> Self {
+        Self {
+            project: sinks.project,
+            log,
+            path,
+            run,
+            next_seq: lines + 1,
+            turn: String::new(),
+            secrets: sinks.secrets,
+            events: sinks.events,
+            own_writes: sinks.own_writes,
+        }
+    }
+
     /// A text piece is pushed at once and kept for the turn's message. Any other event ends the
     /// turn first. A `message` replaces the pieces, because it holds the whole turn.
     pub fn record(&mut self, event: Event) -> Result<(), StoreError> {

@@ -55,6 +55,8 @@ pub struct ClientConfig {
     pub socket_arg: Option<String>,
     /// `jamgoblind`, next to the app.
     pub service_program: PathBuf,
+    /// The service runs from a folder of its build in here. `None` runs it from its own place.
+    pub versions: Option<PathBuf>,
     /// The service writes it at start. `Hello` sends its text.
     pub director_token: PathBuf,
 }
@@ -320,7 +322,12 @@ async fn handshake(stream: Stream, token_file: &Path) -> Result<Arc<Stream>, Fai
 
 /// Starts `jamgoblind` in the background. It never stops another service: a second one exits by itself.
 fn start_service(config: &ClientConfig) {
-    let mut command = std::process::Command::new(&config.service_program);
+    let program = config
+        .versions
+        .as_ref()
+        .and_then(|versions| versioned(&config.service_program, &versions.join(BUILD)))
+        .unwrap_or_else(|| config.service_program.clone());
+    let mut command = std::process::Command::new(program);
     if let Some(socket) = &config.socket_arg {
         command.args(["--socket", socket]);
     }
@@ -340,6 +347,42 @@ fn start_service(config: &ClientConfig) {
             .name("service-wait".into())
             .spawn(move || child.wait());
     }
+}
+
+/// Copies the service and the agents' shim into the folder of this build, so an update of the app
+/// never replaces the files of a service that still works. `None` when that is not possible.
+fn versioned(service: &Path, folder: &Path) -> Option<PathBuf> {
+    let shim = service.with_file_name(format!("jamgoblin-mcp{}", std::env::consts::EXE_SUFFIX));
+    for program in [&shim, service] {
+        let target = folder.join(program.file_name()?);
+        if let Err(error) = copy_new(program, &target) {
+            eprintln!("jamgoblin: cannot copy {}: {error}", program.display());
+            if !target.is_file() {
+                return None;
+            }
+        }
+    }
+    Some(folder.join(service.file_name()?))
+}
+
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let new = from.metadata()?;
+    if let Ok(old) = to.metadata()
+        && old.len() == new.len()
+        && old.modified()? >= new.modified()?
+    {
+        return Ok(());
+    }
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    // A rename, so a service that runs keeps its own file.
+    let part = to.with_extension(format!("part-{}", std::process::id()));
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    copied
 }
 
 /// Serves one connection. Returns false when the app closed the client, true when the connection is lost.
@@ -391,4 +434,32 @@ async fn serve(
     };
     reader.abort();
     lost
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_service_runs_from_the_folder_of_its_build() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().join("app");
+        std::fs::create_dir(&app).unwrap();
+        let name = |name: &str| format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        let service = app.join(name("jamgoblind"));
+        let folder = home.path().join("versions/1.0.0");
+        assert_eq!(versioned(&service, &folder), None, "nothing to copy");
+
+        std::fs::write(&service, "one").unwrap();
+        std::fs::write(app.join(name("jamgoblin-mcp")), "shim").unwrap();
+        let copy = versioned(&service, &folder).unwrap();
+        assert_eq!(copy, folder.join(name("jamgoblind")));
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "one");
+        assert!(folder.join(name("jamgoblin-mcp")).is_file());
+
+        std::fs::write(&service, "newer").unwrap();
+        versioned(&service, &folder).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "newer");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+    }
 }

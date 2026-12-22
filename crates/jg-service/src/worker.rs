@@ -1,0 +1,799 @@
+//! One worker run: the agent's sessions on one task, the service's check after them, and the way
+//! into the game. Everything that decides how it goes on is in its run log.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use jg_domain::common::{Entry, RunId, TaskId};
+use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
+use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
+use jg_domain::task::{Department, Task, TaskStatus, write_task};
+use jg_drivers::{CLAUDE_CODE, Session, SessionSpec, Tools};
+use jg_engine_bevy::{Engine, Failure};
+use jg_sandbox::SandboxSpec;
+use time::OffsetDateTime;
+use tokio::sync::{mpsc, watch};
+
+use crate::agent_socket::AgentSocket;
+use crate::git::{Git, Repo, task_branch, work_message};
+use crate::merge::{Ask, Branch, Landed, Prepared};
+use crate::projects::LoadedProject;
+use crate::recorder::Recorder;
+use crate::runs::{self, Next, Past};
+use crate::tools::{Request, Run, WorkFolder, ask_question, find, set_status};
+use crate::{Service, builds, producer};
+
+/// The role, its rules and the engine's notes, in the order of `pack.toml`.
+const INSTRUCTIONS: &[&str] = &[
+    include_str!("../../../templates/process/roles/worker.md"),
+    include_str!("../../../templates/process/rules/work.md"),
+    include_str!("../../../templates/process/rules/director.md"),
+    include_str!("../../../templates/process/rules/code.md"),
+    include_str!("../../../templates/process/rules/assets.md"),
+    include_str!("../../../templates/process/bevy/0.20/rules.md"),
+    include_str!("../../../templates/process/bevy/0.20/api.md"),
+];
+const PACK: &str = include_str!("../../../templates/process/pack.toml");
+
+/// When the vendor does not say when a limit ends.
+pub const LIMIT_WAIT: Duration = Duration::from_mins(15);
+pub const LIMIT_REASON: &str = "The subscription limit was reached";
+pub const QUIT_REASON: &str = "Jam Goblin was closed";
+/// A task gets one more try after a failed check. Then the director sees it.
+const TRIES: usize = 2;
+/// How often `main` can move during a check before the run gives up.
+const LANDINGS: usize = 3;
+const PREVIEW_SCENE: &str = "gameplay";
+const PREVIEW_SIZE: (u32, u32) = (540, 960);
+
+/// Why a session or a check ended early.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    Director,
+    Quit,
+}
+
+struct Worker<'a> {
+    service: &'a Arc<Service>,
+    project: &'a Arc<LoadedProject>,
+    task: TaskId,
+    /// "Code 0003", for the commits.
+    label: String,
+    title: String,
+    run: RunId,
+    branch: String,
+    recorder: Recorder,
+    past: Past,
+    /// The log names the task already.
+    begun: bool,
+    /// The log says that the run works.
+    working: bool,
+    /// Sessions that ended without a result that can be used.
+    lost: usize,
+    stop: watch::Receiver<bool>,
+}
+
+/// Starts a run on a task, or goes on with one. An error means that nothing could be recorded.
+pub async fn run(
+    service: &Arc<Service>,
+    project: &Arc<LoadedProject>,
+    task: TaskId,
+    resume: Option<RunId>,
+    stop: watch::Receiver<bool>,
+    set_live: impl FnOnce(&RunId),
+) -> Result<()> {
+    let snapshot = load(project).await?;
+    let (_, item) =
+        find(&snapshot.tasks, |item| item.id == task).context("the task file is gone")?;
+    let known = resume.and_then(|id| snapshot.runs.iter().find(|run| run.run == id));
+    let (recorder, past, id, working) = if let Some(summary) = known {
+        let (recorder, lines) = runs::reopen(service, project, summary)?;
+        let working = summary.state == RunState::Working;
+        (recorder, Past::new(&lines), summary.run.clone(), working)
+    } else {
+        let id = runs::new_id("r")?;
+        let recorder = runs::record(service, project, id.clone(), false)?;
+        (recorder, Past::new(&[]), id, true)
+    };
+    set_live(&id);
+    let mut worker = Worker {
+        service,
+        project,
+        task,
+        label: format!("{} {task}", department(item.department)),
+        title: item.title.clone(),
+        branch: task_branch(&task.to_string(), id.as_str()),
+        run: id,
+        recorder,
+        past,
+        begun: known.is_some(),
+        working,
+        lost: 0,
+        stop,
+    };
+    if let Err(error) = worker.go().await {
+        tracing::warn!(project = project.id.as_str(), run = %worker.run, ?error, "a run failed");
+        worker.fail(format!("{error:#}"))?;
+    }
+    worker.save_records("Update the plan").await;
+    Ok(())
+}
+
+async fn load(project: &LoadedProject) -> Result<ProjectSnapshot> {
+    let root = project.root.clone();
+    Ok(tokio::task::spawn_blocking(move || jg_store::load_project(&root)).await??)
+}
+
+/// "Code", as in the messages of the commits.
+fn department(department: Department) -> String {
+    let word = department.as_str();
+    let (first, rest) = word.split_at(1);
+    format!("{}{rest}", first.to_uppercase())
+}
+
+impl Worker<'_> {
+    async fn go(&mut self) -> Result<()> {
+        self.set_up().await?;
+        loop {
+            let next = std::mem::replace(&mut self.past.next, Next::Work);
+            let goes_on = if next == Next::Check {
+                self.check().await?
+            } else {
+                self.session(next).await?
+            };
+            if !goes_on {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The task is active, and the work folder has its branch.
+    async fn set_up(&mut self) -> Result<()> {
+        let project = self.project;
+        let _main = project.work.main.lock().await;
+        let new = !self.begun;
+        let (task, branch) = (self.task, self.branch.clone());
+        let message = self.message("Save the work");
+        self.blocking(move |project| {
+            set_status(project, task, TaskStatus::Active).map_err(anyhow::Error::msg)?;
+            let repo = Repo::open(&project.root)?;
+            repo.commit_records("Update the plan")?;
+            if let Some(parent) = project.work.folder.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let work = repo.work_folder(&project.work.folder)?;
+            if new {
+                work.start_task(&branch)
+            } else {
+                work.resume_task(&branch, &message)
+            }
+        })
+        .await
+    }
+
+    async fn blocking<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Arc<LoadedProject>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let project = Arc::clone(self.project);
+        tokio::task::spawn_blocking(move || work(&project)).await?
+    }
+
+    fn message(&self, text: &str) -> String {
+        work_message(&self.label, text, self.run.as_str())
+    }
+
+    /// One session of the agent. False when the run stops here.
+    async fn session(&mut self, next: Next) -> Result<bool> {
+        let snapshot = load(self.project).await?;
+        let temp = tempfile::Builder::new().prefix("jg-").tempdir()?;
+        let folder = temp.path().canonicalize()?;
+        let (sender, mut requests) = mpsc::unbounded_channel();
+        let socket = AgentSocket::open(
+            &folder.join("s"),
+            Run {
+                project: Arc::clone(self.project),
+                role: Role::Worker,
+                task: Some(self.task),
+                work_folder: Some(WorkFolder {
+                    path: self.project.work.folder.clone(),
+                    label: self.label.clone(),
+                    run: self.run.clone(),
+                }),
+                secrets: Arc::clone(&self.service.secrets),
+                requests: sender,
+            },
+        )?;
+        let spec = self.spec(&snapshot, &next, folder, &socket)?;
+        self.set_working(None)?;
+
+        let mut session = Session::start(&spec).await?;
+        let mut ended = (Outcome::Failed, None);
+        let mut greeted = false;
+        let mut stopped = None;
+        let mut asked = None;
+        let mut questions = Vec::new();
+        let mut closed = false;
+        loop {
+            tokio::select! {
+                event = session.next() => match event {
+                    None => break,
+                    Some(Event::RunEnded { outcome, reason }) => ended = (outcome, reason),
+                    Some(event) => {
+                        greeted |= matches!(event, Event::RunStarted { .. });
+                        self.hear(event)?;
+                    }
+                },
+                Some(request) = requests.recv() => match request {
+                    Request::WriteAccess { path, reason } => {
+                        asked = Some((path, reason));
+                        session.stop(Outcome::Paused).await;
+                    }
+                    Request::Question { text } => questions.push(text),
+                    Request::TaskClosed => closed = true,
+                },
+                stop = self.stopped(), if stopped.is_none() => {
+                    stopped = Some(stop);
+                    session.stop(Outcome::Paused).await;
+                }
+            }
+        }
+        session.end().await;
+        drop(socket);
+        self.recorder.end_turn()?;
+        self.save_work().await?;
+
+        if let Some((path, reason)) = asked {
+            let ask = Ask {
+                id: format!("write-{}", &runs::new_id("a")?.as_str()[2..]),
+                kind: AskKind::WriteAccess,
+                summary: reason,
+                paths: vec![path],
+            };
+            return self.ask(ask);
+        }
+        if let Some(stop) = stopped {
+            return self.pause(stop);
+        }
+        match ended {
+            (Outcome::Paused, _) => {
+                self.state(StateKind::Paused, Some(LIMIT_REASON))?;
+                self.end(Outcome::Paused, None)
+            }
+            (Outcome::Done, _) if closed => {
+                self.past.next = Next::Check;
+                Ok(true)
+            }
+            (Outcome::Done, _) if !questions.is_empty() => self.wait_for(&questions).await,
+            (Outcome::Done, _) => self.try_again(
+                "the worker stopped before the task was done",
+                Next::Tell(
+                    "You ended your turn, but the task is not closed. If it is done, call \
+                     `close_task`. If something is missing, finish it. If you cannot, say why in \
+                     the task and stop."
+                        .to_owned(),
+                ),
+            ),
+            (_, reason) => {
+                if !greeted {
+                    // The CLI does not have the session any more, for example.
+                    self.past.session = None;
+                }
+                let reason = reason.unwrap_or_else(|| "the agent tool failed".to_owned());
+                self.try_again(&reason, next)
+            }
+        }
+    }
+
+    /// Records an event of the agent.
+    fn hear(&mut self, event: Event) -> Result<()> {
+        let event = match event {
+            Event::RunStarted { ref session, .. } => {
+                if self.begun && *session == self.past.session {
+                    return Ok(());
+                }
+                self.past.session.clone_from(session);
+                self.begun = true;
+                event
+            }
+            Event::RateLimited { until, source } => {
+                let until = until.unwrap_or_else(|| OffsetDateTime::now_utc() + LIMIT_WAIT);
+                self.service.set_limit(Some(until));
+                Event::RateLimited {
+                    until: Some(until),
+                    source,
+                }
+            }
+            event => event,
+        };
+        Ok(self.recorder.record(event)?)
+    }
+
+    /// Returns when the director stops this run, or quits the app.
+    async fn stopped(&self) -> Stop {
+        let mut stop = self.stop.clone();
+        let director = async {
+            if stop.wait_for(|stop| *stop).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            () = director => Stop::Director,
+            () = self.service.quit() => Stop::Quit,
+        }
+    }
+
+    /// The check of the service, and then the way into the game. False when the run stops here.
+    async fn check(&mut self) -> Result<bool> {
+        self.set_working(None)?;
+        self.past.checks += 1;
+        let call_id = runs::check_call(self.past.checks);
+        self.recorder.record(Event::ToolCall {
+            tool: runs::CHECK.to_owned(),
+            summary: "Jam Goblin checks the work".to_owned(),
+            call_id: call_id.clone(),
+        })?;
+        let result = |ok: bool, summary: String| Event::ToolResult {
+            call_id: call_id.clone(),
+            ok,
+            summary,
+        };
+        let project = self.project;
+        let main = project.work.main.lock().await;
+        for _ in 0..LANDINGS {
+            let answers = self.past.answers.clone();
+            let prepared = self.on_branch(move |branch| branch.prepare(&answers));
+            let (at, changed) = match prepared.await? {
+                Prepared::Ready { main, changed } => (main, changed),
+                Prepared::Ask(ask) => return self.ask(ask),
+                Prepared::Fix(problem) => {
+                    self.recorder.record(result(false, problem.clone()))?;
+                    return self.checked(problem);
+                }
+            };
+            if changed {
+                let temp = tempfile::tempdir()?;
+                let engine = self.engine(temp.path().to_path_buf());
+                let checked = tokio::select! {
+                    checked = engine.check(&|_| {}) => checked,
+                    stop = self.stopped() => return self.pause(stop),
+                };
+                match checked {
+                    Ok(()) => {}
+                    Err(Failure::Game { stage, output }) => {
+                        let problem = format!("The {stage} check failed:\n\n{output}");
+                        self.recorder.record(result(false, problem.clone()))?;
+                        return self.checked(problem);
+                    }
+                    Err(Failure::Engine(error)) => return Err(error),
+                }
+            }
+            match self.on_branch(move |branch| branch.land(&at)).await? {
+                Landed::Moved => {}
+                Landed::Blocked(paths) => anyhow::bail!(
+                    "Your edits to these files are not saved in the game yet: {}. Save them with \
+                     git, then resume this work",
+                    paths.join(", ")
+                ),
+                Landed::Done => {
+                    self.recorder.record(result(true, "Passed".to_owned()))?;
+                    self.end(Outcome::Done, None)?;
+                    self.finish(changed, main).await?;
+                    return Ok(false);
+                }
+            }
+        }
+        anyhow::bail!("the game changed again and again during the check")
+    }
+
+    /// Runs git work for this run's branch.
+    async fn on_branch<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Branch<'_>) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let (name, label, run) = (self.branch.clone(), self.label.clone(), self.run.clone());
+        self.blocking(move |project| {
+            let (repo, git) = open(project)?;
+            work(&Branch {
+                repo: &repo,
+                work: &git,
+                folder: &project.work.folder,
+                root: &project.root,
+                name: &name,
+                label: &label,
+                run: &run,
+            })
+        })
+        .await
+    }
+
+    fn engine(&self, temp: PathBuf) -> Engine {
+        Engine {
+            tools: self.service.toolchain.tools(),
+            root: self.project.work.folder.clone(),
+            build: self.project.work.build.clone(),
+            temp,
+            denied: self.service.secret_paths.clone(),
+        }
+    }
+
+    /// A failed check goes back to the same session once.
+    fn checked(&mut self, problem: String) -> Result<bool> {
+        self.past.failures += 1;
+        if self.past.failures >= TRIES {
+            return self.end(Outcome::Failed, Some(problem));
+        }
+        self.past.next = Next::Tell(problem);
+        Ok(true)
+    }
+
+    /// The work is in the game: closes the task, takes the picture and starts the web build.
+    async fn finish(&self, changed: bool, main: tokio::sync::MutexGuard<'_, ()>) -> Result<()> {
+        let task = self.task;
+        let message = format!("Finish {}: {}", self.task, self.title);
+        self.blocking(move |project| {
+            set_status(project, task, TaskStatus::Done).map_err(anyhow::Error::msg)?;
+            project.tidy_rights()?;
+            Repo::open(&project.root)?.commit_records(&message)?;
+            Ok(())
+        })
+        .await?;
+        drop(main);
+        if changed {
+            builds::start_web_build(self.service, self.project);
+            // Without a new picture the studio shows the last one.
+            if let Err(error) = self.take_picture().await {
+                tracing::warn!(?error, "no picture of the game");
+            }
+        }
+        Ok(())
+    }
+
+    async fn take_picture(&self) -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let folder = temp.path().canonicalize()?;
+        let picture = folder.join("preview.png");
+        let engine = self.engine(folder);
+        let shot = engine.screenshot(PREVIEW_SCENE, PREVIEW_SIZE, &picture, &|_| {});
+        tokio::select! {
+            shot = shot => shot.map_err(|failure| match failure {
+                Failure::Game { output, .. } => anyhow::anyhow!(output),
+                Failure::Engine(error) => error,
+            })?,
+            () = self.service.quit() => return Ok(()),
+        }
+        // A rename, so nothing reads half a picture.
+        let target = self.project.root.join(GAME_PREVIEW);
+        let new = target.with_extension("new");
+        tokio::fs::copy(&picture, &new).await?;
+        tokio::fs::rename(&new, &target).await?;
+        Ok(())
+    }
+
+    /// Commits what the agent left in the work folder.
+    async fn save_work(&self) -> Result<()> {
+        let message = self.message("Save the work");
+        self.blocking(move |project| open(project)?.1.checkpoint(&message).map(drop))
+            .await
+    }
+
+    /// Commits the tasks and decisions, and saves the run logs on their branch.
+    async fn save_records(&self, message: &'static str) {
+        save_records(self.project, message).await;
+    }
+
+    fn state(&mut self, state: StateKind, reason: Option<&str>) -> Result<()> {
+        self.working = state == StateKind::Working;
+        Ok(self.recorder.record(Event::State {
+            state,
+            reason: reason.map(str::to_owned),
+            decision: None,
+        })?)
+    }
+
+    /// A new run works from its first line, so only a run that stopped needs to say it.
+    fn set_working(&mut self, reason: Option<&str>) -> Result<()> {
+        if self.working && reason.is_none() {
+            return Ok(());
+        }
+        self.state(StateKind::Working, reason)
+    }
+
+    fn end(&mut self, outcome: Outcome, reason: Option<String>) -> Result<bool> {
+        self.recorder.record(Event::RunEnded { outcome, reason })?;
+        Ok(false)
+    }
+
+    fn pause(&mut self, stop: Stop) -> Result<bool> {
+        match stop {
+            Stop::Quit => self.end(Outcome::Paused, Some(QUIT_REASON.to_owned())),
+            // Cancelled and then paused: the scheduler leaves it until the director resumes it.
+            Stop::Director => {
+                self.end(Outcome::Cancelled, None)?;
+                self.state(StateKind::Paused, Some("You stopped it"))?;
+                Ok(false)
+            }
+        }
+    }
+
+    fn ask(&mut self, ask: Ask) -> Result<bool> {
+        let reason = match ask.kind {
+            AskKind::WriteAccess => "It asks to write outside its folder",
+            AskKind::NewDependencies => "It asks to use new outside code",
+            AskKind::DeletedFiles => "It asks to delete files",
+        };
+        self.recorder.record(Event::Ask {
+            ask: ask.id,
+            ask_kind: ask.kind,
+            summary: ask.summary,
+            paths: ask.paths,
+        })?;
+        self.state(StateKind::Paused, Some(reason))?;
+        self.end(Outcome::Paused, None)
+    }
+
+    /// The questions become open decisions, and the task waits for them. The producer brings
+    /// them to the director.
+    async fn wait_for(&mut self, questions: &[String]) -> Result<bool> {
+        let mut first = None;
+        for question in questions {
+            let (task, text) = (self.task, question.clone());
+            let asked = self.blocking(move |project| {
+                ask_question(project, task, &text).map_err(anyhow::Error::msg)
+            });
+            let decision = asked.await?;
+            first.get_or_insert(decision);
+            producer::hear(
+                self.service,
+                self.project,
+                &format!(
+                    "The worker on task {}, \"{}\", needs a decision from the director. It is \
+                     decision {decision}, with no options yet:\n\n{question}\n\nGive it options \
+                     with `propose_decision`, or ask the director in the chat.",
+                    self.task, self.title
+                ),
+            );
+        }
+        self.working = false;
+        self.recorder.record(Event::State {
+            state: StateKind::Waiting,
+            reason: None,
+            decision: first,
+        })?;
+        Ok(false)
+    }
+
+    /// Once more, then the director sees the reason.
+    fn try_again(&mut self, reason: &str, next: Next) -> Result<bool> {
+        self.lost += 1;
+        if self.lost >= TRIES {
+            anyhow::bail!("{reason}");
+        }
+        self.set_working(Some(&format!("It tries again: {reason}")))?;
+        self.past.next = next;
+        Ok(true)
+    }
+
+    fn fail(&mut self, reason: String) -> Result<()> {
+        if !self.begun {
+            // The run never started, but its log must name the task.
+            let found = self.service.runtimes.iter();
+            let version = found
+                .filter(|found| found.runtime == CLAUDE_CODE)
+                .find_map(|found| found.version.clone());
+            self.recorder.record(Event::RunStarted {
+                task: Some(self.task),
+                role: Role::Worker,
+                runtime: CLAUDE_CODE.to_owned(),
+                runtime_version: version.unwrap_or_default(),
+                model: String::new(),
+                effort: None,
+                session: None,
+            })?;
+        }
+        self.end(Outcome::Failed, Some(reason)).map(drop)
+    }
+
+    fn spec(
+        &self,
+        snapshot: &ProjectSnapshot,
+        next: &Next,
+        temp: PathBuf,
+        socket: &AgentSocket,
+    ) -> Result<SessionSpec> {
+        let project = self.project;
+        let program = self.service.program(CLAUDE_CODE).context("no agent tool")?;
+        let tools = self.service.toolchain.tools();
+        let work = &project.work;
+        std::fs::create_dir_all(&work.build)?;
+        let (_, task) =
+            find(&snapshot.tasks, |item| item.id == self.task).context("the task file is gone")?;
+
+        let mut writable = vec![
+            work.folder.clone(),
+            work.build.clone(),
+            temp.clone(),
+            tools.cargo_home.join("registry"),
+            tools.cargo_home.join("git"),
+        ];
+        writable.extend(self.past.allowed.iter().map(|p| PathBuf::from(p.as_str())));
+        let mut denied = self.service.secret_paths.clone();
+        denied.extend([".env", "game/.env"].map(|name| project.root.join(name)));
+        let mut path = vec![tools.cargo_home.join("bin")];
+        path.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        let cache = temp.join("cache");
+        let env: Vec<(String, OsString)> = [
+            ("PATH", std::env::join_paths(path)?),
+            ("RUSTUP_HOME", tools.rustup_home.into_os_string()),
+            ("CARGO_HOME", tools.cargo_home.into_os_string()),
+            ("CARGO_TARGET_DIR", work.build.clone().into_os_string()),
+            ("CARGO_TERM_COLOR", "never".into()),
+            ("XDG_CACHE_HOME", cache.join("xdg").into_os_string()),
+            ("npm_config_cache", cache.join("npm").into_os_string()),
+            ("PIP_CACHE_DIR", cache.join("pip").into_os_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect();
+        Ok(SessionSpec {
+            program: program.to_path_buf(),
+            role: Role::Worker,
+            task: Some(self.task),
+            folder: work.folder.clone(),
+            instructions: instructions(task, snapshot),
+            prompt: self.prompt(next, snapshot),
+            model: None,
+            effort: None,
+            resume: self.past.session.clone(),
+            tools: Tools {
+                program: producer::shim()?,
+                socket: socket.name.to_string(),
+                token: socket.token.clone(),
+            },
+            env,
+            sandbox: SandboxSpec {
+                writable,
+                // The records too: only the service writes them.
+                read_only: vec![
+                    work.folder.join(".git"),
+                    project.root.join(".git"),
+                    project.root.join(".jamgoblin"),
+                    project.root.join("jamgoblin.toml"),
+                ],
+                denied,
+                marker: temp.join("run-marker"),
+                allow_gpu: true,
+            },
+            temp,
+        })
+    }
+
+    fn prompt(&self, next: &Next, snapshot: &ProjectSnapshot) -> String {
+        let said = match next {
+            Next::Tell(text) => format!("{text}\n\nCall `close_task` when the task is done."),
+            Next::Decided(id) => runs::decided(snapshot, *id),
+            Next::Work | Next::Check => String::new(),
+        };
+        match (&self.past.session, self.begun) {
+            (_, false) => "Do the task at the end of your instructions.".to_owned(),
+            (Some(_), true) if said.is_empty() => {
+                "Your session was cut off. Look at what is there, and go on with the task."
+                    .to_owned()
+            }
+            (Some(_), true) => said,
+            // The work is there, but the agent does not remember it.
+            (None, true) => format!(
+                "An earlier session began the task at the end of your instructions, and its work \
+                 is in the folder. Read the work log of the task and `git diff main`, and go on.\n\
+                 \n{said}"
+            ),
+        }
+    }
+}
+
+fn open(project: &LoadedProject) -> Result<(Repo, Git)> {
+    let repo = Repo::open(&project.root)?;
+    let work = repo.work_folder(&project.work.folder)?;
+    Ok((repo, work))
+}
+
+/// The role, the rules, what the director decided, and the task.
+fn instructions(task: &Task, snapshot: &ProjectSnapshot) -> String {
+    let pack: toml::Table = PACK.parse().unwrap_or_default();
+    let makes = pack["departments"][task.department.as_str()].as_str();
+    let decided: String = snapshot
+        .decisions
+        .iter()
+        .filter_map(Entry::ok)
+        .filter_map(|decision| {
+            let choice = decision.choice.as_ref()?;
+            let chosen = decision.options.iter().find(|o| o.label == *choice);
+            let about = chosen.map_or("", |option| option.description.as_str());
+            Some(format!("- {}: {choice}. {about}\n", decision.title))
+        })
+        .collect();
+    format!(
+        "{}\n# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
+         # Your task\n\n{}",
+        INSTRUCTIONS.join("\n"),
+        department(task.department),
+        makes.unwrap_or_default(),
+        write_task(task)
+    )
+}
+
+/// Commits the tasks and decisions on `main`, and the run logs on their branch. A problem here
+/// loses nothing: the files stay, and the next time saves them.
+pub async fn save_records(project: &Arc<LoadedProject>, message: &'static str) {
+    // During a merge the commit waits: the merge makes one itself.
+    let main = project.work.main.try_lock();
+    let commit = main.is_ok();
+    let saved = Arc::clone(project);
+    let result = tokio::task::spawn_blocking(move || -> Result<()> {
+        // A folder with no git of its own is a demo or a copy.
+        if !saved.root.join(".git").exists() {
+            return Ok(());
+        }
+        let repo = Repo::open(&saved.root)?;
+        if commit {
+            repo.commit_records(message)?;
+        }
+        repo.save_runs("Save the run logs").map(drop)
+    })
+    .await;
+    drop(main);
+    if !matches!(result, Ok(Ok(()))) {
+        tracing::warn!(
+            project = project.id.as_str(),
+            ?result,
+            "cannot save the records"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_instructions_end_with_the_task() {
+        let home = tempfile::tempdir().unwrap();
+        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let mut snapshot = jg_store::load_project(&root).unwrap();
+        if let Ok(decision) = &mut snapshot.decisions[0].parsed {
+            decision.choice = Some("Make this game".into());
+            decision.options = vec![jg_domain::decision::DecisionOption {
+                label: "Make this game".into(),
+                description: "A knight of moss.".into(),
+            }];
+        }
+        let today = OffsetDateTime::now_utc().date();
+        let task = Task {
+            id: TaskId(3),
+            title: "The core loop".into(),
+            status: TaskStatus::Active,
+            department: Department::Code,
+            milestone: "First playable".into(),
+            depends_on: Vec::new(),
+            reviews: Vec::new(),
+            created: today,
+            updated: today,
+            body: "Jump on moss.\n".into(),
+        };
+        let text = instructions(&task, &snapshot);
+        assert!(text.starts_with("# You are a worker"));
+        assert!(text.contains("\nCode: Writes the game in Rust"), "{text}");
+        assert!(text.contains(": Make this game. A knight of moss.\n"));
+        assert!(text.ends_with("Jump on moss.\n"));
+        let pack: toml::Table = PACK.parse().unwrap();
+        for department in ["producer", "art", "audio", "story", "code", "qa"] {
+            assert!(pack["departments"][department].is_str());
+        }
+        assert_eq!(super::department(Department::Qa), "Qa");
+    }
+}

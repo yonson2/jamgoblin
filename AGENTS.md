@@ -80,6 +80,8 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
 - Agents (`agent_socket.rs`, `tools.rs`): each run has its own socket and random session token, and that socket takes only the `jg` tools. The run sandbox denies the service's socket. `jamgoblin-mcp` reads `JAMGOBLIN_SESSION_SOCKET` and `JAMGOBLIN_SESSION_TOKEN`, which the driver sets.
 - Producer (`producer.rs`): `SendChat` and `Decide` start a producer turn on the user's own agent CLI. Tests use the fake CLI, which prints a recorded turn (`fixtures/_transcripts/`).
+- Workers (`scheduler.rs`, `worker.rs`, `runs.rs`, `merge.rs`): one run at a time per game. The scheduler keeps no state: what a run does next comes from its log. The service checks the work, merges it into `main` and builds the game. In `<data>`: `worktrees/<id>/worker/`, `builds/<id>/worker/` and `games/<id>` (agents may work on this game here). `tests/protocol/worker.rs` runs whole worker runs with a fake CLI and a fake Rust.
+- Presence (`lifecycle.rs`): new runs start only while an app is connected. `PauseAll` pauses the runs, and the service then exits. A release build of the app starts the service from `<versions>/<build>/`; a debug build starts it from its own folder.
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
 ## GPUI source

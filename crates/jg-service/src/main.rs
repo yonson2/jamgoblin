@@ -2,17 +2,17 @@
 
 mod agent_socket;
 mod builds;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the scheduler uses the rest from step 8")
-)]
 mod git;
+mod lifecycle;
+mod merge;
 mod new_game;
 mod producer;
 mod projects;
 mod recorder;
 mod replay;
+mod runs;
 mod runtime;
+mod scheduler;
 mod secret_paths;
 mod session;
 mod socket;
@@ -22,18 +22,21 @@ mod tokens;
 mod toolchain;
 mod tools;
 mod watch;
+mod worker;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
 use clap::Parser;
+use jg_domain::common::DateTime;
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::{BUILD, PushEvent};
 use tokio::sync::{broadcast, watch as state};
 
+use crate::lifecycle::Presence;
 use crate::projects::Projects;
 use crate::recorder::Secrets;
 use crate::runtime::Found;
@@ -63,7 +66,9 @@ pub struct Service {
     pub pushes: broadcast::Sender<PushEvent>,
     /// What no command of a game or an agent can read.
     pub secret_paths: Vec<PathBuf>,
-    clients: state::Sender<usize>,
+    presence: state::Sender<Presence>,
+    /// When the subscription's limit ends.
+    limit: Mutex<Option<DateTime>>,
 }
 
 impl Service {
@@ -75,20 +80,6 @@ impl Service {
             .program
             .as_deref()
     }
-
-    /// Counts one client until the guard drops.
-    pub fn client(self: &Arc<Self>) -> ClientGuard {
-        self.clients.send_modify(|n| *n += 1);
-        ClientGuard(Arc::clone(self))
-    }
-}
-
-pub struct ClientGuard(Arc<Service>);
-
-impl Drop for ClientGuard {
-    fn drop(&mut self) {
-        self.0.clients.send_modify(|n| *n -= 1);
-    }
 }
 
 struct Config {
@@ -99,6 +90,7 @@ struct Config {
     codex_path: Option<OsString>,
     rustup_init: Option<OsString>,
     data: PathBuf,
+    versions: PathBuf,
     secret_paths: Vec<PathBuf>,
     idle_exit: Duration,
 }
@@ -135,6 +127,7 @@ fn main() -> anyhow::Result<()> {
         rustup_init,
         secret_paths: secret_paths::list(&folders),
         data: folders.data.clone(),
+        versions: folders.versions.clone(),
         idle_exit: Duration::from_secs(idle_secs),
     };
     tokio::runtime::Builder::new_multi_thread()
@@ -171,13 +164,15 @@ async fn run(config: Config) -> anyhow::Result<()> {
     let director_token = tokens::write_director_token(&config.token_path)
         .with_context(|| format!("cannot write {}", config.token_path.display()))?;
     tracing::info!(socket = %config.socket, build = BUILD, replay = ?config.replay, "service started");
+    let program = std::env::current_exe();
+    let _version = program.map(|program| lifecycle::hold_version(&program, &config.versions));
 
     let runtimes = vec![
         runtime::check(&runtime::CLAUDE_CODE, config.claude_path).await,
         runtime::check(&runtime::CODEX, config.codex_path).await,
     ];
     tracing::info!(?runtimes, "agent tool check");
-    let (clients, idle) = state::channel(0);
+    let (presence, idle) = state::channel(Presence::default());
     let (pushes, _) = broadcast::channel(PUSHES);
     let toolchain = Arc::new(Toolchain::new(
         &config.data,
@@ -192,11 +187,12 @@ async fn run(config: Config) -> anyhow::Result<()> {
         director_token,
         toolchain: Arc::clone(&toolchain),
         pushes,
-        clients,
+        presence,
+        limit: Mutex::default(),
     });
     tokio::spawn(async move { toolchain.check().await });
 
-    let idle_exit = idle_exit(idle, config.idle_exit);
+    let idle_exit = lifecycle::idle_exit(idle, config.idle_exit);
     tokio::pin!(idle_exit);
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -222,19 +218,6 @@ async fn run(config: Config) -> anyhow::Result<()> {
     socket::cleanup(&config.socket);
     tokens::remove_director_token(&config.token_path, &service.director_token);
     Ok(())
-}
-
-/// Returns when there has been no client for `after`.
-async fn idle_exit(mut clients: state::Receiver<usize>, after: Duration) {
-    loop {
-        if clients.wait_for(|&n| n == 0).await.is_err() {
-            return;
-        }
-        tokio::select! {
-            () = tokio::time::sleep(after) => return,
-            changed = clients.wait_for(|&n| n > 0) => if changed.is_err() { return },
-        }
-    }
 }
 
 #[cfg(unix)]

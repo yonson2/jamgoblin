@@ -79,7 +79,11 @@ async fn start_in(home: PathBuf, setup: impl FnOnce(&mut Command)) -> Service {
     setup(&mut command);
     let child = command.spawn().unwrap();
     let started = Instant::now();
-    while Stream::connect(name(&socket)).await.is_err() {
+    // The service opens its socket first, and then writes the token.
+    let token = director_token_path(&Folders::new(Some(home.clone())), &socket);
+    while !std::fs::read_to_string(&token).is_ok_and(|token| !token.is_empty())
+        || Stream::connect(name(&socket)).await.is_err()
+    {
         assert!(started.elapsed() < WAIT, "the service did not start");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -825,20 +829,23 @@ touch "$bin/wasm-bindgen-0.2.130/wasm-bindgen" "$bin/binaryen-134.a/bin/wasm-opt
 "#;
 
 #[cfg(unix)]
-#[tokio::test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one story, from the click to the installed files"
-)]
-async fn install_runs_rustup_init_in_jam_goblins_folders() {
+fn program(folder: &Path, name: &str, text: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
 
+    let file = folder.join(name);
+    std::fs::create_dir_all(folder).unwrap();
+    std::fs::write(&file, text).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    file
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn install_runs_rustup_init_in_jam_goblins_folders() {
     use jg_protocol::toolchain::{InstallStep, StepState};
 
     let tools = tempfile::tempdir().unwrap();
-    let rustup_init = tools.path().join("rustup-init");
-    std::fs::write(&rustup_init, FAKE_RUSTUP_INIT).unwrap();
-    std::fs::set_permissions(&rustup_init, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rustup_init = program(tools.path(), "rustup-init", FAKE_RUSTUP_INIT);
     let service = start_with(|command| {
         command.env("JAMGOBLIN_RUSTUP_INIT", &rustup_init);
     })
@@ -978,11 +985,23 @@ async fn a_new_game_is_made_and_opened() {
     }
 }
 
-/// The run events until the chat turn of the director's `said` has ended.
-async fn chat_turn(client: &mut Client, said: &str) -> Vec<(Option<u32>, Event)> {
+/// Sends the command. Returns the run events until the chat turn of the director's `said` has ended.
+async fn chat_turn(
+    client: &mut Client,
+    command: CommandBody,
+    said: &str,
+) -> Vec<(Option<u32>, Event)> {
+    let mut pushed = Vec::new();
+    let reply = client.command_with(command, &mut pushed).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    let mut pushed = pushed.into_iter();
     let mut events = Vec::new();
     loop {
-        if let PushEvent::RunEvent { index, line, .. } = client.push().await {
+        let push = match pushed.next() {
+            Some(push) => push,
+            None => client.push().await,
+        };
+        if let PushEvent::RunEvent { index, line, .. } = push {
             let ended = matches!(line.event, Event::RunEnded { .. });
             events.push((index, line.event));
             if ended {
@@ -1013,8 +1032,7 @@ async fn the_producer_answers_in_the_chat_and_hears_decisions() {
         project: project.clone(),
         text: "  Hello, Pec ".to_owned(),
     };
-    assert_eq!(client.command(chat).await, ReplyResult::Ok(ReplyBody::Done));
-    let events = chat_turn(&mut client, "Hello, Pec").await;
+    let events = chat_turn(&mut client, chat, "Hello, Pec").await;
     let kinds: Vec<_> = events
         .iter()
         .filter(|(index, _)| index.is_some())
@@ -1049,10 +1067,8 @@ async fn the_producer_answers_in_the_chat_and_hears_decisions() {
         choice: choice.to_owned(),
     };
     let choice = &waiting.options[0].label;
-    let reply = client.command(decide(choice)).await;
-    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
     let said = format!("{}: {choice}", waiting.title);
-    chat_turn(&mut client, &said).await;
+    chat_turn(&mut client, decide(choice), &said).await;
     assert!(is_rejected(&client.command(decide(choice)).await));
 
     // A new client gets the lines that the service wrote itself.
@@ -1174,7 +1190,7 @@ async fn a_new_game_builds_with_a_real_toolchain() {
     let folder = loop {
         if let PushEvent::WebBuild { build, .. } = client.slow_push().await {
             match build {
-                WebBuild::Ready { folder } => break folder,
+                WebBuild::Ready { folder, .. } => break folder,
                 WebBuild::Failed { reason } => panic!("{reason}"),
                 WebBuild::Building { line } => println!("{}", line.unwrap_or_default()),
             }
@@ -1196,3 +1212,7 @@ async fn a_new_game_builds_with_a_real_toolchain() {
         .any(|part| part == path.as_bytes());
     assert!(!leaks, "the export holds {path}");
 }
+
+#[cfg(unix)]
+#[path = "protocol/worker.rs"]
+mod worker;

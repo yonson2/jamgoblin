@@ -2,20 +2,22 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File, TryLockError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 
-use jg_domain::asset::artwork_asset;
+use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
 use jg_domain::common::{ProjectId, RelPath};
 use jg_domain::project::ProjectConfig;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, replay_start};
-use jg_protocol::{MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult, WebBuild};
+use jg_protocol::{GAME_IN_USE, MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult, WebBuild};
 use jg_store::StoreError;
 use tokio::sync::broadcast;
 
 use crate::builds::{self, WebFolders};
+use crate::git::Repo;
 use crate::producer::Producer;
 use crate::recorder::OwnWrites;
+use crate::scheduler::Work;
 use crate::watch::Watcher;
 
 /// Enough for a burst of replay events. A slower client gets `Lagged`, then a fresh snapshot.
@@ -39,6 +41,7 @@ pub struct LoadedProject {
     pub web_folders: WebFolders,
     web_build: Mutex<Option<WebBuild>>,
     pub producer: Mutex<Producer>,
+    pub work: Work,
     replay: Option<f64>,
     replay_started: Once,
     /// Held while the project is open, so an older service that still runs never writes to it too.
@@ -88,6 +91,7 @@ impl Projects {
     pub async fn open(&self, path: PathBuf) -> ReplyResult {
         let loaded = tokio::task::spawn_blocking(move || {
             let root = path.canonicalize().map_err(StoreError::from)?;
+            restore_logs(&root);
             let snapshot = jg_store::load_project(&root)?;
             Ok::<_, StoreError>((root, snapshot))
         })
@@ -105,9 +109,8 @@ impl Projects {
                 Err(result) => return result,
             };
             tracing::info!(project = id.as_str(), root = %root.display(), "project opened");
-            let folders = WebFolders::new(&self.data, &id);
             let project =
-                LoadedProject::new(id.clone(), root, snapshot, self.replay, folders, lock);
+                LoadedProject::new(id.clone(), root, snapshot, self.replay, &self.data, lock);
             open.insert(id.clone(), project);
         }
         ReplyResult::Ok(ReplyBody::Opened { project: id })
@@ -126,7 +129,7 @@ impl Projects {
             Ok(lock) => match lock.try_lock() {
                 Ok(()) => return Ok(Some(lock)),
                 Err(TryLockError::WouldBlock) => {
-                    return Err(rejected("another Jam Goblin has this game open"));
+                    return Err(rejected(GAME_IN_USE));
                 }
                 Err(TryLockError::Error(error)) => error,
             },
@@ -144,9 +147,11 @@ impl LoadedProject {
         root: PathBuf,
         snapshot: ProjectSnapshot,
         replay: Option<f64>,
-        web_folders: WebFolders,
+        data: &Path,
         lock: Option<File>,
     ) -> Arc<Self> {
+        let web_folders = WebFolders::new(data, &id);
+        let work = Work::new(data, &id);
         let web_build = builds::last_web_build(&root, &web_folders);
         let (events, _) = broadcast::channel(CHANNEL_CAPACITY);
         let own_writes = OwnWrites::default();
@@ -160,6 +165,7 @@ impl LoadedProject {
             web_folders,
             web_build: Mutex::new(web_build),
             producer: Mutex::default(),
+            work,
             _lock: lock,
             id,
             root,
@@ -266,6 +272,7 @@ impl LoadedProject {
             }
             *current = snapshot;
         }
+        self.work.wake();
         let _ = self.events.send(self.client_snapshot());
     }
 
@@ -324,6 +331,42 @@ impl LoadedProject {
         Ok(answer)
     }
 
+    /// After a task moved or deleted files: the usage-rights record of a moved file follows it, and
+    /// the record of a deleted file goes too (blocking).
+    pub fn tidy_rights(&self) -> Result<(), StoreError> {
+        let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = self.root.join(".jamgoblin/rights");
+        if !folder.is_dir() {
+            return Ok(());
+        }
+        let mut assets = jg_store::load_project(&self.root)?.assets;
+        assets.retain(|asset| asset.rights.is_none());
+        for file in fs::read_dir(&folder)? {
+            let file = file?.path();
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            let path = RelPath::new(format!(".jamgoblin/rights/{name}"));
+            // A file that is not a record is a failed check already.
+            let Ok(mut record) = parse_rights(&path, &fs::read_to_string(&file)?) else {
+                continue;
+            };
+            if self.root.join(record.path.as_str()).exists() {
+                continue;
+            }
+            let moved = assets
+                .iter()
+                .position(|asset| asset.content_hash == record.content_hash);
+            match moved {
+                Some(moved) => {
+                    record.path = assets.remove(moved).media;
+                    jg_store::write_file(&self.root, &path, &write_rights(&record))?;
+                }
+                None => fs::remove_file(&file)?,
+            }
+        }
+        self.reload();
+        Ok(())
+    }
+
     /// Checks the choice against the files on disk now, writes `jamgoblin.toml`, and reloads.
     fn write_artwork(&self, artwork: Option<RelPath>) -> ReplyResult {
         let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -348,6 +391,17 @@ impl LoadedProject {
         }
         self.reload();
         ReplyResult::Ok(ReplyBody::Done)
+    }
+}
+
+/// A fresh clone of a game has its run logs only on their branch (blocking).
+fn restore_logs(root: &Path) {
+    let logs = root.join(".jamgoblin");
+    if !root.join(".git").exists() || logs.join("runs").exists() || logs.join("chat").exists() {
+        return;
+    }
+    if let Err(error) = Repo::open(root).and_then(|repo| repo.restore_runs()) {
+        tracing::warn!(%error, "cannot restore the run logs");
     }
 }
 

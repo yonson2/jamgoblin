@@ -1,0 +1,382 @@
+//! Whole worker runs with a fake agent CLI and a fake toolchain: from a task to a new version of
+//! the game.
+
+use jg_domain::common::{RunId, TaskId};
+use jg_domain::event::{Outcome, Role, StateKind};
+use jg_domain::snapshot::{RunState, RunSummary};
+use jg_domain::task::{Department, Task, TaskStatus, write_task};
+use time::macros::date;
+
+use super::*;
+
+/// The fake Rust also has a `cargo` that "builds" a game. Its tests fail while a file of the game
+/// says "broken".
+const FAKE_TOOLS: &str = r#"
+cat > "$CARGO_HOME/bin/cargo" <<'END'
+#!/bin/sh
+case "$1" in
+  test)
+    if grep -q broken ./*.txt; then echo "it is broken"; exit 1; fi ;;
+  run)
+    if [ "$GAME_SHOT_SCENE" = replay ]; then
+      echo "GAME_STATE step 1200: $(grep "^$GAME_SEED " replay-hashes.txt | cut -d' ' -f2) (x)"
+    else
+      echo picture > "$GAME_SHOT"
+    fi ;;
+esac
+END
+cat > "$bin/wasm-bindgen-0.2.130/wasm-bindgen" <<'END'
+#!/bin/sh
+mkdir -p "$7" && echo wasm > "$7/game_bg.wasm"
+END
+printf '#!/bin/sh\n' > "$bin/binaryen-134.a/bin/wasm-opt"
+chmod +x "$CARGO_HOME/bin/cargo" "$bin/wasm-bindgen-0.2.130/wasm-bindgen" \
+  "$bin/binaryen-134.a/bin/wasm-opt"
+"#;
+
+struct Studio {
+    service: Service,
+    client: Client,
+    project: ProjectId,
+    root: PathBuf,
+    folder: TempDir,
+}
+
+/// A new game with every tool ready, or `None` when this computer cannot run the test.
+async fn studio() -> Option<Studio> {
+    let folder = tempfile::tempdir().unwrap();
+    let tools = folder.path().join("tools");
+    let fake = format!("{FAKE_RUSTUP_INIT}{FAKE_TOOLS}");
+    let rustup_init = program(&tools, "rustup-init", &fake);
+    let fake = include_str!("worker.py").replace("PROTOCOL_VERSION", &PROTOCOL_VERSION.to_string());
+    let claude = program(&tools, "claude", &fake);
+    let service = start_with(|command| {
+        command
+            .env("JAMGOBLIN_RUSTUP_INIT", rustup_init)
+            .env("JAMGOBLIN_CLAUDE_PATH", claude);
+    })
+    .await;
+    let mut client = Client::ready(&service).await;
+    client.toolchain_pushes = true;
+    let mut pushed = Vec::new();
+    client
+        .command_with(CommandBody::CheckToolchain, &mut pushed)
+        .await;
+    let status = client
+        .toolchain_until(&mut pushed, |status| !status.parts.is_empty())
+        .await;
+    let missing = status
+        .parts
+        .iter()
+        .find(|part| part.part != Part::Rust && part.state != PartState::Ready);
+    if let Some(missing) = missing {
+        eprintln!("skipped: {missing:?}");
+        return None;
+    }
+    let install = CommandBody::InstallToolchain {
+        accept_build_tools_licence: false,
+    };
+    client.done(install).await;
+    client
+        .toolchain_until(&mut Vec::new(), |status| {
+            !status.installing && state(status, Part::Rust) == Some(PartState::Ready)
+        })
+        .await;
+    client.toolchain_pushes = false;
+
+    let create = CommandBody::CreateProject {
+        parent: folder.path().to_path_buf(),
+        title: "Moss Knight".to_owned(),
+    };
+    let ReplyResult::Ok(ReplyBody::Created { project, path }) = client.command(create).await else {
+        panic!("no new game");
+    };
+    client.subscribe(&project).await;
+    Some(Studio {
+        service,
+        client,
+        project,
+        root: path,
+        folder,
+    })
+}
+
+impl Client {
+    async fn done(&mut self, body: CommandBody) {
+        let reply = self.command(body).await;
+        assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    }
+}
+
+impl Studio {
+    fn add_task(&self, id: u32, title: &str) {
+        let task = Task {
+            id: TaskId(id),
+            title: title.to_owned(),
+            status: TaskStatus::Open,
+            department: Department::Code,
+            milestone: "First playable".to_owned(),
+            depends_on: Vec::new(),
+            reviews: Vec::new(),
+            created: date!(2026 - 12 - 22),
+            updated: date!(2026 - 12 - 22),
+            body: "## Goal\n\nDo it.\n".to_owned(),
+        };
+        let folder = self.root.join(".jamgoblin/tasks");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{id:04}-t.md")), write_task(&task)).unwrap();
+    }
+
+    fn snapshot(&self) -> ProjectSnapshot {
+        jg_store::load_project(&self.root).unwrap()
+    }
+
+    fn worker(&self, task: u32) -> Option<RunSummary> {
+        let runs = self.snapshot().runs.into_iter();
+        runs.filter(|run| run.role == Role::Worker && run.task == Some(TaskId(task)))
+            .max_by_key(|run| run.started)
+    }
+
+    /// Waits until the files on disk are as they should be.
+    async fn until<T>(&self, what: &str, look: impl Fn(&Self) -> Option<T>) -> T {
+        let started = Instant::now();
+        loop {
+            if let Some(found) = look(self) {
+                return found;
+            }
+            assert!(
+                started.elapsed() < 3 * WAIT,
+                "{what}: {:#?}",
+                self.snapshot().runs
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn until_state(&self, task: u32, state: RunState) -> RunSummary {
+        self.until(&format!("task {task} is not {state:?}"), |studio| {
+            studio.worker(task).filter(|run| run.state == state)
+        })
+        .await
+    }
+
+    fn status(&self, task: u32) -> TaskStatus {
+        let tasks = self.snapshot().tasks;
+        let mut tasks = tasks.iter().filter_map(|entry| entry.ok());
+        tasks.find(|item| item.id == TaskId(task)).unwrap().status
+    }
+
+    async fn until_done(&self, task: u32) {
+        self.until(&format!("task {task} is not done"), |studio| {
+            (studio.status(task) == TaskStatus::Done).then_some(())
+        })
+        .await;
+    }
+
+    fn log(&self, run: &RunId) -> Vec<Event> {
+        let path = jg_store::log_path(&self.root, &LogRef::Run(run.clone())).unwrap();
+        let lines = jg_store::read_lines(&path, 0, u32::MAX).unwrap();
+        lines.into_iter().map(|line| line.event).collect()
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&self.root)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_task_becomes_a_new_version_of_the_game() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Jump");
+    // The first build has the game of the template, so it names no run.
+    let run = loop {
+        if let PushEvent::WebBuild { build, .. } = studio.client.push().await {
+            match build {
+                WebBuild::Ready {
+                    run: Some(run),
+                    folder,
+                } => {
+                    assert!(folder.join("index.html").is_file());
+                    break run;
+                }
+                WebBuild::Failed { reason } => panic!("{reason}"),
+                _ => {}
+            }
+        }
+    };
+    studio.until_done(1).await;
+    assert_eq!(studio.worker(1).unwrap().run, run);
+    let jump = studio.root.join("game/jump.txt");
+    assert_eq!(std::fs::read_to_string(jump).unwrap(), "fixed");
+
+    let checks: Vec<(bool, String)> = studio
+        .log(&run)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::ToolResult {
+                call_id,
+                ok,
+                summary,
+            } if call_id.starts_with("check-") => Some((ok, summary)),
+            _ => None,
+        })
+        .collect();
+    let failed = "The tests check failed:\n\nit is broken".to_owned();
+    assert_eq!(checks, [(false, failed), (true, "Passed".to_owned())]);
+
+    studio
+        .until("no picture", |studio| studio.snapshot().game_preview)
+        .await;
+    studio
+        .until("the logs are not saved", |studio| {
+            let saved = studio.git(&["ls-tree", "-r", "--name-only", "jamgoblin/runs"]);
+            saved.contains(run.as_str()).then_some(())
+        })
+        .await;
+    assert!(
+        studio
+            .git(&["log", "--format=%s", "main"])
+            .starts_with("Finish 0001: Jump\n")
+    );
+    assert_eq!(studio.git(&["status", "--porcelain"]), "");
+}
+
+#[tokio::test]
+async fn a_question_goes_to_the_director_and_the_answer_back() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Ask");
+    studio.add_task(2, "Other");
+    let run = studio.until_state(1, RunState::Waiting).await;
+    // The other task does not wait.
+    studio.until_done(2).await;
+    let decision = run.decision.unwrap();
+    // The producer gives the question its options.
+    studio
+        .until("the question has no options", |studio| {
+            let decisions = studio.snapshot().decisions;
+            let mut decisions = decisions.iter().filter_map(|entry| entry.ok());
+            decisions.find(|item| item.id == decision && item.options.len() == 2)?;
+            Some(())
+        })
+        .await;
+    let decide = CommandBody::Decide {
+        project: studio.project.clone(),
+        decision,
+        choice: "High".to_owned(),
+    };
+    studio.client.done(decide).await;
+    studio.until_done(1).await;
+    assert_eq!(studio.worker(1).unwrap().run, run.run, "the same run");
+    let answer = std::fs::read_to_string(studio.root.join("game/ask.txt")).unwrap();
+    assert_eq!(answer, "high");
+}
+
+#[tokio::test]
+async fn runs_stop_and_go_on() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Wait");
+    let run = studio.until_state(1, RunState::Working).await.run;
+    let project = studio.project.clone();
+    let stop = CommandBody::StopRun {
+        project: project.clone(),
+        run: run.clone(),
+    };
+    studio.client.done(stop.clone()).await;
+    let stopped = studio
+        .until("not stopped", |studio| {
+            studio
+                .worker(1)
+                .filter(|run| run.state == RunState::Paused && run.outcome.is_some())
+        })
+        .await;
+    assert_eq!(stopped.outcome, Some(Outcome::Cancelled));
+    // It waits for the director, and does not start again by itself.
+    studio.add_task(2, "Other");
+    studio.until_done(2).await;
+    assert_eq!(studio.status(1), TaskStatus::Active);
+    assert!(is_rejected(&studio.client.command(stop).await));
+
+    let resume = CommandBody::ResumeRun { project, run };
+    studio.client.done(resume.clone()).await;
+    studio.until_done(1).await;
+    assert!(is_rejected(&studio.client.command(resume).await));
+}
+
+#[tokio::test]
+async fn a_quit_pauses_the_run_and_the_next_start_goes_on() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Wait");
+    let run = studio.until_state(1, RunState::Working).await.run;
+    studio.client.done(CommandBody::PauseAll).await;
+    let Studio {
+        mut service,
+        client,
+        root,
+        folder,
+        ..
+    } = studio;
+    drop(client);
+    // The idle time is a minute, but after a quit the service leaves at once.
+    let started = Instant::now();
+    while service.child.try_wait().unwrap().is_none() {
+        assert!(started.elapsed() < 3 * WAIT, "the service did not exit");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let tools = folder.path().join("tools");
+    let home = service.home.clone();
+    let next = start_in(home, |command| {
+        command.env("JAMGOBLIN_CLAUDE_PATH", tools.join("claude"));
+    })
+    .await;
+    let mut client = Client::ready(&next).await;
+    let project = client.open(&root).await;
+    let studio = Studio {
+        service: next,
+        client,
+        project,
+        root,
+        folder,
+    };
+    studio.until_done(1).await;
+    assert_eq!(studio.worker(1).unwrap().run, run);
+    let states: Vec<Event> = studio
+        .log(&run)
+        .into_iter()
+        .filter(|event| matches!(event, Event::State { .. } | Event::RunEnded { .. }))
+        .collect();
+    assert!(
+        matches!(
+            &states[..],
+            [
+                Event::RunEnded {
+                    outcome: Outcome::Paused,
+                    reason: Some(_)
+                },
+                Event::State {
+                    state: StateKind::Working,
+                    ..
+                },
+                Event::RunEnded {
+                    outcome: Outcome::Done,
+                    ..
+                }
+            ]
+        ),
+        "{states:#?}"
+    );
+    drop(studio.service);
+}

@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
-use jg_domain::event::{Event, EventLine};
+use jg_domain::event::{AskAnswer, Event, EventLine};
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
@@ -66,6 +66,7 @@ async fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debu
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one of each message")]
 async fn every_client_message_round_trips() {
     let p = project();
     let clients = [
@@ -153,6 +154,33 @@ async fn every_client_message_round_trips() {
                 tool: "checkpoint".into(),
                 args: serde_json::json!({ "message": "It jumps" }),
             },
+        },
+        ClientMessage::Command {
+            id: 13,
+            body: CommandBody::AnswerAsk {
+                project: p.clone(),
+                run: "r-art".parse().unwrap(),
+                ask: "a1".into(),
+                answer: AskAnswer::AllowOnce,
+            },
+        },
+        ClientMessage::Command {
+            id: 14,
+            body: CommandBody::StopRun {
+                project: p.clone(),
+                run: "r-art".parse().unwrap(),
+            },
+        },
+        ClientMessage::Command {
+            id: 15,
+            body: CommandBody::ResumeRun {
+                project: p.clone(),
+                run: "r-art".parse().unwrap(),
+            },
+        },
+        ClientMessage::Command {
+            id: 16,
+            body: CommandBody::PauseAll,
         },
     ];
     for message in &clients {
@@ -263,6 +291,7 @@ async fn every_service_message_round_trips() {
             project: p.clone(),
             build: WebBuild::Ready {
                 folder: PathBuf::from("/exports/1"),
+                run: Some("r-art".parse().unwrap()),
             },
         }),
         ServiceMessage::Push(PushEvent::WebBuild {

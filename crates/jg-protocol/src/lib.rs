@@ -7,13 +7,17 @@ pub mod toolchain;
 use std::path::PathBuf;
 
 pub use jg_domain;
-use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
-use jg_domain::event::EventLine;
+use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, RunId, TaskId};
+use jg_domain::event::{AskAnswer, EventLine};
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use toolchain::{InstallStep, StepState, ToolchainStatus};
+
+/// The reason of a rejected `OpenProject` while another service works on the game. The app tries
+/// again.
+pub const GAME_IN_USE: &str = "this game finishes its work in another Jam Goblin";
 
 /// 1 from M2: `Hello` carries a token.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -82,6 +86,26 @@ pub enum CommandBody {
         project: ProjectId,
         task: TaskId,
     },
+    /// Answers the open ask of a paused run. The run goes on with the answer.
+    AnswerAsk {
+        project: ProjectId,
+        run: RunId,
+        ask: String,
+        answer: AskAnswer,
+    },
+    /// Stops the working run. It is paused until `ResumeRun`.
+    StopRun {
+        project: ProjectId,
+        run: RunId,
+    },
+    /// A paused or failed run goes on. Rejected while it waits for an answer.
+    ResumeRun {
+        project: ProjectId,
+        run: RunId,
+    },
+    /// The director quits the app: every run pauses, and the service exits when they have stopped
+    /// and no app is connected. The runs go on when an app connects again.
+    PauseAll,
     /// Makes a game from the template in a new folder inside `parent`, opens it, and starts its
     /// first web build. The reply is `Created`.
     CreateProject {
@@ -227,9 +251,11 @@ pub enum WebBuild {
     Building {
         line: Option<String>,
     },
-    /// `folder` holds `index.html`. A browser needs it from a web server, not from a file.
+    /// `folder` holds `index.html`. A browser needs it from a web server, not from a file. `run`
+    /// is the run that changed the game last, when a run did.
     Ready {
         folder: PathBuf,
+        run: Option<RunId>,
     },
     Failed {
         reason: String,

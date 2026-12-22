@@ -8,11 +8,13 @@ pub mod tools;
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
+use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
-use jg_protocol::{CommandBody, PushEvent, ReplyBody, WebBuild};
+use jg_protocol::{CommandBody, GAME_IN_USE, PushEvent, ReplyBody, WebBuild};
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
@@ -23,6 +25,9 @@ use crate::preview::Preview;
 use crate::service_client::{ClientEvent, DataSource, Failure, ServiceClient, reply_body};
 use crate::views::Screen;
 use crate::words;
+
+/// How often the app tries to open a game that another service still holds.
+const IN_USE_GAP: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connection {
@@ -249,20 +254,29 @@ impl AppState {
         };
         let path = std::path::absolute(&path).unwrap_or(path);
         cx.spawn(async move |this, cx| {
-            let opened = reply_body(
-                client
-                    .command(CommandBody::OpenProject { path: path.clone() })
-                    .await,
-            );
-            let project = match opened {
-                Ok(ReplyBody::Opened { project }) => project,
-                Ok(_) => return,
-                Err(reason) => {
-                    let _ = this.update(cx, |this, cx| this.open_failed(&reason, cx));
-                    return;
+            let mut waited = false;
+            let project = loop {
+                let body = CommandBody::OpenProject { path: path.clone() };
+                match reply_body(client.command(body).await) {
+                    Ok(ReplyBody::Opened { project }) => break project,
+                    Ok(_) => return,
+                    Err(reason) => {
+                        // After an update, the older service first finishes its run.
+                        let waits = reason == GAME_IN_USE;
+                        let told = this.update(cx, |this, cx| this.open_failed(&reason, cx));
+                        if !waits || told.is_err() {
+                            return;
+                        }
+                        waited = true;
+                        cx.background_executor().timer(IN_USE_GAP).await;
+                    }
                 }
             };
             let _ = this.update(cx, |this, cx| {
+                if waited {
+                    this.notice = None;
+                    this.first_run = false;
+                }
                 this.opening = Some(project.clone());
                 this.settings.add_recent(&path);
                 this.save_settings();
@@ -315,7 +329,7 @@ impl AppState {
 
     /// Opens the ready web build in the browser. Does nothing when no build is ready.
     pub fn play(&mut self, cx: &mut Context<Self>) {
-        let Some(WebBuild::Ready { folder }) = self
+        let Some(WebBuild::Ready { folder, .. }) = self
             .project
             .as_ref()
             .and_then(|project| project.read(cx).web_build.clone())
@@ -352,6 +366,32 @@ impl AppState {
             choice,
         };
         self.submit(body, cx);
+    }
+
+    /// Answers the open ask of a run (`ProjectModel::open_asks`). The run goes on with the answer.
+    pub fn answer_ask(&self, run: RunId, ask: String, answer: AskAnswer, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::AnswerAsk {
+            project,
+            run,
+            ask,
+            answer,
+        };
+        self.submit(body, cx);
+    }
+
+    /// Stops a working run. It stays paused until `resume_run`.
+    pub fn stop_run(&self, run: RunId, cx: &mut Context<Self>) {
+        self.submit(|project| CommandBody::StopRun { project, run }, cx);
+    }
+
+    /// A paused or failed run goes on, as soon as the worker is free.
+    pub fn resume_run(&self, run: RunId, cx: &mut Context<Self>) {
+        self.submit(|project| CommandBody::ResumeRun { project, run }, cx);
+    }
+
+    /// The app quits: the runs pause, and the next start goes on with them.
+    pub fn pause_all(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.command(CommandBody::PauseAll, cx)
     }
 
     /// Sends a command about the open project, and shows a refusal as the notice.

@@ -12,7 +12,7 @@ pub struct Folders {
     pub config: PathBuf,
     pub logs: PathBuf,
     pub data: PathBuf,
-    /// Used from M2.
+    /// A folder for each build, with its service and its MCP shim.
     pub versions: PathBuf,
 }
 

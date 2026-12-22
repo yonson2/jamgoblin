@@ -11,12 +11,14 @@ use jg_protocol::jg_domain::common::{
     ContentHash, DateTime, Entry, ItemRef, ProjectId, RelPath, RunId, TaskId,
 };
 use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
-use jg_protocol::jg_domain::event::{Event, EventLine, Role};
+use jg_protocol::jg_domain::event::{Event, EventLine, Outcome, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
     GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, department,
 };
-use jg_protocol::jg_domain::task::{Column, Department, Task, board_column, is_finished};
+use jg_protocol::jg_domain::task::{
+    Column, Department, Task, TaskStatus, board_column, is_finished,
+};
 use time::UtcOffset;
 
 use crate::models::chat::ChatModel;
@@ -193,6 +195,23 @@ impl ProjectModel {
             .collect();
         runs.sort_by_key(|run| run.summary.ask.as_ref().map(|ask| ask.at));
         runs
+    }
+
+    /// The newest run of each active task that failed, and why. The task waits until the director
+    /// resumes the run.
+    pub fn failed_runs(&self) -> Vec<(RunId, String)> {
+        self.tasks()
+            .filter(|task| task.status == TaskStatus::Active)
+            .filter_map(|task| {
+                self.runs
+                    .iter()
+                    .map(|run| &run.summary)
+                    .filter(|run| run.task == Some(task.id) && run.role == Role::Worker)
+                    .max_by_key(|run| run.started)
+            })
+            .filter(|run| run.state == RunState::Failed)
+            .map(|run| (run.run.clone(), run.reason.clone().unwrap_or_default()))
+            .collect()
     }
 
     /// The producer has a message to answer. The text of the answer can come late, all at once.
@@ -695,6 +714,10 @@ impl ProjectModel {
             .iter()
             .filter_map(|&department| self.urgent_runs(department).first().copied())
             .filter(|run| run.summary.state == RunState::Paused)
+            // An ask, and a run that the director stopped, do not start again by themselves.
+            .filter(|run| {
+                run.summary.ask.is_none() && run.summary.outcome != Some(Outcome::Cancelled)
+            })
             .collect();
         let first = paused.first()?;
         let names: Vec<&str> = paused

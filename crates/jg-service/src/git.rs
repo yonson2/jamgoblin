@@ -15,6 +15,8 @@ use crate::toolchain::find_git;
 const MAIN: &str = "main";
 const RUNS_REF: &str = "refs/heads/jamgoblin/runs";
 const RUNS_SOURCES: [&str; 2] = [RUNS_REF, "refs/remotes/origin/jamgoblin/runs"];
+/// What the service writes on `main`. The run and chat logs go to their own branch.
+pub const RECORDS: [&str; 2] = [".jamgoblin", "jamgoblin.toml"];
 const LOG_FOLDERS: [&str; 2] = [".jamgoblin/runs", ".jamgoblin/chat"];
 const NO_HOOKS: &str = if cfg!(windows) {
     "core.hooksPath=NUL"
@@ -37,8 +39,24 @@ pub struct Repo {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Merge {
     Merged,
-    /// The merge was aborted. These paths had conflicts.
+    /// These paths hold both versions, with conflict marks. The next checkpoint ends the merge.
     Conflict(Vec<String>),
+}
+
+/// One path that differs between `main` and a task branch.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Change {
+    pub path: String,
+    /// The mode in the task branch. `None` when the file is deleted there.
+    pub mode: Option<String>,
+    /// The content in the task branch, or in `main` when the file is deleted.
+    pub blob: String,
+}
+
+impl Change {
+    pub fn is_link(&self) -> bool {
+        self.mode.as_deref() == Some("120000")
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +78,21 @@ pub fn init(root: &Path) -> Result<()> {
 
 pub fn task_branch(task: &str, run: &str) -> String {
     format!("task/{task}-{run}")
+}
+
+const RUN_LINE: &str = "Run: ";
+
+/// The message of a commit of a run's work. `label` names the department and the task.
+pub fn work_message(label: &str, text: &str, run: &str) -> String {
+    format!("{label}: {}\n\n{RUN_LINE}{run}", text.trim())
+}
+
+/// The run that a commit message names. A commit of the director has none.
+fn run_of(message: &str) -> Option<&str> {
+    message
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(RUN_LINE))
 }
 
 impl Repo {
@@ -92,6 +125,7 @@ impl Repo {
         Ok(repo)
     }
 
+    #[cfg(test)]
     pub fn main(&self) -> &Git {
         &self.main
     }
@@ -121,6 +155,116 @@ impl Repo {
     /// The commit of `main`.
     pub fn main_commit(&self) -> Result<String> {
         self.main.rev(&format!("refs/heads/{MAIN}"))
+    }
+
+    /// The files of the game on `main`. Unlike the commit, this stays the same when only tasks and
+    /// decisions change.
+    pub fn game_tree(&self) -> Result<String> {
+        self.main.rev(&format!("refs/heads/{MAIN}:game"))
+    }
+
+    /// The run that changed the game last, when a run did.
+    pub fn game_run(&self) -> Result<Option<String>> {
+        let message = self
+            .main
+            .git(["log", "-1", "--format=%B", MAIN, "--", "game"])?;
+        Ok(run_of(&message).map(str::to_owned))
+    }
+
+    /// Commits the tasks, decisions and other records that the service wrote. The director's own
+    /// changes stay as they are. Does nothing when the main checkout is on another branch.
+    pub fn commit_records(&self, message: &str) -> Result<bool> {
+        let head = self.main.git(["symbolic-ref", "--quiet", "HEAD"]).ok();
+        if head.as_deref().map(str::trim) != Some("refs/heads/main") {
+            return Ok(false);
+        }
+        let with = |args: &[&'static str]| {
+            let mut all = args.to_vec();
+            all.extend(RECORDS);
+            all.extend([":(exclude).jamgoblin/runs", ":(exclude).jamgoblin/chat"]);
+            all
+        };
+        // `git add` refuses to leave out a folder that `.gitignore` already names.
+        let mut add = vec!["add", "--all", "--"];
+        add.extend(RECORDS);
+        self.main.git(add)?;
+        let mut unstage = vec!["reset", "--quiet", "--"];
+        unstage.extend(LOG_FOLDERS);
+        self.main.git(unstage)?;
+        let same = ["diff", "--cached", "--quiet", "--no-ext-diff", "--"];
+        if self.main.git(with(&same)).is_ok() {
+            return Ok(false);
+        }
+        let mut command = self.main.command();
+        command.args(["commit", "--quiet", "--no-verify", "-m", message, "--"]);
+        command.args(with(&[]));
+        self.main.director(&mut command)?;
+        output(command)?;
+        Ok(true)
+    }
+
+    /// What the task branch changes in `main`. The branch must hold `main`. A moved file is one
+    /// change, not a deleted one.
+    pub fn changes(&self, branch: &str) -> Result<Vec<Change>> {
+        let text = self.main.git([
+            "diff",
+            "--raw",
+            "-z",
+            "--find-renames",
+            "--no-abbrev",
+            "--no-ext-diff",
+            "--no-textconv",
+            MAIN,
+            branch,
+        ])?;
+        let mut fields = text.split('\0');
+        let mut changes = Vec::new();
+        // `:<old mode> <new mode> <old blob> <new blob> <status>`, the path, and for a rename or
+        // a copy the new path.
+        while let Some(head) = fields.next().filter(|head| !head.is_empty()) {
+            let parts: Vec<&str> = head.split(' ').collect();
+            let (&[_, mode, old, new, status], Some(mut path)) = (parts.as_slice(), fields.next())
+            else {
+                bail!("git diff gave a line that is not clear: {head}");
+            };
+            if status.starts_with(['R', 'C']) {
+                path = fields.next().context("git diff gave no new path")?;
+            }
+            let deleted = status == "D";
+            changes.push(Change {
+                path: path.to_owned(),
+                mode: (!deleted).then(|| mode.to_owned()),
+                blob: if deleted { old } else { new }.to_owned(),
+            });
+        }
+        Ok(changes)
+    }
+
+    /// The text of a file on `main` or a branch. Empty when it does not exist.
+    pub fn text(&self, branch: &str, path: &str) -> String {
+        let object = format!("{branch}:{path}");
+        self.main
+            .bytes(["cat-file", "blob", object.as_str()])
+            .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Whether `blob` is what the game's first commit has at `path`: the template's own file.
+    pub fn is_from_template(&self, path: &str, blob: &str) -> Result<bool> {
+        let roots = self.main.git(["rev-list", "--max-parents=0", MAIN])?;
+        Ok(roots.lines().any(|root| {
+            self.main
+                .rev(&format!("{root}:{path}"))
+                .is_ok_and(|b| b == blob)
+        }))
+    }
+
+    /// Whether the director added this file of `main`, and not a run or the template.
+    pub fn is_from_director(&self, path: &str) -> Result<bool> {
+        let added = ["log", "-1", "--diff-filter=A", "--format=%P%x00%B", MAIN];
+        let text = self.main.git(added.into_iter().chain(["--", path]))?;
+        Ok(text
+            .split_once('\0')
+            .is_some_and(|(parents, message)| !parents.is_empty() && run_of(message).is_none()))
     }
 
     /// The work folder at `path`: made on first use, found again after that.
@@ -330,6 +474,28 @@ impl Git {
         Ok(())
     }
 
+    /// Goes on with a task branch. Work that a crash left uncommitted stays.
+    pub fn resume_task(&self, branch: &str, message: &str) -> Result<()> {
+        if self.rev(&format!("refs/heads/{branch}")).is_err() {
+            return self.start_task(branch);
+        }
+        let head = self.git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+        if head.is_ok_and(|head| head.trim() == branch) {
+            return self.checkpoint(message).map(drop);
+        }
+        self.git(["checkout", "--quiet", "--force", branch])?;
+        self.git(["clean", "-ffdxq"])?;
+        Ok(())
+    }
+
+    /// Gives these paths the content that they have on `main`, and commits that.
+    pub fn restore(&self, paths: &[&str], message: &str) -> Result<()> {
+        let source = format!("--source={MAIN}");
+        let args = ["restore", &source, "--staged", "--worktree", "--"];
+        self.git(args.into_iter().chain(paths.iter().copied()))?;
+        self.checkpoint(message).map(drop)
+    }
+
     /// Checks out a commit with no branch and removes every file git does not track.
     pub fn checkout(&self, commit: &str) -> Result<()> {
         self.git(["checkout", "--quiet", "--force", "--detach", commit])?;
@@ -340,9 +506,11 @@ impl Git {
     /// Commits every change in the work tree. Returns the commit, or `None` when nothing changed.
     pub fn checkpoint(&self, message: &str) -> Result<Option<String>> {
         self.git(["add", "--all"])?;
-        if self
-            .git(["diff", "--cached", "--quiet", "--no-ext-diff"])
-            .is_ok()
+        // A merge with conflicts ends with this commit, also when the files are as before it.
+        if !self.git_dir.join("MERGE_HEAD").is_file()
+            && self
+                .git(["diff", "--cached", "--quiet", "--no-ext-diff"])
+                .is_ok()
         {
             return Ok(None);
         }
@@ -353,7 +521,7 @@ impl Git {
         self.rev("HEAD").map(Some)
     }
 
-    /// Merges `main` into the checked-out task branch. A conflict aborts the merge.
+    /// Merges `main` into the checked-out task branch.
     pub fn merge_main(&self, message: &str) -> Result<Merge> {
         let mut command = self.command();
         command.args([
@@ -370,7 +538,6 @@ impl Git {
             return Ok(Merge::Merged);
         }
         let conflicts = self.paths(["diff", "--name-only", "-z", "--diff-filter=U"])?;
-        self.git(["merge", "--abort"])?;
         if conflicts.is_empty() {
             bail!("git merge failed with no conflicts");
         }
@@ -694,7 +861,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conflict_aborts_the_merge() {
+    fn a_conflict_stays_in_the_files_until_the_next_checkpoint() {
         let rig = rig();
         let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         worker.start_task("task/0001-r1").unwrap();
@@ -706,8 +873,127 @@ mod tests {
             worker.merge_main("merge main").unwrap(),
             Merge::Conflict(vec!["a.txt".into()])
         );
-        let status = worker.git(["status", "--porcelain"]).unwrap();
-        assert!(status.is_empty(), "{status}");
+        let both = fs::read_to_string(rig.worker_path.join("a.txt")).unwrap();
+        assert!(both.contains("<<<<<<<"), "{both}");
+        // The worker keeps its own version: no file changes, and the merge still ends.
+        fs::write(rig.worker_path.join("a.txt"), "task\n").unwrap();
+        assert!(worker.checkpoint("both").unwrap().is_some());
+        assert_eq!(worker.merge_main("merge main").unwrap(), Merge::Merged);
+        assert_eq!(
+            rig.repo.fast_forward("task/0001-r1").unwrap(),
+            FastForward::Done
+        );
+    }
+
+    #[test]
+    fn records_are_committed_without_the_directors_changes() {
+        let rig = rig();
+        let write = |path: &str, text: &str| {
+            let path = rig.root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write("jamgoblin.toml", "a = 1\n");
+        write(".jamgoblin/tasks/0001-a.md", "task\n");
+        write(".jamgoblin/runs/r.jsonl", "{}\n");
+        write("a.txt", "mine\n");
+        write("staged.txt", "mine\n");
+        rig.repo.main.git(["add", "staged.txt"]).unwrap();
+        // As in a new game. git has its own rules for a folder that is ignored and left out.
+        write(".git/info/exclude", ".jamgoblin/chat/\n");
+        write(".jamgoblin/chat/c.jsonl", "{}\n");
+        assert!(rig.repo.commit_records("Update the plan").unwrap());
+        assert!(!rig.repo.commit_records("Update the plan").unwrap());
+        let files = ["show", "--name-only", "--format=", "HEAD"];
+        assert_eq!(
+            rig.repo.main.git(files).unwrap(),
+            ".jamgoblin/tasks/0001-a.md\njamgoblin.toml\n"
+        );
+        let status = rig.repo.main.git(["status", "--porcelain"]).unwrap();
+        assert_eq!(status, " M a.txt\nA  staged.txt\n?? .jamgoblin/runs/\n");
+
+        fs::remove_file(rig.root.join(".jamgoblin/tasks/0001-a.md")).unwrap();
+        assert!(rig.repo.commit_records("Update the plan").unwrap());
+        rig.repo
+            .main
+            .git(["checkout", "--quiet", "-b", "mine"])
+            .unwrap();
+        write("jamgoblin.toml", "a = 2\n");
+        assert!(!rig.repo.commit_records("Update the plan").unwrap());
+    }
+
+    #[test]
+    fn changes_know_who_made_a_file() {
+        let rig = rig();
+        let long = "a line that git can find again\n".repeat(5);
+        fs::create_dir(rig.root.join("game")).unwrap();
+        fs::write(rig.root.join("game/mine.txt"), "mine\n").unwrap();
+        fs::write(rig.root.join("long.txt"), &long).unwrap();
+        rig.repo.main.checkpoint("My own file").unwrap();
+        assert_eq!(rig.repo.game_run().unwrap(), None);
+        let tree = rig.repo.game_tree().unwrap();
+
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
+        let file = |path: &str| rig.worker_path.join(path);
+        worker.start_task("task/0001-r1").unwrap();
+        fs::write(file("game/run.txt"), "run\n").unwrap();
+        let message = work_message("Code 0001", " Add it ", "r1");
+        worker.checkpoint(&message).unwrap();
+        rig.repo.fast_forward("task/0001-r1").unwrap();
+        assert_eq!(rig.repo.game_run().unwrap().as_deref(), Some("r1"));
+        assert_ne!(rig.repo.game_tree().unwrap(), tree);
+
+        worker.start_task("task/0002-r2").unwrap();
+        for path in ["a.txt", "game/mine.txt", "game/run.txt"] {
+            fs::remove_file(file(path)).unwrap();
+        }
+        fs::rename(file("long.txt"), file("moved.txt")).unwrap();
+        fs::write(file("b.txt"), "two\n").unwrap();
+        worker.checkpoint("work").unwrap();
+        let changes = rig.repo.changes("task/0002-r2").unwrap();
+        let seen: Vec<_> = changes
+            .iter()
+            .map(|change| (change.path.as_str(), change.mode.is_some()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("a.txt", false),
+                ("b.txt", true),
+                ("game/mine.txt", false),
+                ("game/run.txt", false),
+                ("moved.txt", true)
+            ]
+        );
+        let template = |index: usize| {
+            let change: &Change = &changes[index];
+            rig.repo.is_from_template(&change.path, &change.blob)
+        };
+        assert!(template(0).unwrap());
+        assert!(!template(2).unwrap());
+        assert!(!rig.repo.is_from_director("a.txt").unwrap());
+        assert!(rig.repo.is_from_director("game/mine.txt").unwrap());
+        assert!(!rig.repo.is_from_director("game/run.txt").unwrap());
+
+        worker.restore(&["a.txt", "b.txt"], "restore").unwrap();
+        let changes = rig.repo.changes("task/0002-r2").unwrap();
+        assert_eq!(changes.len(), 3, "{changes:?}");
+        assert_eq!(rig.repo.text("task/0002-r2", "a.txt"), "one\n");
+        assert_eq!(rig.repo.text(MAIN, "nothing.txt"), "");
+    }
+
+    #[test]
+    fn a_resumed_task_keeps_the_work_of_a_crash() {
+        let rig = rig();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
+        worker.start_task("task/0001-r1").unwrap();
+        fs::write(rig.worker_path.join("a.txt"), "half\n").unwrap();
+        worker.resume_task("task/0001-r1", "work").unwrap();
+        worker.start_task("task/0002-r2").unwrap();
+        let read = || fs::read_to_string(rig.worker_path.join("a.txt")).unwrap();
+        assert_eq!(read(), "one\n");
+        worker.resume_task("task/0001-r1", "work").unwrap();
+        assert_eq!(read(), "half\n");
     }
 
     #[test]

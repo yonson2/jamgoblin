@@ -20,6 +20,7 @@ use crate::Service;
 use crate::builds;
 use crate::producer;
 use crate::projects::{LoadedProject, rejected};
+use crate::scheduler;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 const OUTBOX: usize = 256;
@@ -31,7 +32,7 @@ struct Session {
 }
 
 pub async fn serve(stream: Stream, service: Arc<Service>) {
-    let _client = service.client();
+    let _app = service.app();
     // `&Stream` reads and writes, so the writer task shares the stream.
     let stream = Arc::new(stream);
     let mut reader = &*stream;
@@ -143,14 +144,23 @@ fn greeting(service: &Service) -> Vec<ServiceMessage> {
 }
 
 impl Session {
+    #[expect(clippy::too_many_lines, reason = "one short arm for each command")]
     async fn handle(&mut self, body: CommandBody) -> ReplyResult {
         match body {
-            CommandBody::OpenProject { path } => self.service.projects.open(path).await,
+            CommandBody::OpenProject { path } => {
+                let reply = self.service.projects.open(path).await;
+                if let ReplyResult::Ok(ReplyBody::Opened { project }) = &reply {
+                    self.go_on(project);
+                }
+                reply
+            }
             CommandBody::CreateProject { parent, title } => {
                 let reply = self.service.projects.create(parent, title).await;
                 if let ReplyResult::Ok(ReplyBody::Created { project, .. }) = &reply
                     && let Some(project) = self.service.projects.get(project)
                 {
+                    project.work.allow();
+                    scheduler::start(&self.service, &project);
                     // With no toolchain yet, the director starts the build later.
                     let _ = builds::start_web_build(&self.service, &project);
                 }
@@ -202,7 +212,7 @@ impl Session {
             CommandBody::InstallToolchain {
                 accept_build_tools_licence,
             } => {
-                let guard = self.service.client();
+                let guard = self.service.work();
                 self.service
                     .toolchain
                     .start_install(accept_build_tools_licence, guard)
@@ -220,10 +230,39 @@ impl Session {
                 Ok(loaded) => producer::decide(&self.service, &loaded, decision, choice).await,
                 Err(rejected) => rejected,
             },
+            CommandBody::AnswerAsk {
+                project,
+                run,
+                ask,
+                answer,
+            } => match self.project(&project) {
+                Ok(loaded) => scheduler::answer_ask(&self.service, &loaded, run, ask, answer).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::StopRun { project, run } => match self.project(&project) {
+                Ok(loaded) => scheduler::stop_run(&loaded, &run),
+                Err(rejected) => rejected,
+            },
+            CommandBody::ResumeRun { project, run } => match self.project(&project) {
+                Ok(loaded) => scheduler::resume_run(&self.service, &loaded, run).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::PauseAll => {
+                self.service.pause_all();
+                ReplyResult::Ok(ReplyBody::Done)
+            }
             CommandBody::Approve { .. } => rejected("reviews come in a later version"),
             CommandBody::JgTools | CommandBody::JgCall { .. } => {
                 rejected("only an agent uses the jg tools")
             }
+        }
+    }
+
+    /// The work that an earlier service, or a quit, left in the game.
+    fn go_on(&self, project: &ProjectId) {
+        if let Some(project) = self.service.projects.get(project) {
+            scheduler::start(&self.service, &project);
+            producer::go_on(&self.service, &project);
         }
     }
 

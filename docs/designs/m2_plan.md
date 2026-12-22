@@ -393,7 +393,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
         - `Decide` writes the choice, then tells the producer `<title>: <choice>` as a message of the director. Without an agent tool the choice is still written.
         - At a rate limit the turn waits and runs again. A failed turn shows its reason as a `ServiceNotice`.
         - A chat log can have two writers (the running turn and a new message), so the recorder takes a line's index from the file, under one lock. `Subscribe` loads the project again, because the watcher skips the service's own writes.
-        - Open for step 8: a run that a crash cut off stays "working", and nobody commits the tasks and decisions that the service writes on `main`.
+        - **Added in step 8:** a turn that a quit or a crash cut off starts again when the game opens. After each turn the service commits the tasks and decisions on `main` and saves the logs on `jamgoblin/runs`.
 *   **Rationale**: the design's producer (M2).
 
 #### 25. `./crates/jg-app/src/views/chat.rs` and `./crates/jg-app/src/service_client.rs` (Modify)
@@ -410,6 +410,13 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - It picks the oldest ready task (dependencies done, decisions made) and starts one worker run for it: the work folder on a new task branch (file 10), a run sandbox (file 7), a session (file 22) with the task's instructions.
     - One worker runs per game at a time (R1). A worker and a producer session can run at once.
     - When the worker ends with its task closed, the service merges (file 28). When the check fails, the service starts the same worker session again once with the check output. A second failure moves the task to "Needs you" with the output.
+    - **Done in step 8** (`scheduler.rs`, `worker.rs`, `runs.rs`), with these details:
+        - The scheduler keeps no list. Each time, it reads the tasks and the run logs. So a crash, a quit, a limit and an answer all go on in the same way: `runs::Past` reads from a run's log what the run does next.
+        - One run has one log, also after a pause. The service's own check is in the log as a call of the tool `check`.
+        - To open a downloaded game never starts an agent. Work starts only after the director did something in that game on this computer: made it, sent a message, decided, answered or resumed. The mark is the file `<data>/games/<project id>`.
+        - A worker that ends its turn without `close_task` gets one more turn. A run that fails stays on its active task as "failed", with the reason, until `ResumeRun`. Then it has two tries again. The other tasks go on.
+        - A worker's question becomes an open decision with no options, and the task depends on it. The producer hears about it and gives it options. After `Decide`, the same run goes on with the answer.
+        - After the merge the service starts the web build. A build is named by the git tree of `game/`, not by the commit, because the service's own commits of tasks also move `main`. `WebBuild::Ready` names the run that changed the game last.
 *   **Rationale**: the design's scheduler.
 
 #### 27. `./crates/jg-service/src/quota.rs` and `./crates/jg-service/src/lifecycle.rs` (Create)
@@ -419,6 +426,13 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - **Pause and resume:** a paused run holds no process. `ResumeRun` and the quota guard start the CLI again with the saved vendor session (`--resume` or `thread/resume`) in the same worktree.
     - **Quit pauses all runs (Q13):** the app sends `PauseAll` when the director quits. The service pauses every run and exits. The next start resumes runs that were paused by `PauseAll`. A crash of the app is not a quit: the runs go on, and the service does not idle-exit while a run is active.
     - **Versioned folders and drain** (design): on its first launch, a build copies `jamgoblind` and `jamgoblin-mcp` into `<data>/versions/<build>/` and starts them from there. An old service takes no new work, finishes or pauses its runs, and exits when it has no clients and no runs.
+    - **Done in step 8** (`lifecycle.rs`; no `quota.rs`), with these details:
+        - A limit stops new sessions until its end. A run that works goes on until the vendor stops it too.
+        - No new worker run starts while no app is connected. The run that works finishes, and then the service exits. This is also the drain of an old service: a new app never connects to it.
+        - After `PauseAll` the service exits as soon as the runs have stopped. With a second app open, `PauseAll` does nothing.
+        - `StopRun` is new, for one run. A stopped run waits for `ResumeRun`.
+        - The app copies the service into `<versions>/<build>/` in release builds only, because a developer builds the same version again and again. Each service holds a lock in its folder, and at its start it deletes the folders of other builds that no service holds.
+        - While an older service holds the project lock, `OpenProject` is rejected with `GAME_IN_USE`, and the app tries again every 2 seconds. There is no `ProjectBusy` push.
 *   **Rationale**: the design's quota guard, Q13 and the drain.
 
 #### 28. `./crates/jg-service/src/merge.rs` (Create)
@@ -429,11 +443,19 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - to "Needs you" as one check: deleted media files (`art-src/`, `audio-src/`, `game/assets/`) and deleted files that the director added;
     - then the `EnginePack` check (file 16) in the worktree.
     - After the fast-forward, the service takes the `EnginePack` screenshot of `main` and replaces `.jamgoblin/preview.png` in the main checkout: it writes a temporary file, then renames it, so the watcher never reads half a file. A failed screenshot keeps the old preview.
+    - **Done in step 8**, with these changes:
+        - A change to the game's records is put back, not rejected: the rest of the work is still good.
+        - A conflict with `main`, a link that points outside, and a file that the studio would show as broken (for example a picture with no sidecar) go back to the worker as a failed check.
+        - An ask is named by a hash of the content. An answer holds until the content changes.
+        - Deleted files of the template's demo do not ask.
+        - The service moves the usage-rights record of a moved file, and deletes the record of a deleted file.
+        - When the director has changes in the same files that are not in a commit, the run fails and names the files. Nothing is overwritten.
 *   **Rationale**: the design's merge checks; the studio monitor shows the game as it is on `main`.
 
 #### 29. `./crates/jg-service/src/asks.rs` (Create)
 
 *   **Proposed Changes**: `request_director` with `write_access` writes the `ask` event and pauses the run. `AnswerAsk` writes `ask_answered`; with `allow_once`, the service adds the path to the run's sandbox spec and resumes the session; with `deny`, it resumes the session with the answer. A paused ask survives a drain, an idle exit or a crash, because it lives in the log (design).
+    - **Done in step 8**, in `scheduler.rs` and `worker.rs`; there is no `asks.rs`. The path must exist, because the run sandbox opens only a path that exists.
 *   **Rationale**: the design's "Asks" 1.
 
 ### Codex (step 9)

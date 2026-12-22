@@ -165,6 +165,16 @@ impl RunChild {
     }
 }
 
+/// A run that is dropped without [`RunChild::end`] still loses its process group.
+#[cfg(unix)]
+impl Drop for RunChild {
+    fn drop(&mut self) {
+        if self.child.id().is_some() {
+            kill_group(self.group);
+        }
+    }
+}
+
 #[cfg(unix)]
 fn kill_group(group: u32) {
     let Ok(group) = libc::pid_t::try_from(group) else {
