@@ -50,6 +50,10 @@ pub fn asset(path: &RelPath) -> String {
     format!("asset-{path}")
 }
 
+pub fn easel(path: &RelPath) -> String {
+    format!("easel-{path}")
+}
+
 pub fn decision(id: DecisionId) -> String {
     format!("decision-{id}")
 }

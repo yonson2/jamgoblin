@@ -776,6 +776,33 @@ fn the_assets_show_every_file_with_its_badge(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_easel_follows_the_snapshot_and_reports_a_failed_save(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "export-blocked");
+    show(cx, window, &state, Screen::Assets);
+    let old = RelPath::new("art-src/hero.png");
+    let new = RelPath::new("game/sprites/hero.png");
+    let clear = format!("{}, {old}", jg_app::words::CLEAR_EASEL);
+    let select = format!("{}, {new}", jg_app::words::SHOW_ON_EASEL);
+    assert_eq!(label(cx, window, ids::easel(&old)).as_ref(), Some(&clear));
+    assert_eq!(label(cx, window, ids::easel(&new)).as_ref(), Some(&select));
+    // The test data source has no service client to save the change.
+    cx.update_window(window, |_, window, cx| {
+        window.click(SharedString::from(ids::easel(&new)), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, window, cx| window.render_frame(cx))
+        .unwrap();
+    assert!(
+        label(cx, window, "easel-error".into())
+            .unwrap()
+            .starts_with(jg_app::words::EASEL_FAILED)
+    );
+    assert_eq!(label(cx, window, ids::easel(&old)), Some(clear));
+    assert_eq!(label(cx, window, ids::easel(&new)), Some(select));
+}
+
+#[gpui_kit::test]
 fn playing_a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "export-blocked");
     show(cx, window, &state, Screen::Assets);

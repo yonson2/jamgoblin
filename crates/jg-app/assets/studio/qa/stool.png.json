@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/walk.py",
+  "prompt": "qa footstool",
+  "created": "2026-12-21T22:38:49Z",
+  "sources": [
+    "tools/art/blender/walk.py",
+    "tools/art/blender/stations.py"
+  ],
+  "content_hash": "92131551f68d54d986a916c9dd38bd8ccdebabb9381a3a9c49f3607b2934f83f"
+}

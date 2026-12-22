@@ -54,3 +54,13 @@ After rendering the normal idle and blink frames, add a glance to frames 6 throu
 blender -b art-src/studio/art/art.blend -t 3 --python-exit-code 1 -P tools/art/blender/render.py -- --loops Art_Blink:idle --glance --out tools/art/out/render/art
 python3 tools/art/install_sprites.py art idle
 ```
+
+### Walks
+
+Build the workstations first. The walk uses their poses and the idle positions in the manifest. The check verifies foot placement and clearance from the furniture at each step. The bake stores the editable action in `out/walk/<c>/`, renders 14 frames at 12 fps and renders each footstool separately. The installer writes one position per frame. The app plays the frames in reverse for the return trip.
+
+```sh
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk.py -- check art code audio story qa
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk.py -- art code audio story qa
+for c in art code audio story qa; do python3 tools/art/install_sprites.py "$c" --walk; done
+```

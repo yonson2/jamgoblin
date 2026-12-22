@@ -1,0 +1,19 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/walk.py",
+  "prompt": "qa, walk loop, 14 frames, sprite camera",
+  "created": "2026-12-21T22:38:49Z",
+  "sources": [
+    "art-src/studio/qa/key.png",
+    "art-src/studio/qa/turnaround.png",
+    "art-src/studio/qa/qa.blend",
+    "art-src/studio/qa/build.py",
+    "tools/art/blender/walk.py",
+    "art-src/studio/room/room.blend",
+    "tools/art/blender/stations.py",
+    "tools/art/blender/states.py",
+    "tools/art/blender/room_parts.py",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "47faf0035eb328453d4f619b5396aa245ef00a0e9b627c485306ddf230af3639"
+}

@@ -46,19 +46,18 @@ def furniture():
     return groups
 
 
-def check_clearance(actor, meshes):
+def check_clearance(actor, meshes, path=None):
     scene = bpy.context.scene
     scene.render.use_simplify = True
     scene.render.simplify_subdivision = 1
-    x, y, _, _ = STATIONS[actor]
-    offset = point(x, y-19.2)
     parts = ('_Body', '_Head', '_Prop_Brush', '_Prop_Palette', '_Tunic', '_Cardigan', '_Hoodie',
              '_Vest', '_Smock', '_Cape', '_Sleeve.L', '_Sleeve.R', 'Pen', 'Step')
-    for frame in range(12):
+    for frame, (x, y) in enumerate(path or [STATIONS[actor][:2]]*12):
+        offset = point(x, y-19.2)
         scene.frame_set(frame)
         graph = bpy.context.evaluated_depsgraph_get()
         for obj in scene.objects:
-            if obj.type != 'MESH' or not obj.name.endswith(parts):
+            if obj.type != 'MESH' or obj.hide_render or not obj.name.endswith(parts):
                 continue
             body = surface(obj, graph, offset)
             for name, prop in meshes.items():
@@ -240,14 +239,15 @@ def bake(actor, objects, preview):
     runpy.run_path(str(Path(__file__).with_name('render.py')),run_name='__main__')
 
 
-args = sys.argv[sys.argv.index('--')+1:]
-mode = args.pop(0) if args[0] in ('check','test') else 'full'
-bpy.ops.wm.open_mainfile(filepath=str(ROOM))
-objects = {name: bpy.context.scene.objects[name].matrix_world.copy()
-           for name in ('Canvas', 'Keyboard', 'Audio • keyboard', 'Manuscript.003', 'Fire')}
-if mode == 'check':
-    props_by_actor = furniture()
-for name in args:
-    bake(name, objects, mode)
+if __name__ == '__main__':
+    args = sys.argv[sys.argv.index('--')+1:]
+    mode = args.pop(0) if args[0] in ('check','test') else 'full'
+    bpy.ops.wm.open_mainfile(filepath=str(ROOM))
+    objects = {name: bpy.context.scene.objects[name].matrix_world.copy()
+               for name in ('Canvas', 'Keyboard', 'Audio • keyboard', 'Manuscript.003', 'Fire')}
     if mode == 'check':
-        check_clearance(name, props_by_actor[name])
+        props_by_actor = furniture()
+    for name in args:
+        bake(name, objects, mode)
+        if mode == 'check':
+            check_clearance(name, props_by_actor[name])

@@ -78,3 +78,25 @@ fn every_character_has_every_state() {
         }
     }
 }
+
+#[test]
+fn each_walk_connects_the_two_spots_and_has_a_frame_per_step() {
+    for spec in Manifest::load().character {
+        let route = spec.loops.iter().find(|s| s.state == "walk");
+        if spec.id == "producer" {
+            assert!(route.is_none());
+            continue;
+        }
+        let walk = route.unwrap();
+        assert_eq!(walk.path.len(), walk.frames as usize);
+        assert_eq!(walk.path.first(), Some(&spec.anchor));
+        let working = spec
+            .loop_spec(jg_app::models::project::CharacterState::Working)
+            .unwrap();
+        assert_eq!(walk.path.last().copied(), working.anchor);
+        for index in 0..walk.frames {
+            let path = format!("{}/walk/{index:02}.png", spec.id);
+            assert!(jg_app::assets::Studio::get(&path).is_some(), "{path}");
+        }
+    }
+}

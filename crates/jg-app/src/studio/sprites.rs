@@ -51,6 +51,8 @@ pub struct LoopSpec {
     pub state: String,
     /// Optional bottom centre for a loop at a workstation.
     pub anchor: Option<[f32; 2]>,
+    #[serde(default)]
+    pub path: Vec<[f32; 2]>,
     pub frames: u32,
     pub fps: u32,
     pub width: u32,
@@ -66,7 +68,7 @@ impl LoopSpec {
         frames * u64::from(self.width) * u64::from(self.height) * 4
     }
 
-    /// The index in `SpriteStore::frames` of a frame, in a blink cycle or not.
+    /// The index in `SpriteStore::frame` of a frame, in a blink cycle or not.
     pub fn index(&self, frame: u32, blink: bool) -> usize {
         let position = self.blink.iter().position(|&index| index == frame);
         match position {
@@ -120,7 +122,9 @@ impl Manifest {
             .map(|layer| u64::from(layer.width) * u64::from(layer.height) * 4)
             .sum();
         let lights = (168 * 68 + 144 * 144) * 4;
-        current + next + room + lights
+        let stools = 3 * 192 * 192 * 4;
+        let previews = 2 * 160 * 160 * 4;
+        current + next + room + lights + stools + previews
     }
 
     pub fn budget_bytes(&self) -> u64 {
@@ -153,12 +157,18 @@ fn lit_png(bytes: &[u8], light: [u16; 3]) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
 }
 
+struct LoadedLoop {
+    name: String,
+    frames: HashMap<usize, Arc<RenderImage>>,
+}
+
 /// Keeps the decoded frames of the loops in use, and frees a loop when it is released.
 pub struct SpriteStore {
     pub manifest: Manifest,
     pub shadow: Arc<RenderImage>,
     pub candle: Arc<RenderImage>,
-    loops: HashMap<(String, CharacterState), Vec<Arc<RenderImage>>>,
+    pub stools: HashMap<String, Arc<RenderImage>>,
+    loops: HashMap<String, LoadedLoop>,
     room: Vec<Arc<RenderImage>>,
     dark: Option<bool>,
 }
@@ -173,6 +183,7 @@ impl SpriteStore {
             shadow: decode("room/shadow.png").expect("studio contact shadow"),
             candle: decode("room/candle.png").expect("studio candle glow"),
             loops: HashMap::new(),
+            stools: HashMap::new(),
             room: Vec::new(),
             dark: None,
         }
@@ -181,7 +192,12 @@ impl SpriteStore {
     /// Keep a single decoded room even when the system appearance changes.
     pub fn room(&mut self, dark: bool, window: &mut Window) -> &[Arc<RenderImage>] {
         if self.dark != Some(dark) {
-            for frame in self.loops.drain().flat_map(|(_, frames)| frames) {
+            for frame in self
+                .loops
+                .drain()
+                .flat_map(|(_, loaded)| loaded.frames.into_values())
+                .chain(self.stools.drain().map(|(_, image)| image))
+            {
                 let _ = window.drop_image(frame);
             }
             for image in self.room.drain(..) {
@@ -195,14 +211,37 @@ impl SpriteStore {
                 };
                 self.room.extend(decode(path));
             }
+            for id in ["story", "audio", "qa"] {
+                let light = if dark { [184, 191, 218] } else { [256; 3] };
+                if let Some(image) = Studio::get(&format!("{id}/stool.png"))
+                    .and_then(|file| lit_png(&file.data, light))
+                {
+                    self.stools.insert(id.to_owned(), image);
+                }
+            }
             self.dark = Some(dark);
         }
         &self.room
     }
 
-    /// The frames of one loop, then its blink frames, decoded on first use. Empty if the manifest
-    /// has no such loop.
-    pub fn frames(&mut self, character: &str, state: CharacterState) -> &[Arc<RenderImage>] {
+    /// Release the old pose before loading its replacement, including a walk.
+    pub fn frame(
+        &mut self,
+        character: &str,
+        spec: &LoopSpec,
+        index: usize,
+        window: &mut Window,
+    ) -> Option<Arc<RenderImage>> {
+        if self
+            .loops
+            .get(character)
+            .is_some_and(|loaded| loaded.name != spec.state)
+            && let Some(old) = self.loops.remove(character)
+        {
+            for frame in old.frames.into_values() {
+                let _ = window.drop_image(frame);
+            }
+        }
         // The candle and rug lights are warmer than the window and monitor.
         let light = match (self.dark, character) {
             (Some(true), "story" | "producer") => [239, 201, 184],
@@ -210,39 +249,28 @@ impl SpriteStore {
             (Some(true), _) => [184, 191, 218],
             _ => [256; 3],
         };
-        let spec = self
-            .manifest
-            .character(character)
-            .and_then(|spec| spec.loop_spec(state));
-        let names: Vec<String> = spec.map_or_else(Vec::new, |spec| {
-            (0..spec.frames)
-                .map(|index| format!("{index:02}.png"))
-                .chain(
-                    spec.blink
-                        .iter()
-                        .map(|index| format!("blink-{index:02}.png")),
-                )
-                .collect()
-        });
-        self.loops
-            .entry((character.to_owned(), state))
-            .or_insert_with(|| {
-                names
-                    .iter()
-                    .filter_map(|name| {
-                        let path = format!("{character}/{}/{name}", state.as_str());
-                        lit_png(&Studio::get(&path)?.data, light)
-                    })
-                    .collect()
-            })
-    }
-
-    /// Frees a loop's decoded frames, in GPUI's atlas too.
-    pub fn release(&mut self, character: &str, state: CharacterState, window: &mut Window) {
-        if let Some(frames) = self.loops.remove(&(character.to_owned(), state)) {
-            for frame in frames {
-                let _ = window.drop_image(frame);
-            }
+        let loaded = self
+            .loops
+            .entry(character.to_owned())
+            .or_insert_with(|| LoadedLoop {
+                name: spec.state.clone(),
+                frames: HashMap::new(),
+            });
+        // Only decode the requested frame. A state change must not block on 14 PNGs.
+        if let Some(frame) = loaded.frames.get(&index) {
+            return Some(frame.clone());
         }
+        let name = if index < spec.frames as usize {
+            format!("{index:02}.png")
+        } else {
+            format!(
+                "blink-{:02}.png",
+                spec.blink.get(index - spec.frames as usize)?
+            )
+        };
+        let path = format!("{character}/{}/{name}", spec.state);
+        let frame = lit_png(&Studio::get(&path)?.data, light)?;
+        loaded.frames.insert(index, frame.clone());
+        Some(frame)
     }
 }

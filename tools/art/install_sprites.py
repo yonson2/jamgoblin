@@ -8,6 +8,7 @@ sidecars, and sets the shared layer in manifest.toml.
 Usage: install_sprites.py CHARACTER [STATE...] [--fps 12]   (default: every state that render.py wrote)
        install_sprites.py room
        install_sprites.py CHARACTER --station
+       install_sprites.py CHARACTER --walk
 
 Needs Pillow. No network. Only this script writes the app's final sprites.
 """
@@ -21,6 +22,7 @@ import tomllib
 from PIL import Image
 
 from common import OUT, ROOT, now, rel
+from common import sidecar as art_sidecar
 
 STUDIO = ROOT / "crates" / "jg-app" / "assets" / "studio"
 SOURCES = ["key.png", "turnaround.png", "{c}.blend", "build.py"]
@@ -34,13 +36,16 @@ def sidecar(character: str, state: str, frames: list, station: bool) -> dict:
     sources = [studio / name.format(c=character) for name in SOURCES]
     if state == "idle":
         sources.extend([ROOT / "tools/art/blender/render.py", ROOT / "tools/art/blender/states.py"])
-    if station:
+    if state == "walk":
+        sources.append(ROOT / "tools/art/blender/walk.py")
+    if station or state == "walk":
         sources.extend([studio.parent / "room/room.blend", ROOT / "tools/art/blender/stations.py",
                         ROOT / "tools/art/blender/states.py", ROOT / "tools/art/blender/room_parts.py",
                         ROOT / "tools/art/blender/render.py"])
+    script = "walk" if state == "walk" else "stations" if station else "render"
     return {
         "provider": "jamgoblin",
-        "model": "tools/art/blender/stations.py" if station else "tools/art/blender/render.py",
+        "model": f"tools/art/blender/{script}.py",
         "prompt": f"{character}, {state} loop, {len(frames)} frames, sprite camera",
         "created": now(),
         "sources": [rel(source) for source in sources if source.exists()],
@@ -71,6 +76,8 @@ def manifest_text(manifest: dict) -> str:
             lines += [f"{key} = {loop[key]}" for key in ("frames", "fps", "width", "height")]
             if "anchor" in loop:
                 lines.append(f"anchor = {loop['anchor']}")
+            if "path" in loop:
+                lines.append(f"path = {loop['path']}")
             if loop.get("blink"):
                 lines.append(f"blink = {loop['blink']}")
     return "\n".join(lines) + "\n"
@@ -95,7 +102,9 @@ def main() -> None:
     ap.add_argument("character")
     ap.add_argument("states", nargs="*")
     ap.add_argument("--fps", type=int, default=12)
-    ap.add_argument("--station", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--station", action="store_true")
+    mode.add_argument("--walk", action="store_true")
     opts = ap.parse_args()
     c = opts.character
     path = STUDIO / "manifest.toml"
@@ -104,8 +113,8 @@ def main() -> None:
         install_room(manifest)
         path.write_text(manifest_text(manifest))
         return
-    render = OUT / ("stations" if opts.station else "render") / c
-    states = ["working"] if opts.station else opts.states
+    render = OUT / ("stations" if opts.station else "walk" if opts.walk else "render") / c
+    states = ["working"] if opts.station else ["walk"] if opts.walk else opts.states
     if not states:
         states = sorted(path.name for path in render.iterdir() if path.is_dir())
 
@@ -117,6 +126,16 @@ def main() -> None:
             raise SystemExit(f"{render / state}: no frames")
         if opts.station and len(frames) != 12:
             raise SystemExit("Render the full station loop before installation")
+        if opts.walk:
+            route = json.loads((render / "path.json").read_text())
+            if len(frames) != len(route):
+                raise SystemExit("Render the full walk before installation")
+            stool = render / "stool/00.png"
+            if stool.exists():
+                file = STUDIO / c / "stool.png"
+                shutil.copyfile(stool, file)
+                art_sidecar(file, "jamgoblin", "tools/art/blender/walk.py", f"{c} footstool",
+                            sources=[ROOT / "tools/art/blender" / s for s in ("walk.py", "stations.py")])
         width, height = Image.open(frames[0]).size
         target = STUDIO / c / state
         shutil.rmtree(target, ignore_errors=True)
@@ -127,7 +146,12 @@ def main() -> None:
             shutil.copyfile(blink, target / blink.name)
         meta = sidecar(c, state, frames + blinks, opts.station)
         (STUDIO / c / f"{state}.json").write_text(json.dumps(meta, indent=2) + "\n")
-        loop = next(entry for entry in character["loop"] if entry["state"] == state)
+        loop = next((entry for entry in character["loop"] if entry["state"] == state), None)
+        if loop is None:
+            loop = {"state": state}
+            character["loop"].append(loop)
+        if opts.walk:
+            loop["path"] = route
         loop.pop("anchor", None)
         if opts.station:
             loop["anchor"] = json.loads((render / "anchor.json").read_text())

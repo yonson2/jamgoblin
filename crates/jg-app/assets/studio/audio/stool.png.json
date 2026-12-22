@@ -1,0 +1,11 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/walk.py",
+  "prompt": "audio footstool",
+  "created": "2026-12-21T22:38:51Z",
+  "sources": [
+    "tools/art/blender/walk.py",
+    "tools/art/blender/stations.py"
+  ],
+  "content_hash": "d9f9e985add3c54fd38291825433bac67006c139e2f5a6202ec60c8cefdbbfc3"
+}

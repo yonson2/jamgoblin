@@ -4,7 +4,9 @@ Codex owns these passes from the Blender source through the running desktop app.
 
 The [day and evening rooms](../../art-src/studio/room/NOTES.md), five workstation loops and six idle glances are in the app for review. See the [rebuild instructions](../../tools/art/README.md#studio-workstations).
 
-Pec stays on the rug. A change of state switches the character to the new pose and location at a loop boundary. Visits between stations would need walking poses and foreground layers for the furniture. The easel and monitor keep their studio illustrations until a project supplies a selected image or a game preview. The app has a file list but no such selection yet.
+Pec stays on the rug. Each of the other five characters walks between the idle spot and the workstation when work starts or stops. A task change during the walk can reverse it. Opening a project, taking a pinned screenshot or using Reduce motion shows the destination immediately.
+
+In Assets, select **Show on easel** on a PNG. **Clear easel** restores the original illustration. The monitor shows the latest game screenshot from a passed check. Each surface keeps its studio illustration if the project image is missing or cannot load.
 
 ## 1. Make the room easier to read
 

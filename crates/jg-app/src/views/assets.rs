@@ -1,11 +1,12 @@
 //! Every media file: an image grid and a sound list, each with its usage-rights badge.
 //! The bytes arrive through `ReadBlob`. Sounds play through `audio.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, theme::Theme};
 use gpui_kit::{
     AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
@@ -19,7 +20,7 @@ use jg_protocol::jg_domain::common::RelPath;
 use crate::audio::{Audio, AudioStatus, Playback, TICK};
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{MediaKind, media_kind};
+use crate::models::project::{MediaKind, ProjectModel, media_kind};
 use crate::studio::sprites::decode_png;
 use crate::views::Screen;
 use crate::views::parts::{
@@ -41,6 +42,8 @@ pub struct AssetsView {
     state: Entity<AppState>,
     audio: Audio,
     thumbs: HashMap<RelPath, Thumb>,
+    saving_artwork: bool,
+    artwork_error: Option<(RelPath, String)>,
     /// Why a sound did not play.
     notice: Option<(RelPath, &'static str)>,
     playback: Option<Playback>,
@@ -74,6 +77,8 @@ impl AssetsView {
             state,
             audio,
             thumbs: HashMap::new(),
+            saving_artwork: false,
+            artwork_error: None,
             notice: None,
             to_fix: Vec::new(),
             playback: None,
@@ -155,7 +160,25 @@ impl AssetsView {
         asset_badge(asset, self.to_fix.contains(&asset.media))
     }
 
-    fn tile(&self, asset: &AssetEntry, cx: &Context<Self>) -> AnyElement {
+    fn set_artwork(&mut self, path: RelPath, clear: bool, cx: &mut Context<Self>) {
+        self.artwork_error = None;
+        self.saving_artwork = true;
+        cx.notify();
+        let save = self.state.update(cx, |state, cx| {
+            state.set_artwork((!clear).then(|| path.clone()), cx)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = save.await;
+            let _ = this.update(cx, |view, cx| {
+                view.saving_artwork = false;
+                view.artwork_error = result.err().map(|message| (path, message));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn tile(&self, asset: &AssetEntry, easel: Option<bool>, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let picture = match self.thumbs.get(&asset.media) {
             Some(Thumb::Ready(image)) => img(image.clone())
@@ -182,6 +205,9 @@ impl AssetsView {
                     .overflow_hidden()
                     .border_1()
                     .border_color(theme.border)
+                    .when(easel == Some(true), |tile| {
+                        tile.border_2().border_color(theme.primary)
+                    })
                     .child(picture),
             )
             .child(
@@ -199,6 +225,45 @@ impl AssetsView {
                     .child(folder(&asset.media)),
             )
             .child(div().mt_1().flex().child(pill(badge, tone, theme)))
+            .children(easel.map(|selected| {
+                let path = asset.media.clone();
+                let label = if selected {
+                    words::CLEAR_EASEL
+                } else {
+                    words::SHOW_ON_EASEL
+                };
+                Button::new(SharedString::from(ids::easel(&path)))
+                    .mt_1()
+                    .w_full()
+                    .icon(if selected {
+                        IconName::Check
+                    } else {
+                        IconName::Image
+                    })
+                    .label(label)
+                    .accessibility_label(format!("{label}, {path}"))
+                    .when(selected, Button::primary)
+                    .disabled(self.saving_artwork)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.set_artwork(path.clone(), selected, cx);
+                    }))
+            }))
+            .children(self.artwork_error.as_ref().and_then(|(path, message)| {
+                if path != &asset.media {
+                    return None;
+                }
+                let error = format!("{} {message}", words::EASEL_FAILED);
+                Some(
+                    div()
+                        .id("easel-error")
+                        .role(Role::Alert)
+                        .test_support()
+                        .aria_label(error.clone())
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(error),
+                )
+            }))
             .into_any_element()
     }
 
@@ -336,6 +401,20 @@ impl Render for AssetsView {
             },
         );
         self.to_fix = to_fix;
+        let project = self
+            .state
+            .read(cx)
+            .project
+            .as_ref()
+            .map(|model| model.read(cx));
+        let choices: HashSet<_> = project
+            .into_iter()
+            .flat_map(ProjectModel::artwork_choices)
+            .cloned()
+            .collect();
+        let selected = project
+            .and_then(ProjectModel::studio_artwork)
+            .map(|(path, _)| path);
         let mut groups: [(&str, Vec<AnyElement>, Vec<AnyElement>); 2] = [
             (words::IN_THE_GAME, Vec::new(), Vec::new()),
             (words::SOURCE_FILES, Vec::new(), Vec::new()),
@@ -345,7 +424,10 @@ impl Render for AssetsView {
             match media_kind(asset.media.as_str()) {
                 Some(MediaKind::Image) => {
                     self.load_thumb(&asset.media, cx);
-                    group.1.push(self.tile(asset, cx));
+                    let easel = choices
+                        .contains(&asset.media)
+                        .then_some(selected.as_ref() == Some(&asset.media));
+                    group.1.push(self.tile(asset, easel, cx));
                 }
                 Some(MediaKind::Sound) => group.2.push(self.sound(asset, cx)),
                 None => {}

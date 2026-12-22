@@ -2,6 +2,7 @@
 //! Clicking a character opens its department.
 
 pub mod character;
+mod preview;
 pub mod sprites;
 
 use std::time::Duration;
@@ -44,7 +45,9 @@ const NIGHT: (u32, u32) = (0x0075_6f84, 0x0078_625e);
 pub struct StudioView {
     state: Entity<AppState>,
     store: SpriteStore,
+    project: Option<jg_protocol::jg_domain::common::ProjectId>,
     characters: Vec<Character>,
+    previews: [preview::Preview; 2],
     clock: AnimationClock,
     reduce_motion: bool,
     _ticker: Option<Task<()>>,
@@ -87,11 +90,9 @@ impl StudioView {
         Self {
             state,
             store,
-            characters: DEPARTMENTS
-                .iter()
-                .enumerate()
-                .map(|(slot, _)| Character::new(CharacterState::Idle, slot as u64 * 5))
-                .collect(),
+            project: None,
+            characters: Vec::new(),
+            previews: Default::default(),
             clock,
             reduce_motion: false,
             _ticker: ticker,
@@ -113,29 +114,18 @@ impl StudioView {
         let department = DEPARTMENTS[slot];
         let spec = self.store.manifest.character(department.as_str())?.clone();
         let (clock, still) = (self.clock, self.reduce_motion);
-        let previous = self.characters[slot].shown;
-        let shown = self.characters[slot].step(
+        let (animation, index, anchor) = self.characters[slot].sample(
+            &spec,
             status.character,
             clock.ms(),
-            |state| {
-                spec.loop_spec(state)
-                    .map_or((1, 1), |spec| (spec.frames, spec.fps))
-            },
             clock.is_pinned(),
             still,
-        );
-        if shown.state != previous {
-            self.store.release(&spec.id, previous, window);
-        }
+        )?;
         let scale = layout.scale;
         let size = spec.display_size * scale;
-        let animation = spec.loop_spec(shown.state)?;
-        let anchor = animation.anchor.unwrap_or(spec.anchor);
         let [x, y] = anchor.map(|value| value * scale);
         let y = y - layout.crop;
-        let index = animation.index(shown.frame, shown.blink);
-        let frames = self.store.frames(&spec.id, shown.state);
-        let frame = frames.get(index).or_else(|| frames.first()).cloned();
+        let frame = self.store.frame(&spec.id, animation, index, window);
         let name = department_name(department);
         let id = SharedString::from(ids::spot(department));
         let state = self.state.clone();
@@ -178,6 +168,19 @@ impl StudioView {
                     state.show(Screen::Department(department), cx);
                 });
             })
+            .children(self.store.stools.get(&spec.id).and_then(|stool| {
+                if animation.state == "working" {
+                    return None;
+                }
+                let [sx, sy] = spec.loop_spec(CharacterState::Working)?.anchor?;
+                Some(
+                    img(stool.clone())
+                        .absolute()
+                        .left(px(sx * scale - left - size / 2.))
+                        .top(px(sy * scale - layout.crop - y))
+                        .size(px(size)),
+                )
+            }))
             .child(
                 img(self.store.shadow.clone())
                     .absolute()
@@ -487,6 +490,7 @@ fn corner_mask(width: f32, height: f32, theme: &Theme) -> impl IntoElement {
 
 impl Render for StudioView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_previews(cx.theme().mode.is_dark(), window, cx);
         let state = self.state.read(cx);
         let clock = state.clock;
         self.clock = clock;
@@ -495,6 +499,12 @@ impl Render for StudioView {
             return div().into_any_element();
         };
         let project = project.read(cx);
+        if self.project.as_ref() != Some(&project.id) {
+            self.project = Some(project.id.clone());
+            self.characters = (0..DEPARTMENTS.len())
+                .map(|slot| Character::new(CharacterState::Idle, slot as u64 * 5))
+                .collect();
+        }
         let statuses = DEPARTMENTS.map(|department| {
             let status = project.department_status(department, clock.offset());
             let tone = status_tone(&status, project.department_state(department));
@@ -562,7 +572,9 @@ impl Render for StudioView {
                     .object_fit(ObjectFit::Fill),
             );
         }
-        frame = frame.child(self.room_motion(&layout, dark));
+        frame = frame
+            .child(self.pictures(&layout))
+            .child(self.room_motion(&layout, dark));
         frame = frame.child(corner_mask(frame_width, frame_height, theme));
         for (slot, (status, tone)) in statuses.iter().enumerate() {
             frame = frame.children(self.spot(slot, status, *tone, &layout, window, theme));
