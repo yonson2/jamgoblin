@@ -37,6 +37,10 @@ impl Character {
         }
     }
 
+    pub(super) fn settled(&self, state: CharacterState) -> bool {
+        self.shown == state && self.walk.is_none()
+    }
+
     /// Follow the baked foot positions in either direction. A change mid-step
     /// reverses the route at the current foot position.
     pub fn sample<'a>(

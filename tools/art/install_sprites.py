@@ -9,6 +9,7 @@ Usage: install_sprites.py CHARACTER [STATE...] [--fps 12]   (default: every stat
        install_sprites.py room
        install_sprites.py CHARACTER --station
        install_sprites.py CHARACTER --walk
+       install_sprites.py CHARACTER --visits
 
 Needs Pillow. No network. Only this script writes the app's final sprites.
 """
@@ -36,13 +37,18 @@ def sidecar(character: str, state: str, frames: list, station: bool) -> dict:
     sources = [studio / name.format(c=character) for name in SOURCES]
     if state == "idle":
         sources.extend([ROOT / "tools/art/blender/render.py", ROOT / "tools/art/blender/states.py"])
-    if state == "walk":
+    visit = state.startswith("visit-")
+    if visit:
+        sources.append(ROOT / "tools/art/blender/visits.py")
+    if state == "walk" or visit:
         sources.append(ROOT / "tools/art/blender/walk.py")
-    if station or state == "walk":
+    if station or state == "walk" or visit:
         sources.extend([studio.parent / "room/room.blend", ROOT / "tools/art/blender/stations.py",
                         ROOT / "tools/art/blender/states.py", ROOT / "tools/art/blender/room_parts.py",
                         ROOT / "tools/art/blender/render.py"])
     script = "walk" if state == "walk" else "stations" if station else "render"
+    if visit:
+        script = "visits"
     return {
         "provider": "jamgoblin",
         "model": f"tools/art/blender/{script}.py",
@@ -105,6 +111,7 @@ def main() -> None:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--station", action="store_true")
     mode.add_argument("--walk", action="store_true")
+    mode.add_argument("--visits", action="store_true")
     opts = ap.parse_args()
     c = opts.character
     path = STUDIO / "manifest.toml"
@@ -113,23 +120,25 @@ def main() -> None:
         install_room(manifest)
         path.write_text(manifest_text(manifest))
         return
-    render = OUT / ("stations" if opts.station else "walk" if opts.walk else "render") / c
+    folder = "stations" if opts.station else "walk" if opts.walk else "render"
+    render = OUT / ("visits" if opts.visits else folder) / c
     states = ["working"] if opts.station else ["walk"] if opts.walk else opts.states
     if not states:
         states = sorted(path.name for path in render.iterdir() if path.is_dir())
 
     character = next(entry for entry in manifest["character"] if entry["id"] == c)
     for state in states:
-        frames = sorted((render / state).glob("[0-9][0-9].png"))
+        frames = sorted((render / state).glob("[0-9]*.png"), key=lambda f: int(f.stem))
         blinks = sorted((render / state).glob("blink-*.png"))
         if not frames:
             raise SystemExit(f"{render / state}: no frames")
         if opts.station and len(frames) != 12:
             raise SystemExit("Render the full station loop before installation")
-        if opts.walk:
-            route = json.loads((render / "path.json").read_text())
-            if len(frames) != len(route):
+        if opts.walk or opts.visits:
+            route = json.loads((render / ("path.json" if opts.walk else state + ".json")).read_text())
+            if [int(f.stem) for f in frames] != list(range(len(route))):
                 raise SystemExit("Render the full walk before installation")
+        if opts.walk:
             stool = render / "stool/00.png"
             if stool.exists():
                 file = STUDIO / c / "stool.png"
@@ -150,7 +159,7 @@ def main() -> None:
         if loop is None:
             loop = {"state": state}
             character["loop"].append(loop)
-        if opts.walk:
+        if opts.walk or opts.visits:
             loop["path"] = route
         loop.pop("anchor", None)
         if opts.station:

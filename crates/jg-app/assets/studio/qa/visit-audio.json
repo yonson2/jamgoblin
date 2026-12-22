@@ -1,0 +1,20 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/visits.py",
+  "prompt": "qa, visit-audio loop, 69 frames, sprite camera",
+  "created": "2026-12-22T01:46:02Z",
+  "sources": [
+    "art-src/studio/qa/key.png",
+    "art-src/studio/qa/turnaround.png",
+    "art-src/studio/qa/qa.blend",
+    "art-src/studio/qa/build.py",
+    "tools/art/blender/visits.py",
+    "tools/art/blender/walk.py",
+    "art-src/studio/room/room.blend",
+    "tools/art/blender/stations.py",
+    "tools/art/blender/states.py",
+    "tools/art/blender/room_parts.py",
+    "tools/art/blender/render.py"
+  ],
+  "content_hash": "e1dd599cc4dc4e559ea687876a2440c04b5a4eb3b2d2032b45e0ff7b8da73713"
+}

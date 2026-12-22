@@ -162,12 +162,13 @@ def bake(spec, meshes):
         render('stool',1,192)
 
 
-args = sys.argv[sys.argv.index('--')+1:]
-manifest = tomllib.loads((ROOT/'crates/jg-app/assets/studio/manifest.toml').read_text())
-meshes = None
-if 'check' in args:
-    bpy.ops.wm.open_mainfile(filepath=str(ROOM))
-    meshes = furniture()
-for name in args:
-    if name != 'check':
-        bake(next(c for c in manifest['character'] if c['id']==name),meshes)
+if __name__ == '__main__':
+    args = sys.argv[sys.argv.index('--')+1:]
+    manifest = tomllib.loads((ROOT/'crates/jg-app/assets/studio/manifest.toml').read_text())
+    meshes = None
+    if 'check' in args:
+        bpy.ops.wm.open_mainfile(filepath=str(ROOM))
+        meshes = furniture()
+    for name in args:
+        if name != 'check':
+            bake(next(c for c in manifest['character'] if c['id']==name),meshes)

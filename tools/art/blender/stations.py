@@ -33,7 +33,7 @@ def surface(obj, graph, offset=Vector()):
 
 def furniture():
     graph = bpy.context.evaluated_depsgraph_get()
-    groups = {name: {} for name in STATIONS}
+    groups = {name: {} for name in (*STATIONS, 'producer', 'tufted', 'discarded')}
     for obj in bpy.context.scene.objects:
         if obj.type != 'MESH':
             continue

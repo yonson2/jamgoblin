@@ -4,7 +4,11 @@ Codex owns these passes from the Blender source through the running desktop app.
 
 The [day and evening rooms](../../art-src/studio/room/NOTES.md), five workstation loops and six idle glances are in the app for review. See the [rebuild instructions](../../tools/art/README.md#studio-workstations).
 
-Pec stays on the rug. Each of the other five characters walks between the idle spot and the workstation when work starts or stops. A task change during the walk can reverse it. Opening a project, taking a pinned screenshot or using Reduce motion shows the destination immediately.
+Pec works on the rug. Each of the other five characters walks between the idle spot and the workstation when work starts or stops. A task change during the walk can reverse it. Opening a project, taking a pinned screenshot or using Reduce motion shows the destination immediately.
+
+All six characters can visit a neighbor. Pec visits Story and Code. Second opinion visits Art and Audio. Each neighbor can also make the return visit. After eight seconds in the Studio, one idle character can walk over to a working neighbor, nod and walk home. Visits rotate with a 24-second pause between them. The nameplate and click target move with the visitor.
+
+A change to either character’s task or a request for a decision ends the visit. Visits leave the task status unchanged. Reduce motion and pinned screenshots disable visits.
 
 In Assets, select **Show on easel** on a PNG. **Clear easel** restores the original illustration. The monitor shows the latest game screenshot from a passed check. Each surface keeps its studio illustration if the project image is missing or cannot load.
 

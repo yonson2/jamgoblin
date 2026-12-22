@@ -64,3 +64,15 @@ blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk
 blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk.py -- art code audio story qa
 for c in art code audio story qa; do python3 tools/art/install_sprites.py "$c" --walk; done
 ```
+
+### Visits
+
+The eight routes in `blender/visits.py` use the idle positions in the manifest and the original rigs. The check tests foot placement and furniture clearance. Each trip includes the approach, greeting and return. The bake saves the editable scene and the anchor for each frame in `out/visits/<character>/`.
+
+```sh
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/visits.py -- check producer story code art qa audio
+blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/visits.py -- producer story code art qa audio
+for c in producer story code art qa audio; do python3 tools/art/install_sprites.py "$c" --visits; done
+```
+
+The app reads the destination from `visit-<department>` in the manifest. Each trip plays once at 12 fps. The cache keeps only the current frame of a visit. The loop sidecar covers all frames in numeric order.

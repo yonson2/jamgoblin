@@ -63,9 +63,21 @@ pub struct LoopSpec {
 }
 
 impl LoopSpec {
+    pub fn visit_host(&self) -> Option<&str> {
+        self.state.strip_prefix("visit-")
+    }
+
     pub fn decoded_bytes(&self) -> u64 {
         let frames = u64::from(self.frames) + self.blink.len() as u64;
         frames * u64::from(self.width) * u64::from(self.height) * 4
+    }
+
+    fn cached_bytes(&self) -> u64 {
+        if self.visit_host().is_some() {
+            u64::from(self.width) * u64::from(self.height) * 4
+        } else {
+            self.decoded_bytes()
+        }
     }
 
     /// The index in `SpriteStore::frame` of a frame, in a blink cycle or not.
@@ -109,7 +121,7 @@ impl Manifest {
         let largest = |spec: &CharacterSpec| {
             spec.loops
                 .iter()
-                .map(LoopSpec::decoded_bytes)
+                .map(LoopSpec::cached_bytes)
                 .max()
                 .unwrap_or(0)
         };
@@ -259,6 +271,12 @@ impl SpriteStore {
         // Only decode the requested frame. A state change must not block on 14 PNGs.
         if let Some(frame) = loaded.frames.get(&index) {
             return Some(frame.clone());
+        }
+        // Visits play once, so only the current frame needs to stay resident.
+        if spec.visit_host().is_some() {
+            for (_, image) in loaded.frames.drain() {
+                let _ = window.drop_image(image);
+            }
         }
         let name = if index < spec.frames as usize {
             format!("{index:02}.png")

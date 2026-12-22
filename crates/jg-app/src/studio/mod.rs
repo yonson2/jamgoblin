@@ -4,6 +4,7 @@
 pub mod character;
 mod preview;
 pub mod sprites;
+mod visits;
 
 use std::time::Duration;
 
@@ -47,6 +48,7 @@ pub struct StudioView {
     store: SpriteStore,
     project: Option<jg_protocol::jg_domain::common::ProjectId>,
     characters: Vec<Character>,
+    visits: visits::Visits,
     previews: [preview::Preview; 2],
     clock: AnimationClock,
     reduce_motion: bool,
@@ -92,6 +94,7 @@ impl StudioView {
             store,
             project: None,
             characters: Vec::new(),
+            visits: visits::Visits::default(),
             previews: Default::default(),
             clock,
             reduce_motion: false,
@@ -101,6 +104,28 @@ impl StudioView {
 }
 
 impl StudioView {
+    fn visit(
+        &mut self,
+        statuses: &[(DepartmentStatus, Tone); DEPARTMENTS.len()],
+    ) -> Option<visits::VisitFrame> {
+        let settled = std::array::from_fn(|slot| {
+            let status = &statuses[slot].0;
+            (self.characters[slot].settled(status.character)
+                && (status.line == words::IDLE || status.character == CharacterState::Working))
+                .then_some(status.character)
+        });
+        let quiet = statuses
+            .iter()
+            .all(|(s, _)| s.character != CharacterState::Waiting);
+        let clock = self.clock;
+        self.visits.sample(
+            &self.store.manifest,
+            clock.ms(),
+            quiet && !self.reduce_motion && !clock.is_pinned(),
+            settled,
+        )
+    }
+
     /// Keep the sprite and its label in a single focus and click target.
     fn spot(
         &mut self,
@@ -114,13 +139,19 @@ impl StudioView {
         let department = DEPARTMENTS[slot];
         let spec = self.store.manifest.character(department.as_str())?.clone();
         let (clock, still) = (self.clock, self.reduce_motion);
-        let (animation, index, anchor) = self.characters[slot].sample(
-            &spec,
-            status.character,
-            clock.ms(),
-            clock.is_pinned(),
-            still,
-        )?;
+        let (animation, index, anchor) =
+            if let Some(visit) = layout.visit.as_ref().filter(|v| v.guest == slot) {
+                let clip = &spec.loops[visit.clip];
+                (clip, visit.index, clip.path[visit.index])
+            } else {
+                self.characters[slot].sample(
+                    &spec,
+                    status.character,
+                    clock.ms(),
+                    clock.is_pinned(),
+                    still,
+                )?
+            };
         let scale = layout.scale;
         let size = spec.display_size * scale;
         let [x, y] = anchor.map(|value| value * scale);
@@ -129,17 +160,15 @@ impl StudioView {
         let name = department_name(department);
         let id = SharedString::from(ids::spot(department));
         let state = self.state.clone();
-        // Keep the entire button inside its column, even when the sprite reaches sideways.
-        let split = if layout.testing { 272. } else { 350. };
-        let (start, end) = match department {
-            Department::Art => (0., split),
-            Department::Qa => (split, 675.),
-            Department::Audio => (675., 1024.),
-            Department::Story => (0., 382.),
-            Department::Producer => (382., 652.),
-            Department::Code => (652., 1024.),
-        };
-        let width = if status.line == words::IDLE {
+        let (start, end) = layout.column(slot);
+        let width = if animation.visit_host().is_some() {
+            // Exclude the transparent sides of the sprite so the label stays under the visitor.
+            let label = match department {
+                Department::Qa | Department::Producer => 124.,
+                _ => 72.,
+            };
+            (size * 0.6).max(label).min(size)
+        } else if status.line == words::IDLE {
             size
         } else {
             ((end - start) * scale - 12.).min(208.).max(size)
@@ -275,7 +304,15 @@ impl StudioView {
             })
     }
 
-    fn header(&self, working: usize, cx: &Context<Self>) -> (AnyElement, Option<AnyElement>) {
+    fn header(
+        &self,
+        statuses: &[(DepartmentStatus, Tone)],
+        cx: &Context<Self>,
+    ) -> (AnyElement, Option<AnyElement>) {
+        let working = statuses
+            .iter()
+            .filter(|(s, _)| s.character == CharacterState::Working)
+            .count();
         let theme = cx.theme();
         let state = self.state.read(cx);
         let project = state.project.as_ref().map(|p| p.read(cx));
@@ -363,6 +400,25 @@ struct RoomLayout {
     crop: f32,
     left: f32,
     testing: bool,
+    visit: Option<visits::VisitFrame>,
+}
+
+impl RoomLayout {
+    fn column(&self, slot: usize) -> (f32, f32) {
+        // Keep the entire button inside its column, even when the sprite reaches sideways.
+        let split = if self.testing { 272. } else { 350. };
+        let bounds = match DEPARTMENTS[slot] {
+            Department::Art => (0., split),
+            Department::Qa => (split, 675.),
+            Department::Audio => (675., 1024.),
+            Department::Story => (0., 382.),
+            Department::Producer => (382., 652.),
+            Department::Code => (652., 1024.),
+        };
+        self.visit
+            .as_ref()
+            .map_or(bounds, |v| v.column(slot, bounds))
+    }
 }
 
 fn nameplate(
@@ -501,6 +557,7 @@ impl Render for StudioView {
         let project = project.read(cx);
         if self.project.as_ref() != Some(&project.id) {
             self.project = Some(project.id.clone());
+            self.visits = visits::Visits::new(&self.store.manifest, clock.ms());
             self.characters = (0..DEPARTMENTS.len())
                 .map(|slot| Character::new(CharacterState::Idle, slot as u64 * 5))
                 .collect();
@@ -510,11 +567,7 @@ impl Render for StudioView {
             let tone = status_tone(&status, project.department_state(department));
             (status, tone)
         });
-        let working = statuses
-            .iter()
-            .filter(|(s, _)| s.character == CharacterState::Working)
-            .count();
-        let (header, alert) = self.header(working, cx);
+        let (header, alert) = self.header(&statuses, cx);
         let viewport = window.viewport_size();
         let room_w = f32::from(self.store.manifest.room.width);
         let room_h = f32::from(self.store.manifest.room.height);
@@ -540,6 +593,7 @@ impl Render for StudioView {
             crop,
             left,
             testing,
+            visit: self.visit(&statuses),
         };
         let theme = cx.theme();
         let dark = theme.mode.is_dark();

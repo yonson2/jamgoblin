@@ -100,3 +100,46 @@ fn each_walk_connects_the_two_spots_and_has_a_frame_per_step() {
         }
     }
 }
+
+#[test]
+fn visits_leave_and_return_to_the_idle_spot() {
+    use jg_app::models::project::CharacterState;
+    let manifest = Manifest::load();
+    let mut routes = 0;
+    for guest in &manifest.character {
+        let mut visits = 0;
+        for clip in &guest.loops {
+            let Some(id) = clip.visit_host() else {
+                continue;
+            };
+            let host = manifest.character(id).unwrap();
+            let station = host
+                .loop_spec(CharacterState::Working)
+                .unwrap()
+                .anchor
+                .unwrap_or(host.anchor);
+            assert_ne!(guest.id, host.id);
+            assert_eq!(clip.frames as usize, clip.path.len());
+            assert_eq!(clip.path.first(), clip.path.last());
+            let [x, y] = clip.path[0];
+            assert!((x - guest.anchor[0]).abs() < 1. && (y - guest.anchor[1]).abs() < 1.);
+            let mut closest = f32::MAX;
+            for (index, &[x, y]) in clip.path.iter().enumerate() {
+                let file = format!("{}/{}/{index:02}.png", guest.id, clip.state);
+                assert!(jg_app::assets::Studio::get(&file).is_some(), "{file}");
+                assert!(y >= guest.display_size && y + 60. <= f32::from(manifest.room.height));
+                assert!((x - station[0]) * (guest.anchor[0] - station[0]) > 0.);
+                closest = closest.min((x - station[0]).abs());
+            }
+            assert!(
+                (120.0..guest.display_size).contains(&closest),
+                "{} to {id}: {closest}",
+                guest.id
+            );
+            visits += 1;
+        }
+        assert!(visits > 0, "{} has no visits", guest.id);
+        routes += visits;
+    }
+    assert_eq!(routes, 8);
+}
