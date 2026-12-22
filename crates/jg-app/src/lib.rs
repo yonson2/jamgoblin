@@ -4,6 +4,7 @@
 pub mod app_settings;
 pub mod assets;
 pub mod audio;
+pub mod bindings;
 pub mod clock;
 pub mod ids;
 pub mod models;
@@ -108,7 +109,11 @@ pub fn run(config: AppConfig) {
                         );
                     });
                 }
-                cx.new(|cx| RootView::new(state, audio, cx))
+                cx.new(|cx| {
+                    let mut root = RootView::new(state, audio, cx);
+                    root.bindings = Rc::new(bindings::controls);
+                    root
+                })
             })
             .detach_and_log_err(cx);
         });

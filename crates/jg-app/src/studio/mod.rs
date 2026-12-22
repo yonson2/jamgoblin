@@ -26,6 +26,7 @@ use crate::models::AppState;
 use crate::models::project::{CharacterState, DEPARTMENTS, DepartmentStatus, StatusFlag};
 use crate::studio::character::Character;
 use crate::studio::sprites::{Manifest, SpriteStore};
+use crate::views::director::{Bindings, Controls, WebBuild};
 use crate::views::parts::needs_you_icon;
 use crate::views::parts::{Tone, banner, dot, open_button, page_title, status_tone};
 use crate::views::{Screen, department_name};
@@ -45,6 +46,7 @@ const NIGHT: (u32, u32) = (0x0075_6f84, 0x0078_625e);
 
 pub struct StudioView {
     state: Entity<AppState>,
+    bindings: Bindings,
     store: SpriteStore,
     project: Option<jg_protocol::jg_domain::common::ProjectId>,
     characters: Vec<Character>,
@@ -56,7 +58,7 @@ pub struct StudioView {
 }
 
 impl StudioView {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, bindings: Bindings, cx: &mut Context<Self>) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         let store = SpriteStore::new(Manifest::load());
         let clock = state.read(cx).clock;
@@ -91,6 +93,7 @@ impl StudioView {
         });
         Self {
             state,
+            bindings,
             store,
             project: None,
             characters: Vec::new(),
@@ -252,6 +255,27 @@ impl StudioView {
             .when(layout.testing, |layer| layer.child(arcade(layout, seconds)))
     }
 
+    fn web_build(controls: Controls) -> impl IntoElement {
+        use gpui_kit::component::{Disableable as _, button::Button as Play};
+        let ready = matches!(controls.build, WebBuild::Ready(_));
+        let (label, hint) = match controls.build {
+            WebBuild::Unavailable => (words::PLAY_WEB, words::NO_BUILD.to_owned()),
+            WebBuild::Building => (words::BUILDING, words::BUILDING.to_owned()),
+            WebBuild::Ready(_) => (words::PLAY_WEB, words::BUILD_READY.to_owned()),
+            WebBuild::Failed(reason) => (words::BUILD_FAILED, reason),
+        };
+        Play::new(ids::PLAY_WEB)
+            .icon(IconName::Play)
+            .label(label)
+            .tooltip(hint)
+            .disabled(!ready || controls.play.is_none())
+            .on_click(move |_, _, cx| {
+                if let Some(play) = &controls.play {
+                    play((), cx);
+                }
+            })
+    }
+
     fn chat_button(&self, pending: bool, theme: &Theme) -> Button {
         let chat = self.state.clone();
         Button::new(ids::TALK_TO_PEC)
@@ -307,6 +331,7 @@ impl StudioView {
     fn header(
         &self,
         statuses: &[(DepartmentStatus, Tone)],
+        controls: Controls,
         cx: &Context<Self>,
     ) -> (AnyElement, Option<AnyElement>) {
         let working = statuses
@@ -317,8 +342,7 @@ impl StudioView {
         let state = self.state.read(cx);
         let project = state.project.as_ref().map(|p| p.read(cx));
         let title = project.map_or(words::STUDIO, |p| p.title()).to_owned();
-        let needs_you = state.needs_you_count(cx);
-        let summary = state.needs_you_text(cx);
+        let (needs_you, summary) = controls.attention(state, cx);
         let only_tool = state.tools.none_found() && needs_you == 1;
         let paused = project.and_then(|p| p.paused_summary(state.clock.offset()));
         let mut row = div()
@@ -356,6 +380,7 @@ impl StudioView {
         }
         row = row
             .child(div().flex_1())
+            .child(Self::web_build(controls))
             .child(self.chat_button(needs_you > 0, theme));
         let alert = if only_tool {
             Some(
@@ -562,12 +587,13 @@ impl Render for StudioView {
                 .map(|slot| Character::new(CharacterState::Idle, slot as u64 * 5))
                 .collect();
         }
+        let controls = (self.bindings)(&self.state, cx);
         let statuses = DEPARTMENTS.map(|department| {
-            let status = project.department_status(department, clock.offset());
+            let status = controls.status(project, department, clock.offset());
             let tone = status_tone(&status, project.department_state(department));
             (status, tone)
         });
-        let (header, alert) = self.header(&statuses, cx);
+        let (header, alert) = self.header(&statuses, controls, cx);
         let viewport = window.viewport_size();
         let room_w = f32::from(self.store.manifest.room.width);
         let room_h = f32::from(self.store.manifest.room.height);

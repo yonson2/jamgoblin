@@ -15,6 +15,7 @@ use crate::views::Screen;
 use crate::views::assets::AssetsView;
 use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
+use crate::views::director::{Bindings, Controls};
 use crate::views::first_run::FirstRunView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
@@ -26,6 +27,7 @@ use crate::words;
 pub struct RootView {
     pub state: Entity<AppState>,
     pub audio: Audio,
+    pub bindings: Bindings,
     studio: Option<Entity<StudioView>>,
     chat: Option<Entity<ChatView>>,
     tasks: Option<Entity<TasksView>>,
@@ -38,6 +40,7 @@ impl RootView {
         Self {
             state,
             audio,
+            bindings: std::rc::Rc::new(|_, _| Controls::default()),
             studio: None,
             chat: None,
             tasks: None,
@@ -49,6 +52,7 @@ impl RootView {
         &mut self,
         screen: Screen,
         project: &Entity<ProjectModel>,
+        controls: Controls,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -56,7 +60,11 @@ impl RootView {
             // The studio decodes its frames only while it is shown.
             self.studio = None;
         }
-        if screen != Screen::Chat {
+        if self
+            .chat
+            .as_ref()
+            .is_some_and(|chat| chat.read(cx).project != project.read(cx).id)
+        {
             self.chat = None;
         }
         if screen != Screen::Tasks {
@@ -72,14 +80,26 @@ impl RootView {
             Screen::Studio => {
                 let state = self.state.clone();
                 self.studio
-                    .get_or_insert_with(|| cx.new(|cx| StudioView::new(state, cx)))
+                    .get_or_insert_with(|| {
+                        cx.new(|cx| StudioView::new(state, self.bindings.clone(), cx))
+                    })
                     .clone()
                     .into_any_element()
             }
             Screen::Chat => {
                 let state = self.state.clone();
                 self.chat
-                    .get_or_insert_with(|| cx.new(|cx| ChatView::new(state, window, cx)))
+                    .get_or_insert_with(|| {
+                        cx.new(|cx| {
+                            ChatView::new(
+                                state,
+                                project.read(cx).id.clone(),
+                                self.bindings.clone(),
+                                window,
+                                cx,
+                            )
+                        })
+                    })
                     .clone()
                     .into_any_element()
             }
@@ -103,11 +123,13 @@ impl RootView {
             }
             .into_any_element(),
             Screen::NeedsYou => NeedsYouView {
+                controls,
                 state: self.state.clone(),
                 project: project.clone(),
             }
             .into_any_element(),
             Screen::Department(department) => DepartmentView {
+                controls,
                 state: self.state.clone(),
                 project: project.clone(),
                 department,
@@ -160,6 +182,7 @@ impl Render for RootView {
                     main = main.child(banner(notice, &theme));
                 }
                 return root.child(main.child(div().flex_1().min_h_0().child(FirstRunView {
+                    controls: (self.bindings)(&self.state, cx),
                     state: self.state.clone(),
                 })));
             }
@@ -180,7 +203,8 @@ impl Render for RootView {
         let reconnecting = state.connection == Connection::Reconnecting;
         let notice = state.notice.clone();
         let title = project.read(cx).title().to_owned();
-        let needs_you = state.needs_you_count(cx);
+        let controls = (self.bindings)(&self.state, cx);
+        let (needs_you, _) = controls.attention(state, cx);
         let mut main = div().flex_1().h_full().flex().flex_col().min_w_0();
         if reconnecting {
             main = main.child(banner(words::RECONNECTING.to_owned(), &theme));
@@ -188,7 +212,7 @@ impl Render for RootView {
         if let Some(notice) = notice {
             main = main.child(banner(notice, &theme));
         }
-        let content = self.screen(screen, &project, window, cx);
+        let content = self.screen(screen, &project, controls, window, cx);
         root.child(Nav {
             state: self.state.clone(),
             current: screen,

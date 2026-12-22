@@ -1,10 +1,11 @@
 //! What needs the director: waiting decisions, failed checks, and files blocked from sale.
 
+use super::director::{Controls, Submit};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::theme::Theme;
 use gpui_kit::{
@@ -12,7 +13,11 @@ use gpui_kit::{
     ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
 };
+use jg_protocol::jg_domain::common::DecisionId;
 use jg_protocol::jg_domain::decision::Decision;
+use jg_protocol::jg_domain::event::{AskAnswer, AskKind};
+use jg_protocol::jg_domain::snapshot::RunSummary;
+use std::collections::HashMap;
 
 use crate::ids;
 use crate::models::AppState;
@@ -31,15 +36,18 @@ const MAX_FINDINGS: usize = 3;
 
 #[derive(IntoElement)]
 pub struct NeedsYouView {
+    pub controls: Controls,
     pub state: Entity<AppState>,
     pub project: Entity<ProjectModel>,
 }
 
 impl RenderOnce for NeedsYouView {
     #[allow(clippy::too_many_lines, reason = "one element tree")]
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let no_tool = self.state.read(cx).tools.none_found();
+        let key = SharedString::from(format!("choices-{}", self.project.read(cx).id.as_str()));
+        let choices = window.use_keyed_state(key, cx, |_, _| HashMap::new());
         let project = self.project.read(cx);
         let mut sections: [(&str, Vec<AnyElement>); 5] = [
             (words::AGENT_TOOL, Vec::new()),
@@ -74,7 +82,14 @@ impl RenderOnce for NeedsYouView {
         }
         for item in project.needs_you() {
             match item {
-                NeedsYou::Decision(decision) => sections[1].1.push(decision_card(decision, &theme)),
+                NeedsYou::Decision(decision) => sections[1].1.push(decision_card(
+                    decision,
+                    &theme,
+                    &choices,
+                    self.controls.decide.clone(),
+                    &self.state,
+                    cx,
+                )),
                 NeedsYou::Approval(task) => {
                     let verdict = project.verdict(task.id);
                     let tone = verdict.map_or(Tone::Neutral, verdict_tone);
@@ -268,7 +283,58 @@ impl RenderOnce for NeedsYouView {
             }
         }
         let mut page = page("needs-you", words::NEEDS_YOU_SCREEN);
-        if sections.iter().all(|(_, items)| items.is_empty()) {
+        for (run, output) in &self.controls.failed_checks {
+            let item = project.run(run);
+            let name = item.map_or_else(
+                || words::CHECK_FAILED_AGAIN.to_owned(),
+                |r| project.task_title(r),
+            );
+            sections[3].1.push(
+                problem_card(
+                    format!("retry-{run}"),
+                    format!("{} · {name}", words::CHECK_FAILED_AGAIN),
+                    IconName::TriangleAlert,
+                    div().child(name),
+                    words::CHECK_FAILED_AGAIN.to_owned(),
+                    (Tone::Danger, None),
+                    &theme,
+                )
+                .child(
+                    div()
+                        .bg(theme.muted)
+                        .rounded_md()
+                        .p_3()
+                        .text_xs()
+                        .child(output.clone()),
+                )
+                .children(item.map(|r| {
+                    div().flex().justify_end().child(open_button(
+                        format!("retry-open-{run}"),
+                        words::OPEN_RUN,
+                        Screen::Department(r.summary.department),
+                        &self.state,
+                    ))
+                }))
+                .into_any_element(),
+            );
+        }
+        let requests = project.open_asks();
+        if !requests.is_empty() {
+            page = page.child(
+                div()
+                    .max_w(px(CONTENT_WIDTH))
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(counted_title(words::REQUESTS, requests.len(), &theme))
+                    .children(
+                        requests
+                            .iter()
+                            .map(|run| request_card(&run.summary, &self.controls, &theme)),
+                    ),
+            );
+        }
+        if requests.is_empty() && sections.iter().all(|(_, items)| items.is_empty()) {
             return page.child(empty_state(
                 ids::NOTHING_NEEDS_YOU,
                 words::NOTHING_NEEDS_YOU,
@@ -367,6 +433,100 @@ fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     }
 }
 
+fn request_card(run: &RunSummary, controls: &Controls, theme: &Theme) -> AnyElement {
+    let ask = run.ask.as_ref().expect("open request");
+    let (kind, scope) = match ask.kind {
+        AskKind::WriteAccess => (words::WRITE_ACCESS, words::ACCESS_SCOPE),
+        AskKind::NewDependencies => (words::NEW_DEPENDENCIES, words::MERGE_SCOPE),
+        AskKind::DeletedFiles => (words::DELETED_FILES, words::MERGE_SCOPE),
+    };
+    let id = ids::request(&run.run);
+    let button = |suffix: &str, label: &'static str, answer| {
+        let submit = controls.answer.clone();
+        let request = (run.run.clone(), ask.ask.clone(), answer);
+        Button::new(SharedString::from(format!("{id}-{suffix}")))
+            .label(label)
+            .when(answer == AskAnswer::AllowOnce, ButtonVariants::primary)
+            .disabled(submit.is_none())
+            .when(submit.is_none(), |button| {
+                button.tooltip(words::ANSWER_UNAVAILABLE)
+            })
+            .on_click(move |_, _, cx| {
+                if let Some(send) = &submit {
+                    send(request.clone(), cx);
+                }
+            })
+    };
+    let department = super::department_name(run.department);
+    card(theme)
+        .id(SharedString::from(id.clone()))
+        .role(Role::Group)
+        .test_support()
+        .aria_label(format!("{department} · {kind} · {}", ask.summary))
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Icon::new(IconName::Lock)
+                        .size(px(16.))
+                        .text_color(theme.primary),
+                )
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(department))
+                .child(pill(kind, Tone::Warning, theme)),
+        )
+        .child(
+            div()
+                .text_size(px(17.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(ask.summary.clone()),
+        )
+        .children(ask.paths.iter().enumerate().map(|(index, path)| {
+            div()
+                .id(SharedString::from(format!("{id}-path-{index}")))
+                .role(Role::ListItem)
+                .test_support()
+                .aria_label(path.to_string())
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(theme.muted)
+                .child(path.to_string())
+        }))
+        .child(
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(scope),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .children(
+                            controls
+                                .answer
+                                .is_none()
+                                .then_some(words::ANSWER_UNAVAILABLE),
+                        ),
+                )
+                .child(button("deny", words::DENY, AskAnswer::Deny))
+                .child(button("allow", words::ALLOW_ONCE, AskAnswer::AllowOnce)),
+        )
+        .into_any_element()
+}
+
 fn radio(on: bool, theme: &Theme) -> Div {
     div()
         .flex_none()
@@ -384,23 +544,53 @@ fn radio(on: bool, theme: &Theme) -> Div {
 }
 
 #[allow(clippy::too_many_lines, reason = "one element tree")]
-fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
-    let options = decision.options.iter().map(|option| {
+fn decision_card(
+    decision: &Decision,
+    theme: &Theme,
+    choices: &Entity<HashMap<DecisionId, String>>,
+    decide: Option<Submit<(DecisionId, String)>>,
+    state: &Entity<AppState>,
+    cx: &App,
+) -> AnyElement {
+    let id = decision.id;
+    let selected = choices
+        .read(cx)
+        .get(&id)
+        .or(decision.recommendation.as_ref())
+        .filter(|value| {
+            decision
+                .options
+                .iter()
+                .any(|option| option.label == **value)
+        })
+        .cloned();
+    let options = decision.options.iter().enumerate().map(|(index, option)| {
         let recommended = decision.recommendation.as_deref() == Some(option.label.as_str());
-        div()
+        let chosen = selected.as_ref() == Some(&option.label);
+        let label = option.label.clone();
+        let choices = choices.clone();
+        gpui_kit::base::Button::new(SharedString::from(ids::option(id, index)))
+            .selected(chosen)
+            .accessibility_label(format!("{} · {}", option.label, option.description))
+            .on_click(move |_, _, cx| {
+                choices.update(cx, |choices, cx| {
+                    choices.insert(id, label.clone());
+                    cx.notify();
+                });
+            })
             .flex()
+            .w_full()
+            .cursor_pointer()
+            .focus_visible(|row| row.border_2().border_color(theme.primary))
+            .hover(|row| row.bg(theme.primary.opacity(0.06)))
             .gap_3()
             .px_3()
             .py_2p5()
             .rounded_md()
             .border_1()
-            .border_color(if recommended {
-                theme.primary
-            } else {
-                theme.border
-            })
-            .when(recommended, |row| row.bg(theme.primary.opacity(0.06)))
-            .child(radio(recommended, theme))
+            .border_color(if chosen { theme.primary } else { theme.border })
+            .when(chosen, |row| row.bg(theme.primary.opacity(0.06)))
+            .child(radio(chosen, theme))
             .child(
                 div()
                     .flex_1()
@@ -430,7 +620,7 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
             )
     });
     // The same grid as the problem cards: the icon in a column of its own.
-    card(theme)
+    let card = card(theme)
         .id(SharedString::from(ids::decision(decision.id)))
         .relative()
         .flex()
@@ -462,8 +652,22 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                 )
                 .style(TextViewStyle::default().heading_font_size(|_, _| px(13.))),
             ),
-        )
-        .child(div().flex().flex_col().gap_2().children(options))
+        );
+    if decision.options.is_empty() {
+        return card
+            .child(footer(
+                None,
+                Some(open_button(
+                    format!("decision-{id}-chat"),
+                    words::TALK_TO_PEC,
+                    Screen::Chat,
+                    state,
+                )),
+                theme,
+            ))
+            .into_any_element();
+    }
+    card.child(div().flex().flex_col().gap_2().children(options))
         .when(decision.recommendation.is_none(), |card| {
             card.child(
                 div()
@@ -478,18 +682,23 @@ fn decision_card(decision: &Decision, theme: &Theme) -> AnyElement {
                 .items_center()
                 .justify_end()
                 .gap_3()
-                .child(
+                .children(decide.is_none().then(|| {
                     div()
                         .text_xs()
                         .text_color(theme.muted_foreground)
-                        .child(words::NEEDS_AGENTS),
-                )
+                        .child(words::NEEDS_AGENTS)
+                }))
                 .child(
-                    Button::new(SharedString::from(ids::decide(decision.id)))
+                    Button::new(SharedString::from(ids::decide(id)))
                         .primary()
                         .label(words::DECIDE)
-                        .tooltip(words::NEEDS_AGENTS)
-                        .disabled(true),
+                        .when(decide.is_none(), |b| b.tooltip(words::NEEDS_AGENTS))
+                        .disabled(decide.is_none() || selected.is_none())
+                        .on_click(move |_, _, cx| {
+                            if let (Some(submit), Some(choice)) = (&decide, &selected) {
+                                submit((id, choice.clone()), cx);
+                            }
+                        }),
                 ),
         )
         .into_any_element()

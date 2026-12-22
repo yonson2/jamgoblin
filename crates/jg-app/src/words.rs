@@ -87,10 +87,10 @@ pub const STARTS_AGAIN: &str = "It starts again by itself.";
 // Chat.
 pub const YOU: &str = "You";
 pub const SEND: &str = "Send";
-pub const NO_MESSAGES: &str = "No messages yet";
+pub const NO_MESSAGES: &str = "What should we make?";
 pub const NO_MESSAGES_TEXT: &str =
-    "Your talks with the producer show here. Its questions for you go to Needs you.";
-pub const CHAT_PLACEHOLDER: &str = "Tell the producer what to make";
+    "What does the player do? Start with one idea and we can work out the rest.";
+pub const CHAT_PLACEHOLDER: &str = "Tell Pec about your game…";
 
 // Needs you.
 pub const DECISIONS: &str = "Decisions";
@@ -210,7 +210,8 @@ pub const READY_TEXT: &str = "Every file in the game can be sold.";
 // Settings and tools.
 pub const AGENT_TOOLS: &str = "Agent tools";
 pub const AGENT_TOOLS_HERE: &str = "Agent tools on this computer";
-pub const AGENT_TOOLS_TEXT: &str = "An agent tool is the program your studio works through. Each one needs an account with its maker. One is enough.";
+pub const AGENT_TOOLS_TEXT: &str =
+    "Your studio needs one of these tools and an account with its maker.";
 pub const FROM_ANTHROPIC: &str = "From Anthropic";
 pub const FROM_OPENAI: &str = "From OpenAI";
 pub const ANY_PROVIDER: &str = "Your own key, from any provider";
@@ -228,18 +229,18 @@ pub const REDUCE_MOTION: &str = "Reduce motion";
 pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
 
 // First run.
-pub const WELCOME: &str = "Welcome to Jam Goblin";
-pub const WELCOME_TEXT: &str = "Tell the producer what game you want. Your studio makes the art, sound, story and code, and asks you when it needs a decision.";
+pub const WELCOME: &str = "Welcome to Jam Goblin";
+pub const WELCOME_TEXT: &str = "I’m Pec, your producer. Tell me your game idea. I’ll bring in the team and ask you about the big decisions.";
 pub const MAKE_NEW_GAME: &str = "Make a new game";
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
 pub const WORK_CANNOT_START: &str = "Work cannot start until you install one.";
 pub const NEEDS_AGENT_TOOL: &str = "Install one, then open Jam Goblin again.";
 pub const INSTALL_TOOL_NEXT: &str = "Install Claude Code or Codex, then open Jam Goblin again";
-pub const API_KEY_LATER: &str = "Your own API key, from any provider: coming in a later version.";
 
 /// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
-/// The same, said once under the chat input.
+pub const NEEDS_AGENTS_HINT: &str =
+    "You can draft a message now. Sending is unavailable in this version.";
 pub const NOTHING_RUNNING: &str = "Nobody is working right now";
 pub const WAIT_FOR_YOU: &str = "wait for you";
 pub const ARE_BLOCKED_FROM_SALE: &str = "are blocked from sale";
@@ -248,8 +249,81 @@ pub const KIND_APPROVAL: [&str; 2] = ["approval", "approvals"];
 pub const KIND_TASK: [&str; 2] = ["task", "tasks"];
 pub const KIND_FILE: [&str; 2] = ["file", "files"];
 pub const KIND_TOOL: [&str; 2] = ["agent tool", "agent tools"];
-pub const NEEDS_AGENTS_HINT: &str =
-    "You can look around now. Sending, deciding and approving come when agents are connected.";
+
+// Game setup and web builds.
+pub const BUILD_TOOLS: &str = "Game tools";
+pub const GIT: &str = "Git";
+pub const RUST: &str = "Rust and web tools";
+pub const LINKER: &str = "System build tools";
+pub const OUTDATED: &str = "Update needed";
+pub const BLOCKED_TOOL: &str = "Needs attention";
+pub const ACCEPT_INSTALL: &str = "Accept licence and install";
+pub const BUILD_LICENCE: &str = "Read the Visual Studio Build Tools licence";
+pub const CHECK_TOOLS: &str = "Check again";
+pub const TOOL_DOWNLOAD: &str = "Downloading Rust";
+pub const TOOL_LINKER: &str = "Setting up system build tools";
+pub const TOOL_RUST: &str = "Setting up Rust and web tools";
+pub const INSTALLING: &str = "Installing game tools…";
+pub const TOOLS_READY: &str = "All game tools are ready.";
+pub const INSTALL_HINT: &str = "Install the missing game tools.";
+pub const COPY_COMMAND: &str = "Copy command";
+pub const LINUX_HELP: &str =
+    "If the system prompt does not appear, run this command in a terminal.";
+pub const SANDBOX: &str = "Agent sandbox";
+pub const PROTECTED: &str = "Agents run in a sandbox";
+pub const UNPROTECTED: &str = "Agents are not sandboxed on this computer";
+
+pub fn disk_usage(tools: u64, builds: u64) -> String {
+    fn size(bytes: u64) -> String {
+        match bytes {
+            0..1_000 => format!("{bytes} B"),
+            1_000..1_000_000 => format!("{} KB", bytes / 1_000),
+            1_000_000..1_000_000_000 => format!("{} MB", bytes / 1_000_000),
+            _ => format!("{}.{} GB", bytes / 1_000_000_000, bytes / 100_000_000 % 10),
+        }
+    }
+    format!("Tools {} · Builds {}", size(tools), size(builds))
+}
+
+pub const INSTALL: &str = "Install";
+pub const RETRY_INSTALL: &str = "Try again";
+pub const CHECK_MANUALLY: &str = "Follow the instructions above, then check again.";
+pub const GAME_TITLE: &str = "Game title";
+pub const TITLE_EXAMPLE: &str = "Moss Knight";
+pub const GAME_FOLDER: &str = "Save in";
+pub const FOLDER_HINT: &str = "Choose a parent folder";
+pub const CHOOSE_FOLDER: &str = "Choose folder";
+pub const CREATE_GAME: &str = "Create game";
+pub const GAME_SETUP: &str = "Give your game a name and a home.";
+pub const BACK_SETUP: &str = "Back to setup";
+pub const INVALID_TITLE: &str = "Use a game name without folder separators.";
+pub const INVALID_FOLDER: &str = "Enter the full path to a folder.";
+pub const CANNOT_CREATE: &str = "Game creation is unavailable in this version.";
+pub const PLAY_WEB: &str = "Play in browser";
+pub const NO_BUILD: &str = "A web build is needed to play.";
+pub const BUILDING: &str = "Building for the web…";
+pub const BUILD_READY: &str = "Web build ready";
+pub const BUILD_FAILED: &str = "Web build failed";
+
+// Producer and workers.
+pub const PEC_CHAT: &str = "Chat with Pec";
+pub const CHAT_HINT: &str = "Press Enter to send";
+pub const REQUEST: &str = "Review request";
+pub const REQUESTS: &str = "Requests";
+pub const ITEMS_WAITING: &str = "items need you";
+pub const WRITE_ACCESS: &str = "Write access";
+pub const NEW_DEPENDENCIES: &str = "New dependencies";
+pub const DELETED_FILES: &str = "Files to delete";
+pub const ACCESS_SCOPE: &str = "Allow this run to write to the listed files once.";
+pub const MERGE_SCOPE: &str =
+    "Allow once adds these changes to your game. Deny keeps them separate.";
+pub const ALLOW_ONCE: &str = "Allow once";
+pub const DENY: &str = "Deny";
+pub const STOP: &str = "Stop";
+pub const RESUME: &str = "Resume";
+pub const CHECK_FAILED_AGAIN: &str = "Check failed after retry";
+pub const OPEN_RUN: &str = "Open department";
+pub const ANSWER_UNAVAILABLE: &str = "Replies are unavailable in this version.";
 
 #[cfg(test)]
 mod tests {

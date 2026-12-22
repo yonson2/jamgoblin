@@ -99,3 +99,24 @@ pub fn rights(path: &RelPath) -> String {
 pub fn tool(runtime: &str) -> String {
     format!("tool-{runtime}")
 }
+
+pub const GAME_TITLE: &str = "game-title";
+pub const GAME_FOLDER: &str = "game-folder";
+pub const CHOOSE_FOLDER: &str = "choose-folder";
+pub const CREATE_GAME: &str = "create-game";
+pub const BACK_TO_SETUP: &str = "back-to-setup";
+pub const INSTALL: &str = "install-tools";
+pub const LICENCE: &str = "build-tools-licence";
+pub const CHECK_TOOLS: &str = "check-tools";
+pub const COPY_COMMAND: &str = "copy-packages-command";
+pub const DISK_USAGE: &str = "disk-usage";
+pub const INSTALL_STATUS: &str = "install-status";
+pub const PLAY_WEB: &str = "play-web";
+
+pub fn option(id: DecisionId, index: usize) -> String {
+    format!("decision-{id}-option-{index}")
+}
+
+pub fn request(run: &RunId) -> String {
+    format!("request-{run}")
+}

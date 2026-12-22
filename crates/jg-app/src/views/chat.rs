@@ -1,19 +1,20 @@
-//! The producer chat: the chat log, the reply as it streams, and the input (disabled in M1).
+//! The producer chat: the chat log, the reply as it streams, and a draft for this project.
 
+use super::director::Bindings;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::component::theme::Theme;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px, relative,
 };
+use jg_protocol::jg_domain::common::ProjectId;
 
 use crate::ids;
 use crate::models::AppState;
@@ -25,6 +26,8 @@ use crate::views::parts::{
 use crate::words;
 
 pub struct ChatView {
+    pub project: ProjectId,
+    bindings: Bindings,
     state: Entity<AppState>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
@@ -33,14 +36,48 @@ pub struct ChatView {
 }
 
 impl ChatView {
-    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        state: Entity<AppState>,
+        project: ProjectId,
+        bindings: Bindings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(words::CHAT_PLACEHOLDER));
+        cx.subscribe_in(&input, window, |view, _, event, window, cx| match event {
+            InputEvent::PressEnter { shift: false, .. } => view.send(window, cx),
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        })
+        .detach();
         Self {
+            project,
+            bindings,
             state,
             input,
             scroll: ScrollHandle::new(),
             shown: 0,
+        }
+    }
+    fn send(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.input.read(cx).value();
+        let text = value.trim();
+        if text.is_empty()
+            || self
+                .state
+                .read(cx)
+                .project
+                .as_ref()
+                .is_none_or(|p| p.read(cx).id != self.project)
+        {
+            return;
+        }
+        if let Some(send) = (self.bindings)(&self.state, cx).send {
+            send(text.to_owned(), cx);
+            self.input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            cx.notify();
         }
     }
 }
@@ -80,15 +117,10 @@ impl Render for ChatView {
         let theme = cx.theme().clone();
         let state = self.state.read(cx);
         let project = state.project.clone();
-        let needs_you = state.needs_you_count(cx);
-        let text = state.needs_you_text(cx);
-        let first = project.as_ref().and_then(|project| {
-            let project = project.read(cx);
-            project
-                .needs_you()
-                .first()
-                .map(|item| project.needs_you_title(item))
-        });
+        let controls = (self.bindings)(&self.state, cx);
+        let (needs_you, text) = controls.attention(state, cx);
+        let connected = controls.send.is_some();
+        let can_send = connected && !self.input.read(cx).value().trim().is_empty();
         let mut log: Vec<AnyElement> = Vec::new();
         if let Some(chat) = project
             .as_ref()
@@ -142,12 +174,18 @@ impl Render for ChatView {
                 .children(log)
                 .into_any_element()
         };
-        let tool_only = needs_you == 1 && first.is_none();
+        let tool_only = state.tools.none_found() && needs_you == 1;
         let paused = project
             .as_ref()
             .and_then(|project| project.read(cx).paused_summary(state.clock.offset()));
         let kind_icon = needs_you_icon(project.as_ref().map(|project| project.read(cx)));
-        let strip = (needs_you > 0).then(|| {
+        let answer_in_chat = needs_you == 1
+            && project.as_ref().is_some_and(|p| {
+                p.read(cx)
+                    .decisions()
+                    .any(|d| d.choice.is_none() && d.options.is_empty())
+            });
+        let strip = (needs_you > 0 && !answer_in_chat).then(|| {
             let button = if tool_only {
                 open_button(
                     "chat-strip-open-settings",
@@ -189,7 +227,17 @@ impl Render for ChatView {
             .size_full()
             .flex()
             .flex_col()
-            .child(div().px_8().pt_6().pb_2().child(page_title(words::CHAT)))
+            .child(
+                div()
+                    .px_8()
+                    .pt_4()
+                    .pb_2()
+                    .flex()
+                    .gap_3()
+                    .items_center()
+                    .child(super::first_run::pec(56., &theme))
+                    .child(page_title(words::PEC_CHAT)),
+            )
             .child(
                 div()
                     .id("chat-log")
@@ -224,36 +272,35 @@ impl Render for ChatView {
                                     .flex()
                                     .gap_2()
                                     .child(
-                                        div()
-                                            .id(ids::CHAT_INPUT)
-                                            .flex_1()
-                                            .min_w_0()
-                                            .tooltip(|window, cx| {
-                                                Tooltip::new(words::NEEDS_AGENTS).build(window, cx)
-                                            })
-                                            .child(
-                                                // A disabled input on the card surface, so it
-                                                // is no second notice under the banner.
-                                                Input::new(&self.input)
-                                                    .disabled(true)
-                                                    .bg(theme.popover)
-                                                    .border_color(theme.border.opacity(0.6)),
-                                            ),
+                                        div().flex_1().min_w_0().child(
+                                            Input::new(&self.input)
+                                                .id(ids::CHAT_INPUT)
+                                                .accessibility_id(ids::CHAT_INPUT)
+                                                .aria_label(words::CHAT_PLACEHOLDER)
+                                                .bg(theme.popover)
+                                                .border_color(theme.border),
+                                        ),
                                     )
                                     .child(
                                         Button::new(ids::CHAT_SEND)
                                             .primary()
                                             .label(words::SEND)
-                                            .tooltip(words::NEEDS_AGENTS)
-                                            .disabled(true),
+                                            .when(!connected, |button| {
+                                                button.tooltip(words::NEEDS_AGENTS)
+                                            })
+                                            .disabled(!can_send)
+                                            .on_click(cx.listener(|view, _, window, cx| {
+                                                view.send(window, cx);
+                                            })),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(words::NEEDS_AGENTS_HINT),
-                            ),
+                            .child(div().text_xs().text_color(theme.muted_foreground).child(
+                                if connected {
+                                    words::CHAT_HINT
+                                } else {
+                                    words::NEEDS_AGENTS_HINT
+                                },
+                            )),
                     ),
             )
     }

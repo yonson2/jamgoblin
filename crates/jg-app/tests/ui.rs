@@ -18,11 +18,15 @@ use jg_app::models::project::{
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::studio::character::Character;
 use jg_app::views::Screen;
+use jg_app::views::director::{Bindings, Controls, WebBuild};
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::event::{EventLine, parse_line};
 use jg_protocol::jg_domain::snapshot::{LogRef, replay_start};
 use jg_protocol::jg_domain::task::Department;
+use jg_protocol::toolchain::{
+    InstallStep, Part, PartState, PartStatus, StepState, ToolchainStatus,
+};
 use time::UtcOffset;
 
 const PINNED_MS: u64 = 60_000;
@@ -220,9 +224,21 @@ fn open_first_run(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>
 }
 
 fn root_window(cx: &mut TestAppContext, state: &Entity<AppState>) -> AnyWindowHandle {
+    bound_window(cx, state, Rc::new(|_, _| Controls::default()))
+}
+
+fn bound_window(
+    cx: &mut TestAppContext,
+    state: &Entity<AppState>,
+    bindings: Bindings,
+) -> AnyWindowHandle {
     let root_state = state.clone();
     let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
-        let root = cx.new(|cx| RootView::new(root_state, Audio::new(AudioMode::Disabled), cx));
+        let root = cx.new(|cx| {
+            let mut view = RootView::new(root_state, Audio::new(AudioMode::Disabled), cx);
+            view.bindings = bindings;
+            view
+        });
         gpui_kit::base::Root::new(root, window, cx)
     });
     let window: AnyWindowHandle = window.into();
@@ -590,7 +606,7 @@ fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
 
 /// The actions that need agents (design file 42), with the screen that holds each.
 #[gpui_kit::test]
-fn the_m1_actions_are_disabled(cx: &mut TestAppContext) {
+fn unavailable_actions_stay_disabled(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
     show(cx, window, &state, Screen::Chat);
     cx.update_window(window, |_, window, _| {
@@ -969,4 +985,423 @@ fn first_run_says_when_no_agent_tool_is_found(cx: &mut TestAppContext) {
         label(cx, window, ids::NEEDS_AGENT_TOOL.to_owned()).as_deref(),
         Some(jg_app::words::NEEDS_AGENT_TOOL)
     );
+}
+
+#[gpui_kit::test]
+fn requests_link_the_studio_and_worker_to_the_exact_files(cx: &mut TestAppContext) {
+    use jg_protocol::jg_domain::event::AskAnswer;
+    let (window, state) = open(cx, "ask-waiting");
+    assert_eq!(
+        label(cx, window, ids::NEEDS_YOU_COUNT.to_owned()).as_deref(),
+        Some("1")
+    );
+    assert!(
+        label(cx, window, ids::status(Department::Code))
+            .unwrap()
+            .contains(jg_app::words::REQUEST)
+    );
+    show(cx, window, &state, Screen::Department(Department::Code));
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find("resume-r-cod").is_none());
+        w.click("review-r-cod", cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::NeedsYou);
+    show(cx, window, &state, Screen::NeedsYou);
+    assert_eq!(
+        label(cx, window, "request-r-cod-path-0".into()).as_deref(),
+        Some(".github/workflows/ci.yml")
+    );
+    cx.update_window(window, |_, w, _| {
+        assert_eq!(w.find("request-r-cod-allow").disabled(), Some(true));
+        assert!(w.try_find(ids::NOTHING_NEEDS_YOU).is_none());
+    })
+    .unwrap();
+    let answers = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = answers.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let record = record.clone();
+            Controls {
+                answer: Some(Rc::new(move |(run, ask, answer), _| {
+                    record.borrow_mut().push((run.to_string(), ask, answer));
+                })),
+                ..Controls::default()
+            }
+        }),
+    );
+    cx.update_window(window, |_, w, cx| {
+        w.click("request-r-cod-deny", cx);
+        w.click("request-r-cod-allow", cx);
+    })
+    .unwrap();
+    assert_eq!(
+        *answers.borrow(),
+        [
+            ("r-cod".into(), "a1".into(), AskAnswer::Deny),
+            ("r-cod".into(), "a1".into(), AskAnswer::AllowOnce)
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn decisions_send_only_the_confirmed_choice(cx: &mut TestAppContext) {
+    let (_, state) = open(cx, "decision-waiting");
+    let model = project("decision-waiting");
+    let decision = model.decisions().find(|d| d.choice.is_none()).unwrap();
+    let id = decision.id;
+    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = sent.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let record = record.clone();
+            Controls {
+                decide: Some(Rc::new(move |choice, _| record.borrow_mut().push(choice))),
+                ..Controls::default()
+            }
+        }),
+    );
+    show(cx, window, &state, Screen::NeedsYou);
+    cx.update_window(window, |_, w, cx| {
+        w.click(SharedString::from(ids::option(id, 1)), cx);
+        w.render_frame(cx);
+        assert!(sent.borrow().is_empty());
+        w.click(SharedString::from(ids::decide(id)), cx);
+    })
+    .unwrap();
+    assert_eq!(*sent.borrow(), [(id, decision.options[1].label.clone())]);
+}
+
+#[gpui_kit::test]
+fn an_open_question_leads_to_pec_without_a_link_back(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "new-project");
+    let mut model = project("new-project");
+    let question = model.snapshot.decisions[0].parsed.as_mut().unwrap();
+    question.options.clear();
+    let id = question.id;
+    cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
+    show(cx, window, &state, Screen::NeedsYou);
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find(SharedString::from(ids::decide(id))).is_none());
+        w.click(SharedString::from(format!("decision-{id}-chat")), cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Chat);
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("chat-strip-open-needs-you").is_none());
+        assert!(w.try_find(ids::CHAT_INPUT).is_some());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn chat_keeps_a_draft_and_sends_once(cx: &mut TestAppContext) {
+    let (_, state) = open(cx, "studio-busy");
+    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = sent.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let record = record.clone();
+            Controls {
+                send: Some(Rc::new(move |message, _| record.borrow_mut().push(message))),
+                ..Controls::default()
+            }
+        }),
+    );
+    show(cx, window, &state, Screen::Chat);
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(w.find(ids::CHAT_SEND).disabled(), Some(true));
+        w.click(ids::CHAT_INPUT, cx);
+        w.input("  Add a moon  ", cx);
+    })
+    .unwrap();
+    show(cx, window, &state, Screen::Studio);
+    show(cx, window, &state, Screen::Chat);
+    cx.update_window(window, |_, w, cx| {
+        w.click(ids::CHAT_SEND, cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::CHAT_SEND).disabled(), Some(true));
+        w.click(ids::CHAT_INPUT, cx);
+        w.input("Start at dusk", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    assert_eq!(*sent.borrow(), ["Add a moon", "Start at dusk"]);
+}
+
+#[gpui_kit::test]
+fn game_setup_requires_a_title_and_absolute_parent(cx: &mut TestAppContext) {
+    let (_, state) = open_first_run(cx);
+    runtime_status(cx, &state, "codex", Some("1.0"));
+    let games = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = games.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let record = record.clone();
+            Controls {
+                create: Some(Rc::new(move |game, _| record.borrow_mut().push(game))),
+                ..Controls::default()
+            }
+        }),
+    );
+    let parent = fixture("new-project");
+    cx.update_window(window, |_, w, cx| {
+        w.click(ids::MAKE_NEW_GAME, cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
+        w.click(ids::GAME_TITLE, cx);
+        w.input("  Moss Knight  ", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
+        w.click(ids::GAME_FOLDER, cx);
+        w.input("relative", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
+        w.click(ids::CHOOSE_FOLDER, cx);
+    })
+    .unwrap();
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        Some(vec![parent.clone()])
+    });
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click(ids::BACK_TO_SETUP, cx);
+        w.render_frame(cx);
+        w.click(ids::MAKE_NEW_GAME, cx);
+        w.render_frame(cx);
+        w.click(ids::CREATE_GAME, cx);
+    })
+    .unwrap();
+    assert_eq!(*games.borrow(), [("Moss Knight".into(), parent)]);
+}
+
+#[gpui_kit::test]
+fn game_tools_show_progress_and_retry_failures(cx: &mut TestAppContext) {
+    use jg_app::service_client::ClientEvent;
+    use jg_protocol::PushEvent;
+    let (window, state) = open(cx, "studio-busy");
+    let push = |cx: &mut TestAppContext, event| {
+        cx.update(|cx| {
+            state.update(cx, |state, cx| {
+                state.on_event(ClientEvent::Push(Box::new(event)), cx);
+            });
+        });
+    };
+    let status = |installing, state| {
+        PushEvent::Toolchain(ToolchainStatus {
+            parts: vec![PartStatus {
+                part: Part::Rust,
+                state,
+                version: None,
+                detail: None,
+            }],
+            installing,
+            toolchain_bytes: 2_400_000_000,
+            builds_bytes: 615_000_000,
+            ..ToolchainStatus::default()
+        })
+    };
+    push(cx, status(true, PartState::Missing));
+    push(
+        cx,
+        PushEvent::InstallProgress {
+            step: InstallStep::Download,
+            state: StepState::Running,
+            line: Some("2 MB".into()),
+        },
+    );
+    show(cx, window, &state, Screen::Settings);
+    assert_eq!(
+        label(cx, window, ids::DISK_USAGE.into()).as_deref(),
+        Some("Tools 2.4 GB · Builds 615 MB")
+    );
+    assert_eq!(
+        label(cx, window, ids::INSTALL_STATUS.into()).as_deref(),
+        Some("Downloading Rust · 2 MB")
+    );
+    cx.update_window(window, |_, w, _| {
+        assert!(w.try_find(ids::INSTALL).is_none());
+    })
+    .unwrap();
+    push(
+        cx,
+        PushEvent::InstallProgress {
+            step: InstallStep::Download,
+            state: StepState::Failed {
+                reason: "Download stopped".into(),
+            },
+            line: None,
+        },
+    );
+    push(cx, status(false, PartState::Missing));
+    show(cx, window, &state, Screen::Settings);
+    assert_eq!(
+        label(cx, window, ids::INSTALL_STATUS.into()).as_deref(),
+        Some("Download stopped")
+    );
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(
+            w.find(ids::INSTALL).label(),
+            Some(jg_app::words::RETRY_INSTALL)
+        );
+        w.click(ids::INSTALL, cx);
+    })
+    .unwrap();
+    show(cx, window, &state, Screen::Settings);
+    assert_eq!(
+        label(cx, window, ids::INSTALL_STATUS.into()).as_deref(),
+        Some("the service is not connected")
+    );
+}
+
+#[gpui_kit::test]
+fn first_run_can_check_ready_tools_again(cx: &mut TestAppContext) {
+    let (window, state) = open_first_run(cx);
+    cx.update(|cx| {
+        state.update(cx, |s, cx| {
+            s.toolchain.status = Some(ToolchainStatus {
+                parts: vec![PartStatus {
+                    part: Part::Rust,
+                    state: PartState::Ready,
+                    version: None,
+                    detail: None,
+                }],
+                ..ToolchainStatus::default()
+            });
+            cx.notify();
+        });
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find(ids::INSTALL).is_none());
+        w.click(ids::CHECK_TOOLS, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| w.render_frame(cx))
+        .unwrap();
+    assert_eq!(
+        label(cx, window, ids::INSTALL_STATUS.into()).as_deref(),
+        Some("the service is not connected")
+    );
+}
+
+#[gpui_kit::test]
+fn worker_buttons_follow_the_current_run(cx: &mut TestAppContext) {
+    use jg_protocol::jg_domain::snapshot::RunState;
+    let (_, state) = open(cx, "studio-busy");
+    let clicks = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = clicks.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |state, cx| {
+            let project = state.read(cx).project.as_ref().unwrap().read(cx);
+            let art = project.department_runs(Department::Art).next().unwrap();
+            let stop = record.clone();
+            let resume = record.clone();
+            let play = record.clone();
+            Controls {
+                stop: Some(Rc::new(move |id, _| {
+                    stop.borrow_mut().push(format!("stop-{id}"));
+                })),
+                resume: Some(Rc::new(move |id, _| {
+                    resume.borrow_mut().push(format!("resume-{id}"));
+                })),
+                build: if art.summary.state == RunState::Done {
+                    WebBuild::Ready(Some(art.summary.run.clone()))
+                } else {
+                    WebBuild::Building
+                },
+                play: Some(Rc::new(move |(), _| {
+                    play.borrow_mut().push("play".to_owned());
+                })),
+                ..Controls::default()
+            }
+        }),
+    );
+    cx.update_window(window, |_, w, _| {
+        assert_eq!(w.find(ids::PLAY_WEB).disabled(), Some(true));
+    })
+    .unwrap();
+    for (status, id) in [
+        (RunState::Working, "stop-r-art"),
+        (RunState::Paused, "resume-r-art"),
+        (RunState::Done, ids::PLAY_WEB),
+    ] {
+        let mut model = project("studio-busy");
+        model
+            .runs
+            .iter_mut()
+            .find(|r| r.summary.department == Department::Art)
+            .unwrap()
+            .summary
+            .state = status;
+        cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
+        show(cx, window, &state, Screen::Department(Department::Art));
+        cx.update_window(window, |_, w, cx| w.click(id, cx))
+            .unwrap();
+    }
+    show(cx, window, &state, Screen::Studio);
+    cx.update_window(window, |_, w, cx| w.click(ids::PLAY_WEB, cx))
+        .unwrap();
+    assert_eq!(
+        *clicks.borrow(),
+        ["stop-r-art", "resume-r-art", "play", "play"]
+    );
+}
+
+#[gpui_kit::test]
+fn merge_requests_and_retry_failures_use_their_own_run(cx: &mut TestAppContext) {
+    use jg_protocol::jg_domain::event::AskKind;
+    let (window, state) = open(cx, "ask-waiting");
+    for (kind, title) in [
+        (AskKind::NewDependencies, jg_app::words::NEW_DEPENDENCIES),
+        (AskKind::DeletedFiles, jg_app::words::DELETED_FILES),
+    ] {
+        let mut model = project("ask-waiting");
+        let run = &mut model.runs[0].summary;
+        let id = ids::request(&run.run);
+        run.ask.as_mut().unwrap().kind = kind;
+        cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
+        show(cx, window, &state, Screen::NeedsYou);
+        assert!(label(cx, window, id).unwrap().contains(title));
+    }
+    let mut model = project("studio-busy");
+    let run = model
+        .runs
+        .iter_mut()
+        .find(|r| r.summary.department == Department::Art)
+        .unwrap();
+    run.summary.state = jg_protocol::jg_domain::snapshot::RunState::Failed;
+    let id = run.summary.run.clone();
+    cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| Controls {
+            failed_checks: vec![(id.clone(), "Wrong frame count".into())],
+            ..Controls::default()
+        }),
+    );
+    show(cx, window, &state, Screen::Studio);
+    assert_eq!(
+        label(cx, window, ids::status(Department::Art)).as_deref(),
+        Some(jg_app::words::CHECK_FAILED_AGAIN)
+    );
+    show(cx, window, &state, Screen::NeedsYou);
+    cx.update_window(window, |_, w, cx| w.click("retry-open-r-art", cx))
+        .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
 }

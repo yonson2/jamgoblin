@@ -41,10 +41,74 @@ const SECTION_HEADER: f32 = 32.;
 
 #[derive(IntoElement)]
 pub struct DepartmentView {
+    pub controls: super::director::Controls,
     pub state: Entity<AppState>,
     pub project: Entity<ProjectModel>,
     pub department: Department,
     pub offset: UtcOffset,
+}
+
+impl DepartmentView {
+    fn run_action(&self, run: &RunModel) -> Option<AnyElement> {
+        use gpui_kit::component::Disableable as _;
+        let summary = &run.summary;
+        if summary.ask.is_some() {
+            return Some(
+                open_button(
+                    format!("review-{}", summary.run),
+                    words::REQUEST,
+                    Screen::NeedsYou,
+                    &self.state,
+                )
+                .into_any_element(),
+            );
+        }
+        if let super::director::WebBuild::Ready(Some(build)) = &self.controls.build
+            && build == &summary.run
+            && summary.state == RunState::Done
+        {
+            let play = self.controls.play.clone();
+            return Some(
+                Button::new(ids::PLAY_WEB)
+                    .icon(IconName::Play)
+                    .label(words::PLAY_WEB)
+                    .disabled(play.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(action) = &play {
+                            action((), cx);
+                        }
+                    })
+                    .into_any_element(),
+            );
+        }
+        if summary.role != RunRole::Worker {
+            return None;
+        }
+        let (key, label, action) = match summary.state {
+            RunState::Working => ("stop", words::STOP, self.controls.stop.clone()),
+            RunState::Paused => ("resume", words::RESUME, self.controls.resume.clone()),
+            _ => return None,
+        };
+        let run = summary.run.clone();
+        Some(
+            div()
+                .flex()
+                .child(
+                    Button::new(SharedString::from(format!("{key}-{run}")))
+                        .label(label)
+                        .disabled(action.is_none())
+                        .when(action.is_none(), |button| {
+                            button.tooltip(words::NEEDS_AGENTS)
+                        })
+                        .on_click(move |_, _, cx| {
+                            if let Some(submit) = &action {
+                                submit(run.clone(), cx);
+                            }
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 impl RenderOnce for DepartmentView {
@@ -53,7 +117,7 @@ impl RenderOnce for DepartmentView {
         let theme = cx.theme().clone();
         let project = self.project.read(cx);
         let department = self.department;
-        let status = project.department_status(department, self.offset);
+        let status = self.controls.status(project, department, self.offset);
         let tone = status_tone(&status, project.department_state(department));
         let task_to_fix = project
             .department_needs_you(department)
@@ -194,7 +258,9 @@ impl RenderOnce for DepartmentView {
                 if let Some(reason) = &run.summary.reason {
                     let _ = write!(text, "{}. ", reason.trim_end_matches('.'));
                 }
-                text.push_str(words::STARTS_AGAIN);
+                if run.summary.ask.is_none() && run.summary.until.is_some() {
+                    text.push_str(words::STARTS_AGAIN);
+                }
             }
             text
         };
@@ -332,7 +398,8 @@ impl RenderOnce for DepartmentView {
                                     words::STARTED,
                                     clock_time(run.summary.started, offset)
                                 )),
-                        ),
+                        )
+                        .children(self.run_action(run)),
                 )
                 .child(
                     TextView::markdown(SharedString::from(format!("{id}-text")), text)
