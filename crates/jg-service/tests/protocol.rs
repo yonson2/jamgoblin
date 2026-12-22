@@ -304,10 +304,10 @@ async fn hello_without_the_director_token_is_closed() {
     let service = start().await;
     let token = service.director_token();
     assert_eq!(token.len(), 64);
-    let folders = Folders::new(Some(service.home.path().to_path_buf()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
+        let folders = Folders::new(Some(service.home.path().to_path_buf()));
         let mode = std::fs::metadata(director_token_path(&folders, &service.socket))
             .unwrap()
             .permissions()

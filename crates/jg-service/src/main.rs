@@ -122,11 +122,13 @@ async fn run(config: Config) -> anyhow::Result<()> {
         tracing::info!(socket = %config.socket, "another service is live; exiting");
         return Ok(());
     }
-    // Written before the socket opens, so a client that connects can read it.
-    let director_token = tokens::write_director_token(&config.token_path)
-        .with_context(|| format!("cannot write {}", config.token_path.display()))?;
+    // Written only once the bind succeeds, so a service that lost the race never replaces the
+    // token of the one that serves. A client that connects before the token is written is closed
+    // and tries again (the app's `service_client::connect`).
     let listener =
         socket::bind(&config.socket).with_context(|| format!("cannot bind {}", config.socket))?;
+    let director_token = tokens::write_director_token(&config.token_path)
+        .with_context(|| format!("cannot write {}", config.token_path.display()))?;
     tracing::info!(socket = %config.socket, build = BUILD, replay = ?config.replay, "service started");
 
     let runtime_status = vec![
@@ -166,7 +168,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
     }
     drop(listener);
     socket::cleanup(&config.socket);
-    let _ = std::fs::remove_file(&config.token_path);
+    tokens::remove_director_token(&config.token_path, &service.director_token);
     Ok(())
 }
 

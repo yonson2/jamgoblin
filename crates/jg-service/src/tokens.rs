@@ -36,3 +36,29 @@ pub fn write_director_token(path: &Path) -> io::Result<String> {
     options.open(path)?.write_all(token.as_bytes())?;
     Ok(token)
 }
+
+/// Removes the token file only if it still holds `token`, so a service that stops late never
+/// removes the token of the service after it.
+pub fn remove_director_token(path: &Path, token: &str) {
+    if fs::read_to_string(path).is_ok_and(|text| text == token) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_own_token_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run/director.token");
+        let first = write_director_token(&path).unwrap();
+        let second = write_director_token(&path).unwrap();
+        assert_ne!(first, second);
+        remove_director_token(&path, &first);
+        assert_eq!(fs::read_to_string(&path).unwrap(), second);
+        remove_director_token(&path, &second);
+        assert!(!path.exists());
+    }
+}

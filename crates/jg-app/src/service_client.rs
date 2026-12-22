@@ -277,13 +277,18 @@ fn name(socket: &SocketName) -> std::io::Result<Name<'_>> {
 }
 
 /// Connects and says Hello. If nothing answers, starts the service once, then tries `tries` times.
+/// A service that closes without a reply is tried again too: it may have opened its socket but not
+/// yet written the director token, or it may be stopping.
 async fn connect(config: &ClientConfig, tries: u32, gap: Duration) -> Result<Arc<Stream>, Failure> {
     let mut started = false;
     for _ in 0..=tries {
         if let Ok(name) = name(&config.socket)
             && let Ok(stream) = Stream::connect(name).await
         {
-            return handshake(stream, &config.director_token).await;
+            match handshake(stream, &config.director_token).await {
+                Err(Failure::Unreachable) => {}
+                result => return result,
+            }
         }
         if !started {
             started = true;
