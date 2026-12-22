@@ -1,9 +1,5 @@
 //! `jamgoblind`: opens projects, watches their files and serves the protocol to the app.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the drivers use it from step 7")
-)]
 mod agent_socket;
 mod builds;
 #[cfg_attr(
@@ -12,11 +8,8 @@ mod builds;
 )]
 mod git;
 mod new_game;
+mod producer;
 mod projects;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the drivers use it from step 7")
-)]
 mod recorder;
 mod replay;
 mod runtime;
@@ -27,10 +20,6 @@ mod socket;
 mod socket_windows;
 mod tokens;
 mod toolchain;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the drivers use it from step 7")
-)]
 mod tools;
 mod watch;
 
@@ -46,6 +35,8 @@ use jg_protocol::{BUILD, PushEvent};
 use tokio::sync::{broadcast, watch as state};
 
 use crate::projects::Projects;
+use crate::recorder::Secrets;
+use crate::runtime::Found;
 use crate::toolchain::Toolchain;
 
 #[derive(Parser)]
@@ -62,8 +53,9 @@ struct Args {
 /// What the service shares with every session.
 pub struct Service {
     pub projects: Projects,
-    /// One `RuntimeStatus` per agent tool, sent to each client after `Welcome`.
-    pub runtime_status: Vec<PushEvent>,
+    /// The agent tools. Each client gets their status after `Welcome`.
+    pub runtimes: Vec<Found>,
+    pub secrets: Arc<Secrets>,
     /// `Hello` must carry it.
     pub director_token: String,
     pub toolchain: Arc<Toolchain>,
@@ -75,6 +67,15 @@ pub struct Service {
 }
 
 impl Service {
+    /// The program file of an agent tool, when it is installed.
+    pub fn program(&self, runtime: &str) -> Option<&Path> {
+        self.runtimes
+            .iter()
+            .find(|found| found.runtime == runtime)?
+            .program
+            .as_deref()
+    }
+
     /// Counts one client until the guard drops.
     pub fn client(self: &Arc<Self>) -> ClientGuard {
         self.clients.send_modify(|n| *n += 1);
@@ -171,11 +172,11 @@ async fn run(config: Config) -> anyhow::Result<()> {
         .with_context(|| format!("cannot write {}", config.token_path.display()))?;
     tracing::info!(socket = %config.socket, build = BUILD, replay = ?config.replay, "service started");
 
-    let runtime_status = vec![
+    let runtimes = vec![
         runtime::check(&runtime::CLAUDE_CODE, config.claude_path).await,
         runtime::check(&runtime::CODEX, config.codex_path).await,
     ];
-    tracing::info!(?runtime_status, "agent tool check");
+    tracing::info!(?runtimes, "agent tool check");
     let (clients, idle) = state::channel(0);
     let (pushes, _) = broadcast::channel(PUSHES);
     let toolchain = Arc::new(Toolchain::new(
@@ -186,7 +187,8 @@ async fn run(config: Config) -> anyhow::Result<()> {
     let service = Arc::new(Service {
         projects: Projects::new(config.replay, config.data),
         secret_paths: config.secret_paths,
-        runtime_status,
+        runtimes,
+        secrets: Arc::new(Secrets::from_env()),
         director_token,
         toolchain: Arc::clone(&toolchain),
         pushes,

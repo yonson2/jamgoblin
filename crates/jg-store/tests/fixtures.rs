@@ -21,10 +21,10 @@ fn each_fixture_matches_its_expect_file() {
     let mut count = 0;
     for entry in fs::read_dir(fixtures()).unwrap() {
         let root = entry.unwrap().path();
-        if root.file_name().unwrap() == "_bin" {
+        let name = root.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with('_') {
             continue;
         }
-        let name = root.file_name().unwrap().to_string_lossy().into_owned();
         let expect: toml::Table = fs::read_to_string(root.join("expect.toml"))
             .unwrap_or_else(|_| panic!("{name} has no expect.toml"))
             .parse()

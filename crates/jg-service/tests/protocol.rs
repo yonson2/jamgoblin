@@ -395,19 +395,19 @@ async fn bad_requests_are_rejected() {
     let project = client.open(&fixture("decision-waiting")).await;
     let snapshot = client.subscribe(&project).await;
     let decision = snapshot.decisions[0].ok().unwrap().id;
-    let reply = client
-        .command(CommandBody::Decide {
-            project: project.clone(),
-            decision,
-            choice: "a".to_owned(),
-        })
-        .await;
-    assert_eq!(
-        reply,
-        ReplyResult::Rejected {
-            reason: "read-only in Milestone 1".to_owned()
-        }
-    );
+    let no_option = CommandBody::Decide {
+        project: project.clone(),
+        decision,
+        choice: "not an option".to_owned(),
+    };
+    let silence = CommandBody::SendChat {
+        project: project.clone(),
+        text: " \n".to_owned(),
+    };
+    for command in [no_option, silence] {
+        let reply = client.command(command).await;
+        assert!(is_rejected(&reply), "{reply:?}");
+    }
     let outside = client
         .command(CommandBody::ReadBlob {
             project: project.clone(),
@@ -976,6 +976,130 @@ async fn a_new_game_is_made_and_opened() {
             "{reply:?}"
         );
     }
+}
+
+/// The run events until the chat turn of the director's `said` has ended.
+async fn chat_turn(client: &mut Client, said: &str) -> Vec<(Option<u32>, Event)> {
+    let mut events = Vec::new();
+    loop {
+        if let PushEvent::RunEvent { index, line, .. } = client.push().await {
+            let ended = matches!(line.event, Event::RunEnded { .. });
+            events.push((index, line.event));
+            if ended {
+                break;
+            }
+        }
+    }
+    let first = Event::Message {
+        role: "director".to_owned(),
+        text: said.to_owned(),
+    };
+    assert_eq!(events[0].1, first);
+    events
+}
+
+/// The fake CLI answers every prompt with the recorded turn.
+#[tokio::test]
+async fn the_producer_answers_in_the_chat_and_hears_decisions() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("game");
+    copy_folder(&fixture("decision-waiting"), &root);
+    let project = client.open(&root).await;
+    let before = client.subscribe(&project).await;
+
+    let chat = CommandBody::SendChat {
+        project: project.clone(),
+        text: "  Hello, Pec ".to_owned(),
+    };
+    assert_eq!(client.command(chat).await, ReplyResult::Ok(ReplyBody::Done));
+    let events = chat_turn(&mut client, "Hello, Pec").await;
+    let kinds: Vec<_> = events
+        .iter()
+        .filter(|(index, _)| index.is_some())
+        .map(|(_, event)| serde_json::to_value(event).unwrap()["kind"].take())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "message",
+            "run_started",
+            "tool_call",
+            "tool_result",
+            "message",
+            "usage",
+            "run_ended"
+        ]
+    );
+    assert!(events.iter().any(|(index, _)| index.is_none()), "no pieces");
+    // Today's log is new, so its lines count from 0.
+    let indexes: Vec<_> = events.iter().filter_map(|(index, _)| *index).collect();
+    assert_eq!(indexes, (0..7).collect::<Vec<_>>());
+
+    let waiting = before
+        .decisions
+        .iter()
+        .filter_map(|entry| entry.ok())
+        .find(|decision| decision.choice.is_none())
+        .unwrap();
+    let decide = |choice: &str| CommandBody::Decide {
+        project: project.clone(),
+        decision: waiting.id,
+        choice: choice.to_owned(),
+    };
+    let choice = &waiting.options[0].label;
+    let reply = client.command(decide(choice)).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    let said = format!("{}: {choice}", waiting.title);
+    chat_turn(&mut client, &said).await;
+    assert!(is_rejected(&client.command(decide(choice)).await));
+
+    // A new client gets the lines that the service wrote itself.
+    let mut other = Client::ready(&service).await;
+    let project = other.open(&root).await;
+    let after = other.subscribe(&project).await;
+    let decided = after.decisions.iter().filter_map(|entry| entry.ok());
+    let decided = decided.into_iter().find(|d| d.id == waiting.id).unwrap();
+    assert_eq!(decided.choice.as_ref(), Some(choice));
+    let lines = after.chat.iter().map(|cursor| cursor.lines).max();
+    assert!(lines >= Some(14), "{:?}", after.chat);
+}
+
+#[tokio::test]
+async fn without_an_agent_tool_the_director_can_still_decide() {
+    let service = start_with(|command| {
+        command.env("JAMGOBLIN_CLAUDE_PATH", "none");
+    })
+    .await;
+    let mut client = Client::ready(&service).await;
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("game");
+    copy_folder(&fixture("decision-waiting"), &root);
+    let project = client.open(&root).await;
+    let snapshot = client.subscribe(&project).await;
+    let chat = CommandBody::SendChat {
+        project: project.clone(),
+        text: "Hello".to_owned(),
+    };
+    let reply = client.command(chat).await;
+    assert!(
+        matches!(&reply, ReplyResult::Rejected { reason } if reason.contains("agent tool")),
+        "{reply:?}"
+    );
+    let waiting = snapshot
+        .decisions
+        .iter()
+        .filter_map(|entry| entry.ok())
+        .find(|decision| decision.choice.is_none())
+        .unwrap();
+    let decide = CommandBody::Decide {
+        project,
+        decision: waiting.id,
+        choice: waiting.options[0].label.clone(),
+    };
+    let reply = client.command(decide).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
 }
 
 #[tokio::test]

@@ -16,45 +16,6 @@ const TIMEOUT_MINUTES: u64 = 30;
 /// The lines of a failed command that go to the agent and the director.
 const REPORT_LINES: usize = 200;
 
-/// Everything else in the service's environment stays out: a token there is not for the game.
-const ENVIRONMENT: &[&str] = &[
-    "PATH",
-    "HOME",
-    "USER",
-    "LANG",
-    "LC_ALL",
-    // The user's proxy and certificates, for cargo's downloads.
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "no_proxy",
-    "SSL_CERT_FILE",
-    "SSL_CERT_DIR",
-    // Linux: the Vulkan driver, for the screenshot.
-    "VK_DRIVER_FILES",
-    "VK_ICD_FILENAMES",
-    "XDG_RUNTIME_DIR",
-    // macOS: another Xcode.
-    "DEVELOPER_DIR",
-    // Windows: what the MSVC tools and the system libraries need.
-    "APPDATA",
-    "COMSPEC",
-    "LOCALAPPDATA",
-    "NUMBER_OF_PROCESSORS",
-    "OS",
-    "PATHEXT",
-    "PROCESSOR_ARCHITECTURE",
-    "PROGRAMDATA",
-    "PROGRAMFILES",
-    "PROGRAMFILES(X86)",
-    "SYSTEMDRIVE",
-    "SYSTEMROOT",
-    "USERPROFILE",
-    "WINDIR",
-];
-
 pub struct Output {
     pub success: bool,
     pub lines: Vec<String>,
@@ -127,7 +88,7 @@ impl Engine {
         let spec = self.sandbox(run.allow_gpu);
         let mut command = jg_sandbox::command(&spec, run.program, run.args);
         command.env_clear();
-        for name in ENVIRONMENT {
+        for name in jg_sandbox::ENVIRONMENT {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }

@@ -61,9 +61,27 @@ const SHARED_FOLDERS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin"];
 #[cfg(windows)]
 const SHARED_FOLDERS: &[&str] = &[];
 
+/// What the check found.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub runtime: &'static str,
+    pub program: Option<PathBuf>,
+    pub version: Option<String>,
+}
+
+impl Found {
+    pub fn push(&self) -> PushEvent {
+        PushEvent::RuntimeStatus {
+            runtime: self.runtime.to_owned(),
+            installed: self.program.is_some(),
+            version: self.version.clone(),
+        }
+    }
+}
+
 /// `setting` is `JAMGOBLIN_CLAUDE_PATH` or `JAMGOBLIN_CODEX_PATH`: the program file, or `none`.
 /// If unset, the service searches.
-pub async fn check(runtime: &Runtime, setting: Option<OsString>) -> PushEvent {
+pub async fn check(runtime: &Runtime, setting: Option<OsString>) -> Found {
     let program = match setting {
         Some(value) if value == "none" => None,
         Some(path) => Some(PathBuf::from(path)).filter(|path| path.is_file()),
@@ -73,9 +91,9 @@ pub async fn check(runtime: &Runtime, setting: Option<OsString>) -> PushEvent {
         Some(program) => version(program).await,
         None => None,
     };
-    PushEvent::RuntimeStatus {
-        runtime: runtime.id.to_owned(),
-        installed: program.is_some(),
+    Found {
+        runtime: runtime.id,
+        program,
         version,
     }
 }

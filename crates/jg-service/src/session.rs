@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 
 use crate::Service;
 use crate::builds;
+use crate::producer;
 use crate::projects::{LoadedProject, rejected};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -83,25 +84,16 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
             }
         }
     });
-    let welcome = ServiceMessage::Welcome {
-        protocol_version: PROTOCOL_VERSION,
-        service_build: BUILD.to_owned(),
-    };
     let mut session = Session {
         service,
         out,
         forwarders: HashMap::new(),
     };
-    let mut greeted = session.out.send(welcome).await.is_ok();
-    for status in session.service.runtime_status.clone() {
-        greeted = greeted && session.out.send(ServiceMessage::Push(status)).await.is_ok();
-    }
     // Subscribed before the status is sent, so no change is lost in between.
     let pushes = session.service.pushes.subscribe();
-    let toolchain = session.service.toolchain.status();
-    if !toolchain.parts.is_empty() {
-        let push = ServiceMessage::Push(PushEvent::Toolchain(toolchain));
-        greeted = greeted && session.out.send(push).await.is_ok();
+    let mut greeted = true;
+    for message in greeting(&session.service) {
+        greeted = greeted && session.out.send(message).await.is_ok();
     }
     let service_pushes = tokio::spawn(forward_service(
         Arc::clone(&session.service),
@@ -133,6 +125,21 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
     service_pushes.abort();
     writer_task.abort();
     tracing::info!("client disconnected");
+}
+
+/// What every client gets first.
+fn greeting(service: &Service) -> Vec<ServiceMessage> {
+    let mut messages = vec![ServiceMessage::Welcome {
+        protocol_version: PROTOCOL_VERSION,
+        service_build: BUILD.to_owned(),
+    }];
+    let runtimes = service.runtimes.iter();
+    messages.extend(runtimes.map(|found| ServiceMessage::Push(found.push())));
+    let toolchain = service.toolchain.status();
+    if !toolchain.parts.is_empty() {
+        messages.push(ServiceMessage::Push(PushEvent::Toolchain(toolchain)));
+    }
+    messages
 }
 
 impl Session {
@@ -201,9 +208,19 @@ impl Session {
                     .start_install(accept_build_tools_licence, guard)
                     .await
             }
-            CommandBody::Decide { .. }
-            | CommandBody::SendChat { .. }
-            | CommandBody::Approve { .. } => rejected("read-only in Milestone 1"),
+            CommandBody::SendChat { project, text } => match self.project(&project) {
+                Ok(loaded) => producer::send_chat(&self.service, &loaded, &text),
+                Err(rejected) => rejected,
+            },
+            CommandBody::Decide {
+                project,
+                decision,
+                choice,
+            } => match self.project(&project) {
+                Ok(loaded) => producer::decide(&self.service, &loaded, decision, choice).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::Approve { .. } => rejected("reviews come in a later version"),
             CommandBody::JgTools | CommandBody::JgCall { .. } => {
                 rejected("only an agent uses the jg tools")
             }
@@ -223,6 +240,8 @@ impl Session {
             return ReplyResult::Ok(ReplyBody::Done);
         }
         let events = project.events.subscribe();
+        // The snapshot in memory does not have the log lines that the service wrote itself.
+        project.reload_now().await;
         if self
             .out
             .send(ServiceMessage::Push(project.client_snapshot()))
@@ -263,6 +282,7 @@ async fn forward(
                 {
                     return;
                 }
+                project.reload_now().await;
                 project.client_snapshot()
             }
             Err(RecvError::Closed) => return,

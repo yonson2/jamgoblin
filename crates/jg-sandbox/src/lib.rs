@@ -14,6 +14,46 @@ use std::path::PathBuf;
 
 use tokio::process::{Child, Command};
 
+/// The variables that a run gets from the service. Everything else in the service's environment
+/// stays out: a token there is not for the game or an agent.
+pub const ENVIRONMENT: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "LC_ALL",
+    // The user's proxy and certificates, for cargo's downloads.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    // Linux: the Vulkan driver, for the screenshot.
+    "VK_DRIVER_FILES",
+    "VK_ICD_FILENAMES",
+    "XDG_RUNTIME_DIR",
+    // macOS: another Xcode.
+    "DEVELOPER_DIR",
+    // Windows: what the MSVC tools and the system libraries need.
+    "APPDATA",
+    "COMSPEC",
+    "LOCALAPPDATA",
+    "NUMBER_OF_PROCESSORS",
+    "OS",
+    "PATHEXT",
+    "PROCESSOR_ARCHITECTURE",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "WINDIR",
+];
+
 /// What one run may touch. Every path is absolute; missing paths are left out.
 #[derive(Clone, Debug, Default)]
 pub struct SandboxSpec {

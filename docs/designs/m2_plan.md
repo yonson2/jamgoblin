@@ -366,21 +366,40 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - **Settings isolation** (checked in this step): the flags that turn off the user's and the repository's settings, hooks and MCP files while the subscription login still works. The research names `--setting-sources` and `--safe-mode` as candidates. The answer goes into the design.
     - **Mapping**: `system/init` gives `run_started` (session, model, version); `stream_event` text gives `text_delta`; tool use and results give `tool_call` and `tool_result`; `result` gives `usage` and `run_ended`; `rate_limit_event` with `rejected` gives `rate_limited` with `resetsAt`; anything else gives `unknown`.
     - **Cancel and pause**: `SIGINT`, then `SIGTERM` after 5 s, then the reaper (file 8). The exact interrupt message is checked in this step.
+    - **Done in step 7** (`Session`, `claude.rs`), checked with Claude Code 2.1.355 on macOS:
+        - **Settings isolation:** `--setting-sources=` (empty) with `--strict-mcp-config` and `--disable-slash-commands` keeps the subscription login, and loads no settings, hook, plugin or MCP server of the user or the game. A test game with a hook, an `.mcp.json` and a `CLAUDE.md` proved it: without the flags the hook and the server ran, with them nothing did. `--bare` loses the login. The producer also gets `--restricted`, which keeps its read tools inside the game's folder.
+        - **Tools are named, for the worker too.** The CLI's default list has tools that act on the user's account outside the run sandbox (cloud agents, schedules, messages to other sessions). The worker gets `Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash`, `WebFetch`, `WebSearch` and the `jg` tools.
+        - **Interrupt:** `{"type":"control_request","request_id":"...","request":{"subtype":"interrupt"}}` on stdin. The CLI answers with a `result` at once, and the session can resume. After 5 s with no result, the driver kills the run. There is no `SIGINT` step.
+        - **What the CLI writes:** only its temp folder (`CLAUDE_CODE_TMPDIR`) and, for a session that can resume, `<config>/projects/<folder>`. The rest of its config folder stays read-only on macOS, so an agent cannot plant a hook in the user's own sessions.
+        - **Login refresh:** a keychain write fails in the sandbox unless `~/Library/Keychains` is writable. A refresh that cannot be saved could log the user out, so that folder is writable for a run on macOS. On Linux the login is a file in the config folder, so that folder is writable, without the files that hold settings, hooks and plugins. Not tested: a real refresh during a run, and Linux with a login.
+        - **After the result**, the driver closes stdin and gives the CLI 5 s to save its session and exit.
+        - **Late text:** with Opus and Sonnet, the CLI holds the text of an answer back when the turn had a tool call, and prints it all at the end. It is not our code and there is no documented setting. So the chat needs a "working" state (`ProjectModel::producer_is_working`).
+        - `AgentRuntime` is not a trait yet. Codex (step 9) shows what the two drivers share.
+        - The price that the CLI prints is not recorded: a subscription does not pay by use.
 *   **Rationale**: the design's drivers and the research notes.
 
-#### 23. `./fixtures/transcripts/claude/` (Create) and `./fixtures/_bin/claude` (Modify)
+#### 23. `./fixtures/_transcripts/claude/` (Create) and `./fixtures/_bin/claude` (Modify)
 
 *   **Proposed Changes**: recorded transcripts (secrets removed) of: a producer turn with a tool call, a worker turn with a shell command and a file edit, a rate limit, an interrupt, an unknown event. The fake `claude` replays the transcript named by `JAMGOBLIN_FAKE_TRANSCRIPT`, and still answers `--version`. Tests run the driver against the fake.
+    - **Done in step 7**, without `JAMGOBLIN_FAKE_TRANSCRIPT`: the agent's environment is an allowlist, so the variable would not reach the fake. The fake prints the producer turn, and the driver tests write their own small fakes. The rate limit line is made up from the documented format, because no real limit was reached.
 *   **Rationale**: "each driver is tested by replaying recorded transcripts" (design).
 
 #### 24. `./crates/jg-service/src/producer.rs` (Create)
 
 *   **Proposed Changes**: on `SendChat`, the service writes the director's message to the chat log, refreshes the producer brief (`<data>/briefs/<project id>.md`: open decisions, active tasks, recent run summaries, the last 20 chat messages), and starts one producer session with no writes and no shell, in the run sandbox, in the main checkout. The session ends after its turn. One producer session runs at a time per game; a second message waits for the first to end.
+    - **Done in step 7**, with these details:
+        - The brief goes into the prompt, not into a file. The role, the rules and the starter tasks are the system prompt.
+        - All the messages that arrive during a turn go into the next turn together.
+        - `Decide` writes the choice, then tells the producer `<title>: <choice>` as a message of the director. Without an agent tool the choice is still written.
+        - At a rate limit the turn waits and runs again. A failed turn shows its reason as a `ServiceNotice`.
+        - A chat log can have two writers (the running turn and a new message), so the recorder takes a line's index from the file, under one lock. `Subscribe` loads the project again, because the watcher skips the service's own writes.
+        - Open for step 8: a run that a crash cut off stays "working", and nobody commits the tasks and decisions that the service writes on `main`.
 *   **Rationale**: the design's producer (M2).
 
 #### 25. `./crates/jg-app/src/views/chat.rs` and `./crates/jg-app/src/service_client.rs` (Modify)
 
 *   **Proposed Changes**: the chat input sends `SendChat`, and the reply streams from live `text_delta` pushes (the M1 replay path). The client sends the director token in `Hello`. Decision cards call `Decide`.
+    - **Done in step 7**, the model side: `AppState::send_chat` and `AppState::decide`. A refusal shows as the notice. The first message of a day, or of a new game, starts the chat log in the model.
 *   **Rationale**: the live chat.
 
 ### The scheduler (step 8)
@@ -430,7 +449,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - **Login:** `codex login status` (exit code) gives `RuntimeStatus.logged_in`. Settings has "Log in to Codex", which runs `codex login` with Jam Goblin's `CODEX_HOME` and lets Codex open its own browser page.
 *   **Rationale**: the design (Codex in M2, owner 2026-12-21) and the research notes.
 
-#### 31. `./fixtures/transcripts/codex/` (Create) and `./fixtures/_bin/codex` (Modify)
+#### 31. `./fixtures/_transcripts/codex/` (Create) and `./fixtures/_bin/codex` (Modify)
 
 *   **Proposed Changes**: the same transcript set as file 23, for Codex.
 *   **Rationale**: as file 23.

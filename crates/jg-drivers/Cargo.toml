@@ -1,0 +1,23 @@
+[package]
+name = "jg-drivers"
+description = "Runs the agent CLIs inside the run sandbox and reads their events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+jg-domain.workspace = true
+jg-sandbox.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["io-util", "process", "rt", "time"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

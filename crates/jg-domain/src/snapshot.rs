@@ -95,7 +95,11 @@ impl RunSummary {
             run: first.run.clone(),
             task: None,
             department: Department::Producer,
-            role: Role::Worker,
+            // Only the producer writes in the chat log, and the director's message comes first.
+            role: match log {
+                LogRef::Chat(_) => Role::Producer,
+                LogRef::Run(_) => Role::Worker,
+            },
             model: String::new(),
             state: RunState::Working,
             reason: None,

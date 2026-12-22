@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/jg-app",
     "crates/jg-domain",
+    "crates/jg-drivers",
     "crates/jg-engine-bevy",
     "crates/jg-mcp",
     "crates/jg-protocol",
@@ -29,6 +30,7 @@ gpui-kit = "=1.0.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 interprocess = { version = "2.4", features = ["tokio"] }
 jg-domain = { path = "crates/jg-domain" }
+jg-drivers = { path = "crates/jg-drivers" }
 jg-engine-bevy = { path = "crates/jg-engine-bevy" }
 jg-protocol = { path = "crates/jg-protocol" }
 jg-sandbox = { path = "crates/jg-sandbox" }

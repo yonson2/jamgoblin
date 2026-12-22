@@ -116,11 +116,15 @@ fn holds_key(name: &str) -> bool {
 pub struct OwnWrites(Arc<Mutex<HashMap<PathBuf, ContentHash>>>);
 
 impl OwnWrites {
-    pub fn record(&self, path: &Path) {
-        if let Ok(bytes) = fs::read(path) {
-            self.lock()
-                .insert(path.to_path_buf(), ContentHash::of(&bytes));
-        }
+    /// Adds the line to a log. Returns the line's index: two runs can write to one chat log, so
+    /// only the file knows it.
+    fn append(&self, path: &Path, line: &EventLine) -> Result<u32, StoreError> {
+        let mut writes = self.lock();
+        jg_store::append(path, line)?;
+        let text = fs::read_to_string(path)?;
+        let lines = text.lines().count();
+        writes.insert(path.to_path_buf(), ContentHash::of(text.as_bytes()));
+        Ok(u32::try_from(lines).unwrap_or(u32::MAX).saturating_sub(1))
     }
 
     pub fn is_own(&self, path: &Path) -> bool {
@@ -142,7 +146,6 @@ pub struct Recorder {
     path: PathBuf,
     run: RunId,
     next_seq: u64,
-    next_index: u32,
     turn: String,
     secrets: Arc<Secrets>,
     events: broadcast::Sender<PushEvent>,
@@ -186,18 +189,12 @@ impl Recorder {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let next_index = match fs::read_to_string(&path) {
-            Ok(text) => u32::try_from(text.lines().count()).unwrap_or(u32::MAX),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
-            Err(error) => return Err(error.into()),
-        };
         Ok(Self {
             project: sinks.project,
             log,
             path,
             run,
             next_seq: 1,
-            next_index,
             turn: String::new(),
             secrets: sinks.secrets,
             events: sinks.events,
@@ -240,10 +237,8 @@ impl Recorder {
 
     fn write(&mut self, event: Event) -> Result<(), StoreError> {
         let line = self.line(self.secrets.scrub(event));
-        jg_store::append(&self.path, &line)?;
-        self.own_writes.record(&self.path);
-        self.push(Some(self.next_index), line);
-        self.next_index += 1;
+        let index = self.own_writes.append(&self.path, &line)?;
+        self.push(Some(index), line);
         self.next_seq += 1;
         Ok(())
     }
@@ -439,6 +434,13 @@ mod tests {
         recorder.record(started()).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 3);
         assert_eq!(pushed(&mut events)[0].0, Some(2));
+        // Another run wrote a line in the meantime.
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("{}\n");
+        fs::write(&path, text).unwrap();
+        recorder.record(delta("Hi")).unwrap();
+        recorder.end_turn().unwrap();
+        assert_eq!(pushed(&mut events)[1].0, Some(4));
     }
 
     #[test]

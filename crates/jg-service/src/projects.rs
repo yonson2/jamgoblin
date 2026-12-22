@@ -14,6 +14,7 @@ use jg_store::StoreError;
 use tokio::sync::broadcast;
 
 use crate::builds::{self, WebFolders};
+use crate::producer::Producer;
 use crate::recorder::OwnWrites;
 use crate::watch::Watcher;
 
@@ -37,6 +38,7 @@ pub struct LoadedProject {
     writes: Mutex<()>,
     pub web_folders: WebFolders,
     web_build: Mutex<Option<WebBuild>>,
+    pub producer: Mutex<Producer>,
     replay: Option<f64>,
     replay_started: Once,
     /// Held while the project is open, so an older service that still runs never writes to it too.
@@ -157,6 +159,7 @@ impl LoadedProject {
             writes: Mutex::default(),
             web_folders,
             web_build: Mutex::new(web_build),
+            producer: Mutex::default(),
             _lock: lock,
             id,
             root,
@@ -235,6 +238,13 @@ impl LoadedProject {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    pub async fn reload_now(self: &Arc<Self>) {
+        let project = Arc::clone(self);
+        if let Err(error) = tokio::task::spawn_blocking(move || project.reload()).await {
+            tracing::error!(%error, "reload failed");
+        }
     }
 
     /// Loads the project again (blocking). Pushes the snapshot if it changed.

@@ -513,7 +513,7 @@ fn today() -> Date {
     OffsetDateTime::now_utc().date()
 }
 
-fn find<T>(entries: &[Entry<T>], is_it: impl Fn(&T) -> bool) -> Option<(&RelPath, &T)> {
+pub fn find<T>(entries: &[Entry<T>], is_it: impl Fn(&T) -> bool) -> Option<(&RelPath, &T)> {
     entries
         .iter()
         .find_map(|entry| Some((&entry.path, entry.ok().filter(|item| is_it(item))?)))
@@ -776,7 +776,12 @@ pub mod tests {
         );
         refused(run, "propose_decision", json!({}));
 
-        let need = json!({ "kind": "write_access", "reason": "The font", "path": "/fonts/a.otf" });
+        let font = if cfg!(windows) {
+            r"C:\fonts\a.otf"
+        } else {
+            "/fonts/a.otf"
+        };
+        let need = json!({ "kind": "write_access", "reason": "The font", "path": font });
         ok(run, "request_director", need);
         refused(
             run,
@@ -807,7 +812,7 @@ pub mod tests {
              - Check failed: cargo test\n  \n  ```\n  1 failed\n  ```\n\n- Done: The knight jumps\n"
         );
         let access = Request::WriteAccess {
-            path: RelPath::new("/fonts/a.otf"),
+            path: RelPath::new(font),
             reason: "The font".into(),
         };
         let question = Request::Question {

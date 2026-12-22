@@ -28,6 +28,7 @@ For a feature that crosses this split, Claude supplies the state, events, action
 | `jg-store` | library | Reads a project folder into a `ProjectSnapshot`. Reads and appends logs. |
 | `jg-protocol` | library | Messages between the app and the service. Uses only `jg-domain` types. |
 | `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
+| `jg-drivers` | library | Runs the agent CLIs (Claude Code; Codex comes in step 9) in the run sandbox and turns their output into events. |
 | `jg-engine-bevy` | library | The Bevy engine: makes a game from `templates/bevy-2d`, checks it, replays it, takes a screenshot, exports it for the web. Every cargo command runs in the run sandbox. |
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
 | `jg-mcp` | binary `jamgoblin-mcp` | Gives an agent CLI the `jg` tools over stdio (MCP). Forwards each call to the socket of its run. |
@@ -58,7 +59,7 @@ App (`jamgoblin [--open <path>] [--socket <name>]`) environment, read once in `m
 - `JAMGOBLIN_PIN_CLOCK_MS=<ms>` pins the animation clock and shows times in UTC.
 - `JAMGOBLIN_TIMING=1` prints the time to the first frame on stderr.
 
-The app starts `jamgoblind` from its own folder when no service answers, so build both (`just shots` does).
+The app starts `jamgoblind` from its own folder when no service answers, so build both (`just shots` does). The service starts `jamgoblin-mcp` from its own folder too: without it (`cargo build -p jg-mcp`) an agent has no `jg` tools.
 
 ## Service
 
@@ -78,6 +79,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
 - Agents (`agent_socket.rs`, `tools.rs`): each run has its own socket and random session token, and that socket takes only the `jg` tools. The run sandbox denies the service's socket. `jamgoblin-mcp` reads `JAMGOBLIN_SESSION_SOCKET` and `JAMGOBLIN_SESSION_TOKEN`, which the driver sets.
+- Producer (`producer.rs`): `SendChat` and `Decide` start a producer turn on the user's own agent CLI. Tests use the fake CLI, which prints a recorded turn (`fixtures/_transcripts/`).
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
 ## GPUI source

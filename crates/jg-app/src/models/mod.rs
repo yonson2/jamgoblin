@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
-use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
+use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::project::Target;
 use jg_protocol::{CommandBody, PushEvent, ReplyBody, WebBuild};
 
@@ -335,6 +335,37 @@ impl AppState {
         if let Some(preview) = &self.preview {
             cx.open_url(&preview.url);
         }
+    }
+
+    /// Sends the director's message to the producer. The message and the answer arrive in the chat.
+    /// A refusal shows as the notice.
+    pub fn send_chat(&self, text: String, cx: &mut Context<Self>) {
+        self.submit(|project| CommandBody::SendChat { project, text }, cx);
+    }
+
+    /// Makes the director's choice: `choice` is the label of an option. The new snapshot shows it,
+    /// and the producer goes on with it. A refusal shows as the notice.
+    pub fn decide(&self, decision: DecisionId, choice: String, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::Decide {
+            project,
+            decision,
+            choice,
+        };
+        self.submit(body, cx);
+    }
+
+    /// Sends a command about the open project, and shows a refusal as the notice.
+    fn submit(&self, body: impl FnOnce(ProjectId) -> CommandBody, cx: &mut Context<Self>) {
+        let answer = self.project_command(body, cx);
+        cx.spawn(async move |this, cx| {
+            if let Err(reason) = answer.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.notice = Some(reason);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// Selects the studio artwork of the open project (`None` clears it). On success, the new

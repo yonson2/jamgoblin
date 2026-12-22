@@ -17,6 +17,7 @@ clap.workspace = true
 getrandom.workspace = true
 interprocess.workspace = true
 jg-domain.workspace = true
+jg-drivers.workspace = true
 jg-engine-bevy.workspace = true
 jg-protocol.workspace = true
 jg-sandbox.workspace = true

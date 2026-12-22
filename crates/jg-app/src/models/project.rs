@@ -14,7 +14,7 @@ use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
-    GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, department,
+    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, department,
 };
 use jg_protocol::jg_domain::task::{Column, Department, Task, board_column, is_finished};
 use time::UtcOffset;
@@ -148,10 +148,21 @@ impl ProjectModel {
     }
 
     pub fn apply_run_event(&mut self, log: &LogRef, index: Option<u32>, line: &EventLine) {
-        if let (LogRef::Chat(_), Some(chat)) = (log, &mut self.chat)
-            && chat.cursor.log == *log
-        {
-            chat.apply(index, line);
+        if let LogRef::Chat(day) = log {
+            // The first message of a day starts a new log.
+            let newer = match self.chat.as_ref().map(|chat| &chat.cursor.log) {
+                Some(LogRef::Chat(shown)) => day > shown,
+                _ => true,
+            };
+            if newer {
+                self.chat = Some(ChatModel::new(LogCursor {
+                    log: log.clone(),
+                    lines: 0,
+                }));
+            }
+            if let Some(chat) = self.chat.as_mut().filter(|chat| chat.cursor.log == *log) {
+                chat.apply(index, line);
+            }
         }
         if matches!(line.event, Event::TextDelta { .. })
             && index.is_none()
@@ -182,6 +193,13 @@ impl ProjectModel {
             .collect();
         runs.sort_by_key(|run| run.summary.ask.as_ref().map(|ask| ask.at));
         runs
+    }
+
+    /// The producer has a message to answer. The text of the answer can come late, all at once.
+    pub fn producer_is_working(&self) -> bool {
+        self.runs
+            .iter()
+            .any(|run| run.summary.role == Role::Producer && run.summary.state == RunState::Working)
     }
 
     pub fn run(&self, id: &RunId) -> Option<&RunModel> {
