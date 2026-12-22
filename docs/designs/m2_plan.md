@@ -149,29 +149,36 @@ For each handoff, identify the model fields, available actions and a fixture or 
 
 ### The run sandbox (step 2)
 
-#### 7. `./crates/jg-sandbox/` (Create: `Cargo.toml`, `src/lib.rs`, `src/macos.rs`, `src/linux.rs`, `src/windows.rs`, `src/reap.rs`)
+#### 7. `./crates/jg-sandbox/` (Create: `Cargo.toml`, `src/lib.rs`, `src/macos.rs`, `src/linux.rs`, `src/windows.rs`)
 
-*   **Type / Scope**: library. The only crate that may use `unsafe` (`[lints]` overrides `unsafe_code = "deny"` for this crate only, with a comment on each `unsafe` block).
+*   **Type / Scope**: library. The only crate that may use `unsafe`. Done in step 2: the crate keeps the workspace lints, and each `unsafe` block has its own `#[allow(unsafe_code)]` and a `SAFETY` comment, so a new block cannot slip in without one.
 *   **Proposed Changes**:
     - **`SandboxSpec`**: `writable: Vec<PathBuf>` (the work folder, the run temp folder, the tool home, the build folder, the cargo cache, and on macOS the user cache folder where `xcrun` writes, checked in this step), `read_only: Vec<PathBuf>` (the worktree's `.git` file and the main repository's `.git` folder), `denied: Vec<PathBuf>` (the secret paths, design list), `marker: PathBuf`, `allow_gpu: bool`.
     - **`Sandbox::command(spec, program, args) -> tokio::process::Command`** wraps a program:
       - **macOS:** `/usr/bin/sandbox-exec -p <profile>`. The profile is built in Rust from the tested rules in the research notes: `(allow default)`, deny all writes, then allow the writable paths, deny `.git`, deny reads of the secret paths and of the marker, deny signals and `process-info` outside the same sandbox. GPU access stays allowed by `(allow default)`; the probe test proves it.
-      - **Linux:** `bwrap --ro-bind / / --bind <each writable> --ro-bind <.git paths> --tmpfs <each denied folder> --ro-bind /dev/null <each denied file> --dev /dev --dev-bind /dev/dri /dev/dri --proc /proc --unshare-pid --die-with-parent --new-session --share-net --disable-userns`, then the program.
+      - **Linux:** `bwrap --ro-bind / / --bind <each writable> --ro-bind <.git paths> --tmpfs <each denied folder> --ro-bind /dev/null <each denied file> --dev /dev --dev-bind /dev/dri /dev/dri --proc /proc --unshare-user --unshare-pid --die-with-parent --new-session --share-net --disable-userns`, then the program.
       - **Windows:** no sandbox. The program starts in a job object with "kill on job close" (crate `windows-sys`), so a cancel ends the whole tree.
     - **`check()`** reports whether the sandbox works on this computer: on Linux it runs `bwrap --ro-bind / / true` and reports the AppArmor case with the fix (design).
     - The service builds profiles. Codex's sandbox code (Apache-2.0) may be copied with its `NOTICE`; any copied file keeps its header, and `LICENSES/codex-NOTICE` is added.
 *   **Rationale**: the design's run sandbox. No maintained crate covers both OSes (research).
 
-#### 8. `./crates/jg-sandbox/src/reap.rs` (Create)
+#### 8. The reaper (`src/lib.rs`, `src/macos.rs`)
 
 *   **Proposed Changes**:
     - **Linux:** the PID namespace ends every process when the run ends.
     - **macOS:** at the end of a run, the service lists the user's processes and asks `sandbox_check(pid, "file-read-data", SANDBOX_FILTER_PATH, marker)` (loaded with `dlsym` from `libsystem_sandbox.dylib`, a private interface). A process whose sandbox denies that run's marker belongs to the run and gets `SIGKILL`. If the symbol is missing, the service logs it and kills only the process group.
+    - **Done in step 2, with three changes found by testing on macOS 27.3:**
+      - `sandbox_check` reports a **missing** file as denied for every process, with or without a sandbox. So `RunChild::spawn` creates the marker, and `RunChild::end` removes it after the reaper.
+      - Default-deny sandboxes (App Sandbox apps, system daemons) deny the marker too: about 300 of the owner's processes. So a process is the run's only if its sandbox denies the marker **and** allows a `<marker>.control` file next to it. Only the run's profile names the marker.
+      - Before it kills, the reaper checks its own process: it has no sandbox, so both files must read as allowed. Any other answer means the interface changed, and the reaper kills nothing.
+      - The first version had none of these checks. Its test killed every process of the owner's user and ended the login session. The unit test `only_the_run_is_found` now proves the search without killing, and the probe test `ending_a_run_leaves_other_processes_alone` proves that a process with no sandbox and a second run survive.
+    - `end` kills the process group before it waits for the first process, so the group id cannot go to another process first. A group id of 0 or 1 is never used.
 *   **Rationale**: "no child outlives the run" (design). The private interface is an accepted risk: it is in the research notes, and a missing symbol degrades to process groups.
 
 #### 9. `./crates/jg-sandbox/tests/probe.rs` (Create)
 
 *   **Proposed Changes**: the design's probe test, run with a shell script instead of an agent, on macOS and Linux in CI. Each probe must fail: read each secret path and the director token file; write outside the worktree, into `.git` and into the worktree's `.git` file; connect to the service socket; start a process with `sandbox-exec` or `bwrap` again; leave a child that outlives the run (the reaper must end it). One probe must pass: write a PNG through the GPU with the template's screenshot (macOS CI, which has Metal). Step 7 and step 9 repeat the test with the real CLIs (file 34).
+    - **Done in step 2**, except the GPU probe: it needs the template's screenshot, so it moves to step 5. Passed locally on macOS 27.3 and on Linux in a privileged Podman container (bubblewrap 0.12.0). The container does not show Ubuntu's AppArmor block, so CI is the first real Ubuntu test. With `JG_SANDBOX_REQUIRED=1` (set in CI), a sandbox that does not work fails the test instead of skipping it.
 *   **Rationale**: the design requires the probe test.
 
 ### Git and the recorder (step 3)
@@ -396,7 +403,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
 
 *   **Proposed Changes**:
     - New crates in the workspace: `jg-sandbox`, `jg-drivers`, `jg-engine-bevy`, `jg-mcp`. New dependencies are added only in the step that uses them.
-    - CI: on Linux, enable unprivileged bubblewrap on the runner and run the probe test; on macOS, run the probe test with the GPU probe. A `template` job on macOS and Linux copies the template into a temporary game, installs the pinned Rust with the install code (file 12), and runs `check`, `replay` and `export(Web)`, with the cargo cache kept between runs.
+    - CI: on Linux, enable unprivileged bubblewrap on the runner and run the probe test; on macOS, run the probe test with the GPU probe. Done in step 2 for Linux (`bubblewrap` package, `kernel.apparmor_restrict_unprivileged_userns=0`) and macOS, without the GPU probe. A `template` job on macOS and Linux copies the template into a temporary game, installs the pinned Rust with the install code (file 12), and runs `check`, `replay` and `export(Web)`, with the cargo cache kept between runs.
     - `just probe` runs the probe test with the real CLIs, by hand (they need a login). The owner runs it once per OS before step 8's review point.
     - AGENTS.md lists the new crates, the new environment variables (`JAMGOBLIN_FAKE_TRANSCRIPT`, the toolchain and build folders) and the `unsafe` rule.
 *   **Rationale**: the checks that guard M2.

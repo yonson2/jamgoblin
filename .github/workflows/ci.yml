@@ -7,11 +7,13 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # The run sandbox tests fail, not skip, when Seatbelt or bubblewrap does not work.
+  JG_SANDBOX_REQUIRED: 1
   # Mesa lavapipe: Vulkan in software, so Linux renders with no GPU.
   LINUX_PACKAGES: >-
     gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev
     libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev
-    vulkan-validationlayers libvulkan1 mesa-vulkan-drivers xvfb
+    vulkan-validationlayers libvulkan1 mesa-vulkan-drivers xvfb bubblewrap
 
 jobs:
   check:
@@ -25,6 +27,10 @@ jobs:
       - name: Linux packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      # Ubuntu 24.04 AppArmor stops unprivileged user namespaces, so bwrap fails until this is off.
+      - name: Allow bubblewrap
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
