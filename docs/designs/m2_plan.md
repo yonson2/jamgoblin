@@ -273,6 +273,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
       - The page keeps the game in a portrait box on a wide window. Text was larger than the buttons when the canvas filled the page. A game in landscape changes one line in `index.html`.
       - `debug = "line-tables-only"` for the game and no debug data for its dependencies: the build folder goes from 6.6 GB to about 2 GB.
       - The demo's pictures, sounds and app icons stay (owner, 2026-12-22). The source template does not license them for reuse, so a new game gets usage-rights records that say "placeholder, not for sale". The font's record is sellable (SIL OFL 1.1).
+      - These demo files do not count in "Needs you" (owner, 2026-12-22): `AssetEntry::is_demo` finds them by the plan in their record. Usage rights still lists them, and they still block a commercial export. A demo file that changes counts again, because its record is stale.
 *   **Rationale**: the engine decision; the template survey (`docs/research/2026-12-21-bevy-toolchain.md`).
 
 #### 15. `./templates/process/` (Create: `pack.toml`, `rules/*.md`, `roles/*.md`, `starter/*.md`, `bevy/<version>/*.md`)

@@ -247,7 +247,8 @@ impl ProjectModel {
             )
     }
 
-    /// Waiting decisions, then tasks to approve, then check failures, then export blockers.
+    /// Waiting decisions, then tasks to approve, then check failures, then export blockers. The
+    /// template's demo files are not in the list: only Usage rights shows them.
     pub fn needs_you(&self) -> Vec<NeedsYou<'_>> {
         let decisions = self
             .decisions()
@@ -262,6 +263,7 @@ impl ProjectModel {
         let checks = self.snapshot.checks.iter().map(NeedsYou::Check);
         let blocked = export_blockers(&self.snapshot.assets)
             .into_iter()
+            .filter(|asset| !asset.is_demo())
             .map(NeedsYou::Blocked);
         decisions
             .chain(approvals)

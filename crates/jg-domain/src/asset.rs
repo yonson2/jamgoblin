@@ -120,6 +120,9 @@ pub fn write_rights(record: &RightsRecord) -> String {
         .finish()
 }
 
+/// The plan in the usage-rights record of a file that a new game gets from the template.
+pub const TEMPLATE_PLAN: &str = "Jam Goblin template";
+
 /// Worst last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Badge {
@@ -145,6 +148,18 @@ pub struct AssetEntry {
     pub rights: Option<Entry<RightsRecord>>,
     pub badge: Badge,
     pub reason: Option<BlockerReason>,
+}
+
+impl AssetEntry {
+    /// The file is still the template's demo file: a known placeholder, not for sale.
+    pub fn is_demo(&self) -> bool {
+        self.reason == Some(BlockerReason::NotCommercial)
+            && self
+                .rights
+                .as_ref()
+                .and_then(Entry::ok)
+                .is_some_and(|record| record.plan == TEMPLATE_PLAN)
+    }
 }
 
 fn records_of<'a>(

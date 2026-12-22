@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use jg_domain::SCHEMA_VERSION;
-use jg_domain::asset::{AssetEntry, Commercial, RightsRecord, StampedBy, write_rights};
+use jg_domain::asset::{
+    AssetEntry, Commercial, RightsRecord, StampedBy, TEMPLATE_PLAN, write_rights,
+};
 use jg_domain::common::DateTime;
 use jg_domain::project::{Engine, ProjectConfig, Target};
 use jg_engine_bevy::{BEVY_VERSION, app_id, scaffold};
@@ -83,7 +85,7 @@ fn template_rights(asset: &AssetEntry, now: DateTime) -> RightsRecord {
         )
     } else {
         (
-            "Jam Goblin template",
+            TEMPLATE_PLAN,
             Commercial::No,
             "A placeholder from the demo game: replace it before you publish",
         )
@@ -149,6 +151,7 @@ mod tests {
                 Badge::Placeholder
             };
             assert_eq!(asset.badge, expected, "{}", asset.media);
+            assert_eq!(asset.is_demo(), expected == Badge::Placeholder);
         }
 
         let repo = Repo::open(&root).unwrap();
