@@ -1,6 +1,6 @@
 # Studio art and interaction plan
 
-Codex owns these passes from the Blender source through the running desktop app. Keep the six existing characters, the clay materials, the 30° camera and the scale in [the art style](style.md). The [original room brief](room-brief.md) records the first room build.
+These passes go from the Blender source to the running desktop app. Keep the six existing characters, the clay materials, the 30° camera and the scale in [the art style](style.md). The [original room brief](room-brief.md) records the first room build.
 
 The [day and evening rooms](../../art-src/studio/room/NOTES.md), five workstation loops and six idle glances are in the app for review. See the [rebuild instructions](../../tools/art/README.md#studio-workstations).
 

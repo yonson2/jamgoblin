@@ -86,11 +86,11 @@ The steps build a **thin slice first**: by the end of step 8, the Claude Code dr
 - the Claude Code interrupt envelope (step 7);
 - (Godot web templates: no longer needed.)
 
-## Work split
+## Model and UI
 
-The [agent instructions](../../AGENTS.md#work-split) assign all art, 3D, animation and UI work to Codex. Claude agents own the remaining engineering. The file numbers below refer to this plan.
+Each feature has two sides. Any agent can do either side (owner, 2026-12-22). The file numbers below refer to this plan.
 
-| Feature | Claude agents supply | Codex delivers |
+| Feature | Model and service | UI and motion |
 |---|---|---|
 | Toolchain, files 12 and 13 | Tool checks, installation action, progress, errors and folder sizes | First-run and Settings screens, progress, recovery actions and wording |
 | New game and web preview, files 17 and 18 | Project creation, export state, preview server and browser launch | New game form and Play controls on the Studio and finished build |
@@ -98,7 +98,7 @@ The [agent instructions](../../AGENTS.md#work-split) assign all art, 3D, animati
 | Live work, files 26 to 32 | Run events, department state, open asks, checks and actions to answer, stop or resume | Studio animation, department views, Needs you and all action controls |
 | Acceptance, files 33 and 34 | Fixtures, service and end-to-end tests, CI and platform checks | UI tests, before and after shots, visual review and baseline updates after owner approval |
 
-For each handoff, identify the model fields, available actions and a fixture or test for the relevant state. Codex can start with the existing replay fixtures while Claude implements live events.
+When one agent does the first side and another does the second, name the model fields, the actions and a fixture or test for each state.
 
 ## Target Files to Create/Modify
 
@@ -480,7 +480,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
         - **Login:** `LogIn` runs `codex login` outside the run sandbox, with Jam Goblin's home. The login is a file there (`cli_auth_credentials_store = "file"`). Only Codex sessions can read that folder. A shell command of such a session can read the login too, the same accepted risk as with Claude Code.
         - **Which tool works:** `UseAgent` sets the director's choice, kept in `<data>/agent-tool`. A login that works also chooses its tool. Without a choice, the first tool that can work is used. When the chosen tool cannot work, nothing runs: Jam Goblin does not change the vendor by itself. A run goes on with a new tool from its work log and `git diff`, without the old session. A new choice also ends the wait for a limit, because the limit was the other subscription's.
         - **Not tested:** a real login, a real turn, Linux and Windows with the real CLI.
-        - **For Codex (UI):** `ToolsModel::uses`, `ToolsModel::login(runtime)` (`Out`, `Waiting`, `In`, or `None` for no login here), `AppModel::log_in(runtime)` and `AppModel::use_agent(runtime)`. Settings needs "Log in to Codex" and the choice of the tool.
+        - **Open in the UI:** `ToolsModel::uses`, `ToolsModel::login(runtime)` (`Out`, `Waiting`, `In`, or `None` for no login here), `AppModel::log_in(runtime)` and `AppModel::use_agent(runtime)`. Settings needs "Log in to Codex" and the choice of the tool.
         - **Open (step 7):** on Linux, a file in Claude Code's config folder that does not exist yet (for example `CLAUDE.md`) is not protected, because the sandbox can only protect what exists.
 *   **Rationale**: the design (Codex in M2, owner 2026-12-21) and the research notes.
 

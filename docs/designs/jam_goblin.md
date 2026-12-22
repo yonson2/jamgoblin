@@ -821,7 +821,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         1. `image.py` makes one key image per character: front view, A-pose, nothing in the hands, with Pec's Round D sheet as the reference. The owner picks one of 2 candidates on a review page.
         2. `image.py` makes a turnaround sheet (front, left, back, right) from the picked key image. `views.py` cuts it into 4 views at one scale. The owner approves the sheet.
         3. Codex on GPT-6.3 Astra at high reasoning effort builds the model, the rig and the loops in Blender from the 4 views, starting from Pec's body and rig (`style.md`). The owner runs Codex.
-        No image-to-3D, rigging or motion-clip service is used. Claude models (Fable, Opus) are not used for 3D work. Reason: in the Pec build, Astra made the accepted model, rig and idle loop in about 1.7 hours, and every image-to-3D scan needed more clean-up than a build (`docs/research/3d-character-pipeline.md`).
+        No image-to-3D, rigging or motion-clip service is used. Any model can do 3D work now (owner, 2026-12-22); until then only Astra did. Reason for the first choice: in the Pec build, Astra made the accepted model, rig and idle loop in about 1.7 hours, and every image-to-3D scan needed more clean-up than a build (`docs/research/3d-character-pipeline.md`).
       - **Characters (3):** Art, Audio and Code, from `docs/art/characters.md`. They are real studio characters, so step 6d reuses them. Pec, the producer, already has a model, a rig and an idle loop.
       - **Loops:** 2 per character, idle and working.
       - **Human fix:** one hand edit by the owner or the implementer to a mesh, rig, script or frame before the loop is approved.
