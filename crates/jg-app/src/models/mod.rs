@@ -389,9 +389,15 @@ impl AppState {
         self.submit(|project| CommandBody::ResumeRun { project, run }, cx);
     }
 
-    /// The app quits: the runs pause, and the next start goes on with them.
-    pub fn pause_all(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        self.command(CommandBody::PauseAll, cx)
+    /// The app quits: the runs pause, and the next start goes on with them. This is no `Task`,
+    /// because GPUI runs no tasks during a quit.
+    pub fn pause_all(&self) -> impl Future<Output = ()> + use<> {
+        let client = self.client.clone();
+        async move {
+            if let Some(client) = client {
+                client.command(CommandBody::PauseAll).await;
+            }
+        }
     }
 
     /// Sends a command about the open project, and shows a refusal as the notice.

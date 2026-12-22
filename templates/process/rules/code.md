@@ -8,7 +8,7 @@
   can break without anyone seeing it.
 - **code-3. Look at your work.** When you change what a player sees, make a screenshot and read it. Set
   `GAME_SHOT=<file.png>`, `GAME_SHOT_SCENE=<scene>` and `GAME_SEED=1`, then run
-  `cargo run --features dev_tools`. Write the file to the temporary folder.
+  `cargo run --features dev_tools`. Write the file to `$TMPDIR`.
 - **code-4. No window and no sound.** Never open the game's window. Use the screenshot run.
 - **code-5. New dependencies need a reason.** A change to `Cargo.toml` or `Cargo.lock` stops at the
   director. Use what Bevy and the game have first, and say in the task why you need more.

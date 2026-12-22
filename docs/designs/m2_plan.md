@@ -430,6 +430,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
         - A limit stops new sessions until its end. A run that works goes on until the vendor stops it too.
         - No new worker run starts while no app is connected. The run that works finishes, and then the service exits. This is also the drain of an old service: a new app never connects to it.
         - After `PauseAll` the service exits as soon as the runs have stopped. With a second app open, `PauseAll` does nothing.
+        - Checked with Claude Code 2.1.355 on macOS: from a chat message to a new web build in 9.5 minutes, 6 of them the first compile. A quit in the middle of a run ended the service in 0.5 seconds, and the next start went on in the same session of the agent.
         - `StopRun` is new, for one run. A stopped run waits for `ResumeRun`.
         - The app copies the service into `<versions>/<build>/` in release builds only, because a developer builds the same version again and again. Each service holds a lock in its folder, and at its start it deletes the folders of other builds that no service holds.
         - While an older service holds the project lock, `OpenProject` is rejected with `GAME_IN_USE`, and the app tries again every 2 seconds. There is no `ProjectBusy` push.

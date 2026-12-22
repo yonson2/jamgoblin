@@ -219,14 +219,8 @@ impl Worker<'_> {
         let mut closed = false;
         loop {
             tokio::select! {
-                event = session.next() => match event {
-                    None => break,
-                    Some(Event::RunEnded { outcome, reason }) => ended = (outcome, reason),
-                    Some(event) => {
-                        greeted |= matches!(event, Event::RunStarted { .. });
-                        self.hear(event)?;
-                    }
-                },
+                // A request comes before the end of the turn, so it is read first.
+                biased;
                 Some(request) = requests.recv() => match request {
                     Request::WriteAccess { path, reason } => {
                         asked = Some((path, reason));
@@ -239,6 +233,14 @@ impl Worker<'_> {
                     stopped = Some(stop);
                     session.stop(Outcome::Paused).await;
                 }
+                event = session.next() => match event {
+                    None => break,
+                    Some(Event::RunEnded { outcome, reason }) => ended = (outcome, reason),
+                    Some(event) => {
+                        greeted |= matches!(event, Event::RunStarted { .. });
+                        self.hear(event)?;
+                    }
+                },
             }
         }
         session.end().await;

@@ -95,13 +95,8 @@ pub fn run(config: AppConfig) {
             })
             .detach();
             let quit_state = state.clone();
-            cx.on_app_quit(move |cx| {
-                let paused = quit_state.update(cx, |state, cx| state.pause_all(cx));
-                async move {
-                    let _ = paused.await;
-                }
-            })
-            .detach();
+            cx.on_app_quit(move |cx| quit_state.read(cx).pause_all())
+                .detach();
             let audio = Audio::new(config.audio);
             let timing = config.timing;
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
