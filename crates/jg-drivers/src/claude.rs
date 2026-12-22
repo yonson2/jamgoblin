@@ -21,6 +21,9 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
+    // Milliseconds. A first Bevy build is longer than the CLI's own 2 and 10 minutes.
+    ("BASH_DEFAULT_TIMEOUT_MS", "1800000"),
+    ("BASH_MAX_TIMEOUT_MS", "3600000"),
 ];
 
 /// The CLI ignores `TMPDIR` for its own files.
@@ -176,7 +179,7 @@ impl Reader {
             role: spec.role,
             task: spec.task,
             effort: spec.effort.clone(),
-            folder: format!("{}{}", spec.folder.display(), std::path::MAIN_SEPARATOR),
+            folder: spec.folder.display().to_string(),
             started: false,
             limited: false,
             unknown: HashSet::new(),
@@ -268,7 +271,13 @@ impl Reader {
         ];
         let about = fields.iter().find_map(|field| input[*field].as_str());
         let about = about.unwrap_or_default();
-        short(&about.replace(&self.folder, ""))
+        // On Windows a shell command can have either separator.
+        let about = ['/', '\\']
+            .iter()
+            .fold(about.to_owned(), |about, separator| {
+                about.replace(&format!("{}{separator}", self.folder), "")
+            });
+        short(&about)
     }
 
     fn rate_limit(&mut self, info: &Value) -> Vec<Event> {
