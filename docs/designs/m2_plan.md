@@ -269,6 +269,10 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - Root files: `.gitignore` (`.jamgoblin/runs/`, `.jamgoblin/chat/`, `.jamgoblin/preview.png`, `game/target/`, `.env`), `art-src/` and `audio-src/` with a `README.md` each, and `game/README.md`.
     - `templates/README.md` lists the source commit of the owner's template.
     - CI copies the template into a temporary game and runs the `EnginePack` check, replay and web export on macOS and Linux (file 34).
+    - **Done in step 5**, with these details:
+      - The page keeps the game in a portrait box on a wide window. Text was larger than the buttons when the canvas filled the page. A game in landscape changes one line in `index.html`.
+      - `debug = "line-tables-only"` for the game and no debug data for its dependencies: the build folder goes from 6.6 GB to about 2 GB.
+      - The demo's pictures, sounds and app icons stay (owner, 2026-12-22). The source template does not license them for reuse, so a new game gets usage-rights records that say "placeholder, not for sale". The font's record is sellable (SIL OFL 1.1).
 *   **Rationale**: the engine decision; the template survey (`docs/research/2026-12-21-bevy-toolchain.md`).
 
 #### 15. `./templates/process/` (Create: `pack.toml`, `rules/*.md`, `roles/*.md`, `starter/*.md`, `bevy/<version>/*.md`)
@@ -281,6 +285,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - `starter/`: the starter items that "Make a new game" writes: decision `0001-the-game` (no options; the director describes the game in the chat), and the task templates that the producer uses after that decision: the game plan, the core loop, the title screen, and the first web build.
     - `bevy/0.20/`: the Bevy rules from the owner's template (determinism, `bevy::math::ops`, the clippy rules, `children![]`), a short API reference for 0.20, and the migration guide 0.19 to 0.20. When Jam Goblin moves to a newer Bevy, this folder gets the new guide (Q18).
     - The service builds each session's instructions from: the role file, the rules, the Bevy folder of the game's `engine_version`, and the task file.
+    - **Done in step 5**, without the migration guide 0.19 to 0.20: no Jam Goblin game exists on 0.19. The next Bevy version gets one.
 *   **Rationale**: the design's process pack, and Q18.
 
 #### 16. `./crates/jg-engine-bevy/` (Create: `Cargo.toml`, `src/lib.rs`, `src/check.rs`, `src/replay.rs`, `src/shot.rs`, `src/web.rs`)
@@ -292,16 +297,27 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - **`replay(worktree)`**: a Rust port of the template's `replay.sh`: build with `dev_tools`, run seeds 1 to 3 at 30, 60 and 120 frames per second with `GAME_SHOT_SCENE=replay`, compare the frame rates with each other and the hashes with `game/replay-hashes.txt`. The two failures have different messages: "the game is not deterministic" (frame rates differ) and "the game changed" (the hashes differ from the file; the task must update the file if the change is intended).
     - **`screenshot(worktree, scene, size)`**: `GAME_SHOT`, `GAME_SHOT_SCENE` and `GAME_SEED=1`, a PNG in the run's temp folder. It needs a GPU; with no adapter, the result is "No GPU found", not a crash.
     - **`export(worktree, Web)`**: `cargo build --locked --release --target wasm32-unknown-unknown --features web`, then `wasm-bindgen --target web --no-typescript`, then `wasm-opt -Oz`, then a copy of `assets/` and `web/index.html`, into `<data>/exports/<project id>/web/<commit>/`. It returns the folder and its size. (Bevy's own breakout example with all default features is 24.8 MB after `wasm-opt -Oz`. A 2D-only game should be smaller; step 5 measures the template.)
+    - **Done in step 5** (`check.rs`, `shot.rs`, `web.rs`, `scaffold.rs`, `run.rs`), with these details:
+      - `scaffold` only writes the template's files. `jg-service/src/new_game.rs` writes `jamgoblin.toml`, the starter decision and the usage-rights records, and makes the first commit. `replay` is in `check.rs`. There is no trait yet: the service calls the one engine directly.
+      - `wasm-opt` gets no feature flags. With `--all-features` it wrote a module that Chrome refused ("Invalid import kind").
+      - `--remap-path-prefix` keeps the author's folder names out of the export. A test searches the `.wasm` for them.
+      - **Measured** (M1 Pro, 16 GB): new game to playable web build 3 min 38 s, the first native check build about 4 min, the `.wasm` 36 MB (9.9 MB with gzip). The first build is under 5 minutes, so there is no prebuilt seed.
 *   **Rationale**: the design's `EnginePack`; the template has no web export, so M2 adds it.
 
 #### 17. `./crates/jg-service/src/projects.rs` (Modify)
 
 *   **Proposed Changes**: `CreateProject` (scaffold, then open), `Export`, and the per-user project lock (an OS advisory file lock per project id, design). A project that another service holds answers `ProjectBusy`.
+    - **Done in step 5** (`new_game.rs`, `builds.rs`, `secret_paths.rs`; protocol `CreateProject`, `Created`, `Export`, `WebBuild`), with these details:
+      - The service starts the web build after `CreateProject` and on `Export`. It does **not** build when a project opens: a build runs the project's `build.rs`, so opening a downloaded project must not start one, and Windows has no sandbox. After an open, an earlier export of the current `main` counts as ready.
+      - The web build has its own work folder (`<data>/worktrees/<id>/web`) and build folder (`<data>/builds/<id>/web`), so a worker can work at the same time. The last two exports stay in `<data>/exports/<id>/web/<commit>/`.
+      - The lock is `<data>/locks/<id>.lock`. A busy project gets a rejection with a sentence, as every other refusal does, and no `ProjectBusy` type.
+      - `WebBuild` does not name the run that made the build. Step 8 adds it.
 *   **Rationale**: "Make a new game", and the lock (design).
 
 #### 18. `./crates/jg-app/src/preview.rs` (Create) and `./crates/jg-app/src/views/` (Modify)
 
 *   **Proposed Changes**: "Play in browser" on the studio and on a finished build: the app serves the export folder from `127.0.0.1` on a random port, under a random path, with the right content types for `.wasm` and `.js`, and opens the browser. The server stops when the app quits or after 30 minutes with no request. "Make a new game" gets a form: title and folder.
+    - **Done in step 5**, the model side: `preview.rs`, and on `AppState` `create_project` (with `creating`; a failure shows as the notice), `build_web` and `play`. `ProjectModel::web_build` is the build state. The views have the controls (`views/director.rs`). A build that is missing or failed still needs a control for `build_web`.
 *   **Rationale**: a wasm game does not load from a `file://` page. The service keeps no network port.
 
 ### The `jg` tools and the tokens (step 6)
@@ -425,7 +441,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
 
 *   **Proposed Changes**:
     - New crates in the workspace: `jg-sandbox`, `jg-drivers`, `jg-engine-bevy`, `jg-mcp`. New dependencies are added only in the step that uses them.
-    - CI: on Linux, enable unprivileged bubblewrap on the runner and run the probe test; on macOS, run the probe test with the GPU probe. Done in step 2 for Linux (`bubblewrap` package, `kernel.apparmor_restrict_unprivileged_userns=0`) and macOS, without the GPU probe. A `template` job on macOS and Linux copies the template into a temporary game, installs the pinned Rust with the install code (file 12), and runs `check`, `replay` and `export(Web)`, with the cargo cache kept between runs.
+    - CI: on Linux, enable unprivileged bubblewrap on the runner and run the probe test; on macOS, run the probe test with the GPU probe. Done in step 2 for Linux (`bubblewrap` package, `kernel.apparmor_restrict_unprivileged_userns=0`) and macOS, without the GPU probe. A `template` job on macOS and Linux copies the template into a temporary game, installs the pinned Rust with the install code (file 12), and runs `check`, `replay` and `export(Web)`, with the cargo cache kept between runs. Done in step 5 as `just template <work folder>` and its own workflow, `template.yml`, that runs only when the template, the engine or the install code changes. On macOS its screenshot is the GPU probe. It keeps no game build between runs: that is over 5 GB, and GitHub allows 10 GB for the whole repository.
     - `just probe` runs the probe test with the real CLIs, by hand (they need a login). The owner runs it once per OS before step 8's review point.
     - AGENTS.md lists the new crates, the new environment variables (`JAMGOBLIN_FAKE_TRANSCRIPT`, the toolchain and build folders) and the `unsafe` rule.
 *   **Rationale**: the checks that guard M2.
@@ -463,3 +479,4 @@ For each handoff, identify the model fields, available actions and a fixture or 
 5. A failed check: one automatic retry, then "Needs you": yes.
 6. Windows: install the VS Build Tools.
 7. Work folder: the owner left it to the plan. One fixed work folder per game, with one build folder.
+8. The demo files that the owner made with PixelLab and ElevenLabs stay in the template (2026-12-22).

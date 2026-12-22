@@ -1,6 +1,7 @@
 //! The open projects: one snapshot and one broadcast channel each.
 
 use std::collections::HashMap;
+use std::fs::{self, File, TryLockError};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 
@@ -8,10 +9,11 @@ use jg_domain::asset::artwork_asset;
 use jg_domain::common::{ProjectId, RelPath};
 use jg_domain::project::ProjectConfig;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, replay_start};
-use jg_protocol::{MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult};
+use jg_protocol::{MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult, WebBuild};
 use jg_store::StoreError;
 use tokio::sync::broadcast;
 
+use crate::builds::{self, WebFolders};
 use crate::recorder::OwnWrites;
 use crate::watch::Watcher;
 
@@ -20,6 +22,7 @@ const CHANNEL_CAPACITY: usize = 4096;
 
 pub struct Projects {
     replay: Option<f64>,
+    data: PathBuf,
     open: Mutex<HashMap<ProjectId, Arc<LoadedProject>>>,
 }
 
@@ -30,15 +33,20 @@ pub struct LoadedProject {
     pub events: broadcast::Sender<PushEvent>,
     /// The service's own writes, which the watcher ignores.
     pub own_writes: OwnWrites,
+    pub web_folders: WebFolders,
+    web_build: Mutex<Option<WebBuild>>,
     replay: Option<f64>,
     replay_started: Once,
+    /// Held while the project is open, so an older service that still runs never writes to it too.
+    _lock: Option<File>,
     _watcher: Option<Watcher>,
 }
 
 impl Projects {
-    pub fn new(replay: Option<f64>) -> Self {
+    pub fn new(replay: Option<f64>, data: PathBuf) -> Self {
         Self {
             replay,
+            data,
             open: Mutex::default(),
         }
     }
@@ -49,6 +57,28 @@ impl Projects {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<ProjectId, Arc<LoadedProject>>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Makes a game in a new folder inside `parent` and opens it.
+    pub async fn create(&self, parent: PathBuf, title: String) -> ReplyResult {
+        if self.replay.is_some() {
+            return rejected("a demo cannot make a game");
+        }
+        let made = tokio::task::spawn_blocking(move || crate::new_game::create(&parent, &title));
+        let path = match made.await {
+            Ok(Ok(path)) => path,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "cannot make a game");
+                return rejected(format!("{error:#}"));
+            }
+            Err(error) => return internal(&error),
+        };
+        match self.open(path.clone()).await {
+            ReplyResult::Ok(ReplyBody::Opened { project }) => {
+                ReplyResult::Ok(ReplyBody::Created { project, path })
+            }
+            other => other,
+        }
     }
 
     pub async fn open(&self, path: PathBuf) -> ReplyResult {
@@ -66,11 +96,41 @@ impl Projects {
         let id = ProjectId::from_canonical_path(&root.to_string_lossy());
         let mut open = self.lock();
         if !open.contains_key(&id) {
+            let lock = match self.lock_project(&id) {
+                Ok(lock) => lock,
+                Err(result) => return result,
+            };
             tracing::info!(project = id.as_str(), root = %root.display(), "project opened");
-            let project = LoadedProject::new(id.clone(), root, snapshot, self.replay);
+            let folders = WebFolders::new(&self.data, &id);
+            let project =
+                LoadedProject::new(id.clone(), root, snapshot, self.replay, folders, lock);
             open.insert(id.clone(), project);
         }
         ReplyResult::Ok(ReplyBody::Opened { project: id })
+    }
+
+    /// A lock of the operating system: it ends with the service, also after a crash. A replayed
+    /// project is read-only and takes none.
+    fn lock_project(&self, id: &ProjectId) -> Result<Option<File>, ReplyResult> {
+        if self.replay.is_some() {
+            return Ok(None);
+        }
+        let folder = self.data.join("locks");
+        let lock = fs::create_dir_all(&folder)
+            .and_then(|()| File::create(folder.join(format!("{}.lock", id.as_str()))));
+        let error = match lock {
+            Ok(lock) => match lock.try_lock() {
+                Ok(()) => return Ok(Some(lock)),
+                Err(TryLockError::WouldBlock) => {
+                    return Err(rejected("another Jam Goblin has this game open"));
+                }
+                Err(TryLockError::Error(error)) => error,
+            },
+            Err(error) => error,
+        };
+        Err(ReplyResult::Error {
+            message: format!("cannot lock the game: {error}"),
+        })
     }
 }
 
@@ -80,7 +140,10 @@ impl LoadedProject {
         root: PathBuf,
         snapshot: ProjectSnapshot,
         replay: Option<f64>,
+        web_folders: WebFolders,
+        lock: Option<File>,
     ) -> Arc<Self> {
+        let web_build = builds::last_web_build(&root, &web_folders);
         let (events, _) = broadcast::channel(CHANNEL_CAPACITY);
         let own_writes = OwnWrites::default();
         Arc::new_cyclic(|weak| Self {
@@ -89,6 +152,9 @@ impl LoadedProject {
                 .then(|| crate::watch::start(weak.clone(), &root, own_writes.clone()))
                 .flatten(),
             own_writes,
+            web_folders,
+            web_build: Mutex::new(web_build),
+            _lock: lock,
             id,
             root,
             snapshot: RwLock::new(snapshot),
@@ -109,6 +175,46 @@ impl LoadedProject {
         PushEvent::Snapshot {
             project: self.id.clone(),
             snapshot: Box::new(snapshot),
+        }
+    }
+
+    pub fn is_replayed(&self) -> bool {
+        self.replay.is_some()
+    }
+
+    pub fn web_build(&self) -> Option<PushEvent> {
+        let build = self.lock_web_build().clone()?;
+        Some(self.web_build_push(build))
+    }
+
+    /// Marks the web build as running. False when it already runs.
+    pub fn start_web_build(&self) -> bool {
+        let mut current = self.lock_web_build();
+        if matches!(*current, Some(WebBuild::Building { .. })) {
+            return false;
+        }
+        let build = WebBuild::Building { line: None };
+        *current = Some(build.clone());
+        drop(current);
+        let _ = self.events.send(self.web_build_push(build));
+        true
+    }
+
+    pub fn set_web_build(&self, build: WebBuild) {
+        *self.lock_web_build() = Some(build.clone());
+        let _ = self.events.send(self.web_build_push(build));
+    }
+
+    fn lock_web_build(&self) -> std::sync::MutexGuard<'_, Option<WebBuild>> {
+        self.web_build
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn web_build_push(&self, build: WebBuild) -> PushEvent {
+        PushEvent::WebBuild {
+            project: self.id.clone(),
+            build,
         }
     }
 

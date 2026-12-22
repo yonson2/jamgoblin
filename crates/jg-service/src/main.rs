@@ -1,10 +1,12 @@
 //! `jamgoblind`: opens projects, watches their files and serves the protocol to the app.
 
+mod builds;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the scheduler uses it from step 5")
+    expect(dead_code, reason = "the scheduler uses the rest from step 8")
 )]
 mod git;
+mod new_game;
 mod projects;
 #[cfg_attr(
     not(test),
@@ -13,6 +15,7 @@ mod projects;
 mod recorder;
 mod replay;
 mod runtime;
+mod secret_paths;
 mod session;
 mod socket;
 #[cfg(windows)]
@@ -56,6 +59,8 @@ pub struct Service {
     pub toolchain: Arc<Toolchain>,
     /// Pushes for every client, not for one project: the toolchain status and install progress.
     pub pushes: broadcast::Sender<PushEvent>,
+    /// What no command of a game or an agent can read.
+    pub secret_paths: Vec<PathBuf>,
     clients: state::Sender<usize>,
 }
 
@@ -83,6 +88,7 @@ struct Config {
     codex_path: Option<OsString>,
     rustup_init: Option<OsString>,
     data: PathBuf,
+    secret_paths: Vec<PathBuf>,
     idle_exit: Duration,
 }
 
@@ -116,6 +122,7 @@ fn main() -> anyhow::Result<()> {
         claude_path,
         codex_path,
         rustup_init,
+        secret_paths: secret_paths::list(&folders),
         data: folders.data.clone(),
         idle_exit: Duration::from_secs(idle_secs),
     };
@@ -167,7 +174,8 @@ async fn run(config: Config) -> anyhow::Result<()> {
         pushes.clone(),
     ));
     let service = Arc::new(Service {
-        projects: Projects::new(config.replay),
+        projects: Projects::new(config.replay, config.data),
+        secret_paths: config.secret_paths,
         runtime_status,
         director_token,
         toolchain: Arc::clone(&toolchain),

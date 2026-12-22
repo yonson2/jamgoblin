@@ -10,6 +10,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
 
+use crate::toolchain::find_git;
+
 const MAIN: &str = "main";
 const RUNS_REF: &str = "refs/heads/jamgoblin/runs";
 const RUNS_SOURCES: [&str; 2] = [RUNS_REF, "refs/remotes/origin/jamgoblin/runs"];
@@ -65,12 +67,18 @@ impl Repo {
     pub fn open(root: &Path) -> Result<Self> {
         let mut command = base_command(root);
         command.args(["rev-parse", "--path-format=absolute", "--absolute-git-dir"]);
-        command.arg("--git-common-dir");
+        command.args(["--git-common-dir", "--show-prefix"]);
         let text = output(command)?;
         let mut lines = text.lines().map(PathBuf::from);
         let (Some(git_dir), Some(common)) = (lines.next(), lines.next()) else {
             bail!("git rev-parse gave no git folder for {}", root.display());
         };
+        if lines
+            .next()
+            .is_some_and(|prefix| !prefix.as_os_str().is_empty())
+        {
+            bail!("{} is inside another git repository", root.display());
+        }
         let repo = Self {
             main: Git {
                 git_dir,
@@ -88,9 +96,36 @@ impl Repo {
         &self.main
     }
 
-    /// The worker's work folder at `path`: made on first use, found again after that.
+    /// A new game's first commit. With no name or email in the director's git settings, the game
+    /// gets the name of their computer account, as git itself does.
+    pub fn first_commit(&self, message: &str) -> Result<()> {
+        let account = ["USER", "USERNAME"]
+            .iter()
+            .find_map(|name| std::env::var(name).ok())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "director".to_owned());
+        for (key, value) in [
+            ("user.name", account.clone()),
+            ("user.email", format!("{account}@localhost")),
+        ] {
+            if self.main.config(key)?.is_none() {
+                self.main.git(["config", key, &value])?;
+            }
+        }
+        self.main
+            .checkpoint(message)?
+            .context("the new game has no files")
+            .map(drop)
+    }
+
+    /// The commit of `main`.
+    pub fn main_commit(&self) -> Result<String> {
+        self.main.rev(&format!("refs/heads/{MAIN}"))
+    }
+
+    /// The work folder at `path`: made on first use, found again after that.
     /// The git folder comes from the common git folder, never from the work folder's `.git` file.
-    pub fn worker(&self, path: &Path) -> Result<Git> {
+    pub fn work_folder(&self, path: &Path) -> Result<Git> {
         if let Some(git) = self.find_worktree(path)? {
             return Ok(git);
         }
@@ -295,6 +330,13 @@ impl Git {
         Ok(())
     }
 
+    /// Checks out a commit with no branch and removes every file git does not track.
+    pub fn checkout(&self, commit: &str) -> Result<()> {
+        self.git(["checkout", "--quiet", "--force", "--detach", commit])?;
+        self.git(["clean", "-ffdxq"])?;
+        Ok(())
+    }
+
     /// Commits every change in the work tree. Returns the commit, or `None` when nothing changed.
     pub fn checkpoint(&self, message: &str) -> Result<Option<String>> {
         self.git(["add", "--all"])?;
@@ -405,7 +447,7 @@ impl Git {
 /// `git` with no inherited `GIT_*` variables, no system config, no pager, no prompts, and
 /// hooks, fsmonitor and signing off.
 fn base_command(dir: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = Command::new(find_git().unwrap_or_else(|| "git".into()));
     for (key, _) in std::env::vars_os() {
         if key.to_string_lossy().starts_with("GIT_") {
             command.env_remove(key);
@@ -530,6 +572,15 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_inside_a_repository_is_refused() {
+        let rig = rig();
+        let inside = rig.root.join("inside");
+        fs::create_dir(&inside).unwrap();
+        let error = Repo::open(&inside).map(drop).unwrap_err().to_string();
+        assert!(error.contains("inside another git repository"), "{error}");
+    }
+
+    #[test]
     fn hooks_never_run() {
         let rig = rig();
         let marker = rig.root.join("hook-ran");
@@ -557,7 +608,7 @@ mod tests {
             .main
             .git(["config", "core.hooksPath", hooks.to_str().unwrap()])
             .unwrap();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         worker.start_task("task/0001-r1").unwrap();
         fs::write(rig.worker_path.join("c.txt"), "new\n").unwrap();
         assert!(worker.checkpoint("work").unwrap().is_some());
@@ -572,12 +623,12 @@ mod tests {
     #[test]
     fn worker_runs_checkpoint_and_fast_forward() {
         let rig = rig();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
-        let again = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
+        let again = rig.repo.work_folder(&rig.worker_path).unwrap();
         assert_eq!(worker.git_dir, again.git_dir);
         // An agent can point the worktree's `.git` file anywhere. The service never reads it.
         fs::write(rig.worker_path.join(".git"), "gitdir: /nowhere\n").unwrap();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         assert_eq!(worker.git_dir, again.git_dir);
 
         let branch = task_branch("0001", "r1");
@@ -606,7 +657,7 @@ mod tests {
     #[test]
     fn director_edits_to_task_files_block_the_fast_forward() {
         let rig = rig();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         worker.start_task("task/0001-r1").unwrap();
         fs::write(rig.worker_path.join("a.txt"), "two\n").unwrap();
         fs::write(rig.worker_path.join("new.txt"), "x\n").unwrap();
@@ -628,7 +679,7 @@ mod tests {
             .main
             .git(["checkout", "--quiet", "-b", "mine"])
             .unwrap();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         worker.start_task("task/0001-r1").unwrap();
         fs::write(rig.worker_path.join("a.txt"), "two\n").unwrap();
         let commit = worker.checkpoint("work").unwrap().unwrap();
@@ -645,7 +696,7 @@ mod tests {
     #[test]
     fn a_conflict_aborts_the_merge() {
         let rig = rig();
-        let worker = rig.repo.worker(&rig.worker_path).unwrap();
+        let worker = rig.repo.work_folder(&rig.worker_path).unwrap();
         worker.start_task("task/0001-r1").unwrap();
         fs::write(rig.worker_path.join("a.txt"), "task\n").unwrap();
         worker.checkpoint("task").unwrap();

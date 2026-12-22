@@ -1,0 +1,17 @@
+# Code
+
+- **code-1. The check decides.** Before you close a task, run the check in the `game` folder:
+  `cargo fmt --check`, `cargo clippy --locked --all-targets --features dev_tools -- -D warnings`, the
+  same without `--features dev_tools`, and `cargo test --locked`. Jam Goblin runs the check again
+  before it adds your work to the game. It also runs the replay, and only its result counts.
+- **code-2. Test what breaks easily.** Put a unit test beside each rule of the game that a later change
+  can break without anyone seeing it.
+- **code-3. Look at your work.** When you change what a player sees, make a screenshot and read it. Set
+  `GAME_SHOT=<file.png>`, `GAME_SHOT_SCENE=<scene>` and `GAME_SEED=1`, then run
+  `cargo run --features dev_tools`. Write the file to the temporary folder.
+- **code-4. No window and no sound.** Never open the game's window. Use the screenshot run.
+- **code-5. New dependencies need a reason.** A change to `Cargo.toml` or `Cargo.lock` stops at the
+  director. Use what Bevy and the game have first, and say in the task why you need more.
+- **code-6. You cannot commit.** The `.git` folder is read-only for you. Call `checkpoint` with a short
+  message when a part works. Jam Goblin commits everything again when you finish.
+- **code-7. Player text is in one place.** Every text that a player reads is in `src/strings.rs`.

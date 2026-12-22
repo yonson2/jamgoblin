@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub use jg_domain;
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
 use jg_domain::event::EventLine;
+use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
 use toolchain::{InstallStep, StepState, ToolchainStatus};
@@ -80,6 +81,18 @@ pub enum CommandBody {
         project: ProjectId,
         task: TaskId,
     },
+    /// Makes a game from the template in a new folder inside `parent`, opens it, and starts its
+    /// first web build. The reply is `Created`.
+    CreateProject {
+        parent: PathBuf,
+        title: String,
+    },
+    /// Builds `main` for a target. Only `Web` works in Milestone 2. The reply comes at once; the
+    /// service pushes `WebBuild` to the project's subscribers. Rejected while a build runs.
+    Export {
+        project: ProjectId,
+        target: Target,
+    },
     /// Checks the toolchain again. The service pushes `Toolchain`.
     CheckToolchain,
     /// Installs every part that is not ready. Rejected while an install runs. The service pushes
@@ -122,6 +135,11 @@ pub enum ReplyBody {
     Opened {
         project: ProjectId,
     },
+    /// The new game is open. `path` is its folder.
+    Created {
+        project: ProjectId,
+        path: PathBuf,
+    },
     LogLines {
         lines: Vec<EventLine>,
     },
@@ -158,6 +176,11 @@ pub enum PushEvent {
     ServiceNotice {
         text: String,
     },
+    /// Sent after `Subscribe` when the project has a build, and on every change.
+    WebBuild {
+        project: ProjectId,
+        build: WebBuild,
+    },
     /// Replay mode: sent just before the replay starts again.
     ReplayRestart {
         project: ProjectId,
@@ -169,6 +192,23 @@ pub enum PushEvent {
         step: InstallStep,
         state: StepState,
         line: Option<String>,
+    },
+}
+
+/// The web build of a project's `main`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebBuild {
+    /// `line` is the last output line.
+    Building {
+        line: Option<String>,
+    },
+    /// `folder` holds `index.html`. A browser needs it from a web server, not from a file.
+    Ready {
+        folder: PathBuf,
+    },
+    Failed {
+        reason: String,
     },
 }
 

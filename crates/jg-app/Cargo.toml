@@ -17,10 +17,12 @@ driver = ["gpui-kit/driver"]
 
 [dependencies]
 clap.workspace = true
+getrandom.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
 interprocess.workspace = true
 jg-protocol.workspace = true
+percent-encoding.workspace = true
 rodio.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

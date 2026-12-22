@@ -7,6 +7,7 @@ pub mod audio;
 pub mod clock;
 pub mod ids;
 pub mod models;
+pub mod preview;
 pub mod service_client;
 pub mod studio;
 pub mod theme;

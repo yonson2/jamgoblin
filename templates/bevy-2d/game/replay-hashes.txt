@@ -1,0 +1,5 @@
+# The replay check's hashes (Jam Goblin runs the replay check). One line per seed: the seed and its
+# GAME_STATE hash after the scripted run's fixed steps.
+1 da964666fb0415e6
+2 d1b822fb8cd7ff02
+3 1593f17f86bcb2e5

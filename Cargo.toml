@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/jg-app",
     "crates/jg-domain",
+    "crates/jg-engine-bevy",
     "crates/jg-protocol",
     "crates/jg-sandbox",
     "crates/jg-service",
@@ -27,12 +28,14 @@ gpui-kit = "=1.0.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 interprocess = { version = "2.4", features = ["tokio"] }
 jg-domain = { path = "crates/jg-domain" }
+jg-engine-bevy = { path = "crates/jg-engine-bevy" }
 jg-protocol = { path = "crates/jg-protocol" }
 jg-sandbox = { path = "crates/jg-sandbox" }
 jg-store = { path = "crates/jg-store" }
 libc = "0.2"
 notify = "9.0"
 notify-debouncer-full = "0.8"
+percent-encoding = "2.3"
 regex = "1.13"
 rodio = "0.23"
 rust-embed = "8.11"

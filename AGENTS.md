@@ -28,6 +28,7 @@ For a feature that crosses this split, Claude supplies the state, events, action
 | `jg-store` | library | Reads a project folder into a `ProjectSnapshot`. Reads and appends logs. |
 | `jg-protocol` | library | Messages between the app and the service. Uses only `jg-domain` types. |
 | `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
+| `jg-engine-bevy` | library | The Bevy engine: makes a game from `templates/bevy-2d`, checks it, replays it, takes a screenshot, exports it for the web. Every cargo command runs in the run sandbox. |
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
 | `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
 | `jg-sandbox` | library | The run sandbox: Seatbelt on macOS, bubblewrap on Linux, a job object on Windows. The only crate with `unsafe`: each block has `#[allow(unsafe_code)]` and a `SAFETY` comment. |
@@ -45,6 +46,7 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just shots [fixture]` | Builds `jg-app` with the `driver` feature and `jg-service`, then runs `jg-shots`: every screen of every fixture (or one; `first-run` is the two first-run screens) to `shots/<os>/<fixture>/<screen>.png` |
 | `just shots-compare [fixture]` | As `shots`, then writes `shots/<os>/changed.txt`: screens new or changed against `shots-baseline/macos/` (more than 0.1% of pixels off by more than 8). CI macOS only |
 | `just shots-accept <run-id>` | Downloads the `shots-macos` artifact of a CI run and copies it over `shots-baseline/macos/`. Only after the owner approves the screens |
+| `just template <work>` | Installs the real toolchain in `<work>/home`, makes a game, builds it for the web, then runs the engine check, replay and screenshot (`JG_NO_GPU=1` skips the screenshot). Minutes, the network and about 10 GB. CI: `template.yml` |
 | `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |
 | `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |
 | `just fixtures-check` | `cargo test -p jg-store --test fixtures` |
@@ -70,6 +72,8 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Socket: a Unix socket in a 0700 folder, or on Windows a named pipe whose SDDL `D:P(A;;GA;;;OW)` lets only its owner open it.
 - If another service answers on the socket, a new one exits with code 0.
 - Toolchain (`toolchain.rs`): Jam Goblin's own Rust is in `<data>/toolchain/rustup` and `<data>/toolchain/cargo` (`RUSTUP_HOME`, `CARGO_HOME`), never in the user's `~/.rustup` or `~/.cargo`. Build folders go in `<data>/builds/`. Every Rust command clears the user's `RUSTUP_*`, `CARGO*` and `RUSTC*` variables. Downloads use the system's `curl` (or `wget`), and the service checks the pinned SHA-256. The service checks the toolchain at start and on `CheckToolchain`, and pushes `Toolchain` to every client.
+- Games: `new_game.rs` makes one from `templates/`, `builds.rs` builds `main` for the web. Opening a project never starts a build, because a build runs the project's own code. In `<data>`: `worktrees/<id>/`, `builds/<id>/`, `exports/<id>/web/<commit>/` (the last two stay) and `locks/<id>.lock` (one service per project).
+- Files in `templates/` are MIT-0, with no GPL header. `jg-engine-bevy` embeds them.
 - Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).

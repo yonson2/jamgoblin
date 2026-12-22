@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use jg_domain::common::ContentHash;
+use jg_engine_bevy::{BINARYEN_VERSION, RUST_VERSION, Tools, WASM_BINDGEN_VERSION};
 use jg_protocol::toolchain::{
     InstallStep, Part, PartState, PartStatus, StepState, ToolchainStatus,
 };
@@ -22,8 +23,6 @@ use tokio::sync::broadcast;
 use crate::projects::rejected;
 use crate::runtime::parse_version;
 
-/// The Rust version that the game template pins.
-pub const RUST_VERSION: &str = "1.100.1";
 const RUSTUP_VERSION: &str = "1.29.4";
 const WASM_STD: &str = "rust-std-wasm32-unknown-unknown";
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -54,6 +53,90 @@ const RUSTUP_SHA256: &[(&str, &str)] = &[
     (
         "aarch64-pc-windows-msvc",
         "0d1c9c7694cc96d5d578fbc014b0dad3ee9672759a8647e2db36198ba9fa8297",
+    ),
+];
+
+/// The archive names and SHA-256 of `wasm-bindgen` 0.2.130 and binaryen 134.a for each host, from
+/// their GitHub releases (2026-12-22). wasm-bindgen has no build for Windows on ARM: the `x86_64`
+/// one runs there.
+const WEB_TOOLS: &[(&str, [(&str, &str); 2])] = &[
+    (
+        "aarch64-apple-darwin",
+        [
+            (
+                "aarch64-apple-darwin",
+                "b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444",
+            ),
+            (
+                "arm64-macos",
+                "59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c",
+            ),
+        ],
+    ),
+    (
+        "x86_64-apple-darwin",
+        [
+            (
+                "x86_64-apple-darwin",
+                "eb209c115b7cb95832423c1aa3f4d06d6c53f63ef74fc4b6fb79ef0b2eea5f10",
+            ),
+            (
+                "x86_64-macos",
+                "d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac",
+            ),
+        ],
+    ),
+    (
+        "x86_64-unknown-linux-gnu",
+        [
+            (
+                "x86_64-unknown-linux-musl",
+                "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f",
+            ),
+            (
+                "x86_64-linux",
+                "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd",
+            ),
+        ],
+    ),
+    (
+        "aarch64-unknown-linux-gnu",
+        [
+            (
+                "aarch64-unknown-linux-musl",
+                "99ffc93ce80081b91632e2b539b782821a8f3439ab0fddc645287462b2f55d3d",
+            ),
+            (
+                "aarch64-linux",
+                "9dee1c7735f4aaff2a18bd62b6087147f49dff66e709de436ffa7560a208c4df",
+            ),
+        ],
+    ),
+    (
+        "x86_64-pc-windows-msvc",
+        [
+            (
+                "x86_64-pc-windows-msvc",
+                "844d23f1b56097549b936dd2e0d561fadebc1e8c9e985d5068b6b919654104ad",
+            ),
+            (
+                "x86_64-windows",
+                "ef0abc38c2ff255e767709ee8796597bfb728f3eb5715eed9041b6398ac7ed16",
+            ),
+        ],
+    ),
+    (
+        "aarch64-pc-windows-msvc",
+        [
+            (
+                "x86_64-pc-windows-msvc",
+                "844d23f1b56097549b936dd2e0d561fadebc1e8c9e985d5068b6b919654104ad",
+            ),
+            (
+                "arm64-windows",
+                "f623aa770cf721a94c1894ba1f856585551a3187425151ffbefd4faea9e0d5f1",
+            ),
+        ],
     ),
 ];
 
@@ -206,13 +289,35 @@ impl Toolchain {
             )
             .await
             .unwrap_or_default();
-        let missing = missing_components(&list);
+        let mut missing = missing_components(&list);
+        let tools = self.tools();
+        if !tools.wasm_bindgen.is_file() {
+            missing.push("wasm-bindgen");
+        }
+        if !tools.wasm_opt.is_file() {
+            missing.push("wasm-opt");
+        }
         if missing.is_empty() {
             part(Part::Rust, PartState::Ready, version, None)
         } else {
             let detail = format!("missing: {}", missing.join(", "));
             part(Part::Rust, PartState::Outdated, version, Some(detail))
         }
+    }
+
+    /// Jam Goblin's own tools, for the engine pack.
+    pub fn tools(&self) -> Tools {
+        Tools::new(&self.paths.root)
+    }
+
+    /// Whether a game can be built: the last check found the linker and Rust.
+    pub fn can_build(&self) -> bool {
+        let status = self.status();
+        [Part::Linker, Part::Rust].into_iter().all(|part| {
+            status
+                .get(part)
+                .is_some_and(|status| status.state == PartState::Ready)
+        })
     }
 
     async fn output(&self, program: &Path, args: &[&str]) -> Result<String> {
@@ -262,31 +367,106 @@ impl Toolchain {
         if ready(Part::Rust) {
             return;
         }
-        if self.paths.rustup().is_file() {
-            let result = self.update_rust().await;
-            self.finish(InstallStep::Rust, result);
-            return;
-        }
-        let rustup_init = match &self.rustup_init {
-            Some(program) => Ok(program.clone()),
-            None => self.download_rustup_init().await,
-        };
-        let rustup_init = match rustup_init {
-            Ok(program) => program,
-            Err(error) => {
-                self.finish(InstallStep::Download, Err(error));
-                return;
+        let result = if self.paths.rustup().is_file() {
+            self.update_rust().await
+        } else {
+            let rustup_init = match &self.rustup_init {
+                Some(program) => Ok(program.clone()),
+                None => self.download_rustup_init().await,
+            };
+            match rustup_init {
+                Ok(program) => self.install_rust(&program).await,
+                Err(error) => {
+                    self.finish(InstallStep::Download, Err(error));
+                    return;
+                }
             }
         };
+        let result = match result {
+            Ok(()) => self.install_web_tools().await,
+            error => error,
+        };
+        if result.is_ok()
+            && let Err(error) = self.fetch_crates().await
+        {
+            // The first build downloads what is missing.
+            tracing::warn!(%error, "cannot download the crates of a new game");
+        }
+        self.finish(InstallStep::Rust, result);
+    }
+
+    async fn install_rust(&self, rustup_init: &Path) -> Result<()> {
         self.progress(InstallStep::Rust, StepState::Running, None);
-        let mut command = self.paths.command(&rustup_init);
+        let mut command = self.paths.command(rustup_init);
         command
             .args(["-y", "--no-modify-path", "--profile", "minimal"])
             .args(["--default-toolchain", RUST_VERSION])
             .args(["-c", "rustfmt,clippy", "-t", "wasm32-unknown-unknown"])
             .env("RUSTUP_INIT_SKIP_PATH_CHECK", "yes");
-        let result = self.run_logged(InstallStep::Rust, command).await;
-        self.finish(InstallStep::Rust, result);
+        self.run_logged(InstallStep::Rust, command).await
+    }
+
+    /// `wasm-bindgen` and `wasm-opt`, for the web export.
+    async fn install_web_tools(&self) -> Result<()> {
+        let (_, [bindgen, binaryen]) = WEB_TOOLS
+            .iter()
+            .find(|(host, _)| *host == HOST)
+            .context("Jam Goblin has no web tools for this computer")?;
+        let tools = self.tools();
+        let bin = self.paths.root.join("bin");
+        for (program, name, inside, url, sha256) in [
+            (
+                &tools.wasm_bindgen,
+                format!("wasm-bindgen-{WASM_BINDGEN_VERSION}"),
+                format!("wasm-bindgen-{WASM_BINDGEN_VERSION}-{}", bindgen.0),
+                format!(
+                    "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/\
+                     {WASM_BINDGEN_VERSION}/wasm-bindgen-{WASM_BINDGEN_VERSION}-{}.tar.gz",
+                    bindgen.0
+                ),
+                bindgen.1,
+            ),
+            (
+                &tools.wasm_opt,
+                format!("binaryen-{BINARYEN_VERSION}"),
+                format!("binaryen-version_{BINARYEN_VERSION}"),
+                format!(
+                    "https://github.com/WebAssembly/binaryen/releases/download/\
+                     version_{BINARYEN_VERSION}/binaryen-version_{BINARYEN_VERSION}-{}.tar.gz",
+                    binaryen.0
+                ),
+                binaryen.1,
+            ),
+        ] {
+            if program.is_file() {
+                continue;
+            }
+            let line = Some(format!("Downloading {name}"));
+            self.progress(InstallStep::Rust, StepState::Running, line);
+            let archive = self.paths.downloads.join(format!("{name}.tar.gz"));
+            download(&url, &archive, Some(sha256)).await?;
+            unpack(&archive, inside.as_ref(), &bin.join(&name)).await?;
+        }
+        Ok(())
+    }
+
+    /// Downloads the crates of the template, so the first build of a new game needs no network.
+    async fn fetch_crates(&self) -> Result<()> {
+        let game = tempfile::tempdir()?;
+        let line = Some("Downloading the parts of a new game".to_owned());
+        self.progress(InstallStep::Rust, StepState::Running, line);
+        jg_engine_bevy::scaffold(game.path(), "New Game", "com.example.newgame")?;
+        let cargo = self
+            .paths
+            .cargo_home
+            .join("bin")
+            .join(format!("cargo{EXE}"));
+        let mut command = self.paths.command(&cargo);
+        command
+            .args(["fetch", "--locked", "--target", HOST])
+            .args(["--target", "wasm32-unknown-unknown"])
+            .current_dir(game.path().join("game"));
+        self.run_logged(InstallStep::Rust, command).await
     }
 
     /// rustup is there, but the pinned toolchain or a part of it is not.
@@ -547,7 +727,7 @@ async fn check_git() -> PartStatus {
 
 /// `PATH` first, then the usual install folders. An app started from the Finder or the Dock has
 /// no shell `PATH`.
-fn find_git() -> Option<PathBuf> {
+pub fn find_git() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
     if cfg!(windows) {
@@ -756,6 +936,30 @@ async fn download(url: &str, file: &Path, sha256: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// The system's `tar`. On Windows, a `tar` on `PATH` can be the one of git, which reads `C:` as
+/// the name of a computer.
+fn tar() -> PathBuf {
+    match std::env::var_os("SystemRoot") {
+        Some(root) if cfg!(windows) => PathBuf::from(root).join(r"System32\tar.exe"),
+        _ => PathBuf::from("tar"),
+    }
+}
+
+/// Unpacks a `.tar.gz` and moves its folder `inside` to `to`. A part of an archive never looks
+/// like an installed tool.
+async fn unpack(archive: &Path, inside: &Path, to: &Path) -> Result<()> {
+    let part = to.with_extension("part");
+    let _ = tokio::fs::remove_dir_all(&part).await;
+    tokio::fs::create_dir_all(&part).await?;
+    let mut tar = Command::new(tar());
+    tar.arg("-xzf").arg(archive).arg("-C").arg(&part);
+    output(tar).await.context("cannot unpack the download")?;
+    let _ = tokio::fs::remove_dir_all(to).await;
+    tokio::fs::rename(part.join(inside), to).await?;
+    tokio::fs::remove_dir_all(&part).await?;
+    Ok(())
+}
+
 /// The bytes of every file in a folder. Links are not followed. A missing folder is 0.
 fn folder_bytes(folder: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(folder) else {
@@ -826,11 +1030,35 @@ mod tests {
     }
 
     #[test]
-    fn every_host_has_a_rustup_hash() {
+    fn every_host_has_its_hashes() {
         assert!(RUSTUP_SHA256.iter().any(|(host, _)| *host == HOST));
-        for (_, hash) in RUSTUP_SHA256 {
+        for ((host, hash), (web_host, tools)) in RUSTUP_SHA256.iter().zip(WEB_TOOLS) {
+            assert_eq!(host, web_host);
             assert_eq!(hash.len(), 64);
+            assert!(tools.iter().all(|(_, hash)| hash.len() == 64));
         }
+        assert_eq!(RUSTUP_SHA256.len(), WEB_TOOLS.len());
+    }
+
+    #[tokio::test]
+    async fn an_archive_unpacks_to_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("tool-1.2/bin")).unwrap();
+        std::fs::write(dir.path().join("tool-1.2/bin/tool"), "x").unwrap();
+        let archive = dir.path().join("tool.tar.gz");
+        let mut tar = Command::new(tar());
+        tar.arg("-czf").arg(&archive).arg("-C").arg(dir.path());
+        tar.arg("tool-1.2");
+        output(tar).await.unwrap();
+        let to = dir.path().join("bin/tool-1.2");
+        for _ in 0..2 {
+            unpack(&archive, Path::new("tool-1.2"), &to).await.unwrap();
+        }
+        assert!(to.join("bin/tool").is_file());
+        assert_eq!(
+            std::fs::read_dir(dir.path().join("bin")).unwrap().count(),
+            1
+        );
     }
 
     #[test]

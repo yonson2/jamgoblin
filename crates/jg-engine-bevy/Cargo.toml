@@ -1,0 +1,20 @@
+[package]
+name = "jg-engine-bevy"
+description = "The Bevy engine pack: makes a game from the template, checks it, and exports it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+jg-sandbox.workspace = true
+rust-embed = { workspace = true, features = ["include-exclude"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+toml_edit.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

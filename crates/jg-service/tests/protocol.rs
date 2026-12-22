@@ -9,13 +9,14 @@ use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, Name};
 use jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_domain::event::{Event, parse_line};
+use jg_domain::project::Target;
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot};
 use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::toolchain::{Part, PartState, ToolchainStatus};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
-    ReplyResult, ServiceMessage,
+    ReplyResult, ServiceMessage, WebBuild,
 };
 use tempfile::TempDir;
 
@@ -44,7 +45,9 @@ fn fake_codex() -> PathBuf {
 struct Service {
     child: Child,
     socket: SocketName,
-    home: TempDir,
+    home: PathBuf,
+    /// Deletes the folder when the test ends.
+    temp: Option<TempDir>,
 }
 
 impl Drop for Service {
@@ -64,9 +67,15 @@ fn command(home: &Path) -> Command {
 }
 
 async fn start_with(setup: impl FnOnce(&mut Command)) -> Service {
-    let home = tempfile::tempdir().unwrap();
-    let socket = service_socket(&Folders::new(Some(home.path().to_path_buf())), BUILD);
-    let mut command = command(home.path());
+    let temp = tempfile::tempdir().unwrap();
+    let mut service = start_in(temp.path().to_path_buf(), setup).await;
+    service.temp = Some(temp);
+    service
+}
+
+async fn start_in(home: PathBuf, setup: impl FnOnce(&mut Command)) -> Service {
+    let socket = service_socket(&Folders::new(Some(home.clone())), BUILD);
+    let mut command = command(&home);
     setup(&mut command);
     let child = command.spawn().unwrap();
     let started = Instant::now();
@@ -78,6 +87,7 @@ async fn start_with(setup: impl FnOnce(&mut Command)) -> Service {
         child,
         socket,
         home,
+        temp: None,
     }
 }
 
@@ -87,7 +97,7 @@ async fn start() -> Service {
 
 impl Service {
     fn director_token(&self) -> String {
-        let folders = Folders::new(Some(self.home.path().to_path_buf()));
+        let folders = Folders::new(Some(self.home.clone()));
         std::fs::read_to_string(director_token_path(&folders, &self.socket)).unwrap()
     }
 }
@@ -172,6 +182,19 @@ impl Client {
         self.try_recv()
             .await
             .expect("the service closed the connection")
+    }
+
+    /// The next push of a step that takes minutes.
+    async fn slow_push(&mut self) -> PushEvent {
+        let limit = Duration::from_mins(40);
+        let message = tokio::time::timeout(limit, read_frame(&mut &self.stream))
+            .await
+            .expect("no push in 40 minutes")
+            .unwrap();
+        match message {
+            Some(ServiceMessage::Push(event)) => event,
+            other => panic!("expected a push event, got {other:?}"),
+        }
     }
 
     async fn push(&mut self) -> PushEvent {
@@ -322,7 +345,7 @@ async fn hello_without_the_director_token_is_closed() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let folders = Folders::new(Some(service.home.path().to_path_buf()));
+        let folders = Folders::new(Some(service.home.clone()));
         let mode = std::fs::metadata(director_token_path(&folders, &service.socket))
             .unwrap()
             .permissions()
@@ -705,7 +728,7 @@ async fn wait_exit(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 #[tokio::test]
 async fn a_second_instance_exits_with_code_0() {
     let mut service = start().await;
-    let home = service.home.path().to_path_buf();
+    let home = service.home.clone();
     let mut second = command(&home).spawn().unwrap();
     let status = wait_exit(&mut second, WAIT)
         .await
@@ -796,10 +819,17 @@ case "$1" in
 esac
 END
 chmod +x "$CARGO_HOME/bin/rustup"
+bin="$CARGO_HOME/../bin"
+mkdir -p "$bin/wasm-bindgen-0.2.130" "$bin/binaryen-134.a/bin"
+touch "$bin/wasm-bindgen-0.2.130/wasm-bindgen" "$bin/binaryen-134.a/bin/wasm-opt"
 "#;
 
 #[cfg(unix)]
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one story, from the click to the installed files"
+)]
 async fn install_runs_rustup_init_in_jam_goblins_folders() {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -865,11 +895,16 @@ async fn install_runs_rustup_init_in_jam_goblins_folders() {
                 StepState::Running,
                 Some("info: fake install".to_owned())
             ),
+            (
+                InstallStep::Rust,
+                StepState::Running,
+                Some("Downloading the parts of a new game".to_owned())
+            ),
             (InstallStep::Rust, StepState::Done, None),
         ]
     );
 
-    let toolchain = service.home.path().join("data/toolchain");
+    let toolchain = service.home.join("data/toolchain");
     let args = std::fs::read_to_string(toolchain.join("init-args")).unwrap();
     assert_eq!(
         args.lines().collect::<Vec<_>>(),
@@ -905,4 +940,135 @@ async fn install_runs_rustup_init_in_jam_goblins_folders() {
         })
         .await;
     assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+}
+
+#[tokio::test]
+async fn a_new_game_is_made_and_opened() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let parent = tempfile::tempdir().unwrap();
+    let create = |title: &str| CommandBody::CreateProject {
+        parent: parent.path().to_path_buf(),
+        title: title.to_owned(),
+    };
+    let ReplyResult::Ok(ReplyBody::Created { project, path }) =
+        client.command(create("Moss Knight")).await
+    else {
+        panic!("no new game");
+    };
+    assert_eq!(path, parent.path().join("moss-knight"));
+    assert!(path.join("game/src/main.rs").is_file());
+
+    let reply = client.command(create("Moss Knight")).await;
+    assert!(
+        matches!(&reply, ReplyResult::Rejected { reason } if reason.contains("already exists")),
+        "{reply:?}"
+    );
+    // The test service has no toolchain, so nothing can be built.
+    for (target, reason) in [(Target::Web, "Rust"), (Target::Ios, "web")] {
+        let export = CommandBody::Export {
+            project: project.clone(),
+            target,
+        };
+        let reply = client.command(export).await;
+        assert!(
+            matches!(&reply, ReplyResult::Rejected { reason: text } if text.contains(reason)),
+            "{reply:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_game_that_another_service_holds_does_not_open() {
+    let service = start().await;
+    let root = fixture("studio-busy").canonicalize().unwrap();
+    let id = ProjectId::from_canonical_path(&root.to_string_lossy());
+    let locks = service.home.join("data/locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let lock = std::fs::File::create(locks.join(format!("{}.lock", id.as_str()))).unwrap();
+    lock.lock().unwrap();
+
+    let mut client = Client::ready(&service).await;
+    let open = CommandBody::OpenProject { path: root };
+    let reply = client.command(open.clone()).await;
+    assert!(
+        matches!(&reply, ReplyResult::Rejected { reason } if reason.contains("another Jam Goblin")),
+        "{reply:?}"
+    );
+    lock.unlock().unwrap();
+    let reply = client.command(open).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Opened { project: id }));
+}
+
+/// The real path from an empty computer to a web build, with no agent: it downloads Rust and
+/// builds a game. `just template` runs it, then checks the engine with the same toolchain.
+#[tokio::test]
+#[ignore = "downloads Rust and builds for minutes; run `just template`"]
+async fn a_new_game_builds_with_a_real_toolchain() {
+    let work = PathBuf::from(std::env::var_os("JG_TEMPLATE_WORK").expect("JG_TEMPLATE_WORK"));
+    let games = work.join("games");
+    let _ = std::fs::remove_dir_all(&games);
+    std::fs::create_dir_all(&games).unwrap();
+    let service = start_in(work.join("home"), |_| {}).await;
+    let mut client = Client::ready(&service).await;
+    client.toolchain_pushes = true;
+
+    let reply = client
+        .command(CommandBody::InstallToolchain {
+            accept_build_tools_licence: false,
+        })
+        .await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    // With an earlier `work` folder there is nothing to install, and so no push without this.
+    client.command(CommandBody::CheckToolchain).await;
+    loop {
+        match client.slow_push().await {
+            PushEvent::Toolchain(status) if !status.installing && !status.parts.is_empty() => {
+                assert_eq!(
+                    state(&status, Part::Rust),
+                    Some(PartState::Ready),
+                    "{status:?}"
+                );
+                break;
+            }
+            PushEvent::InstallProgress { step, state, line } => {
+                println!("{step:?} {state:?} {}", line.unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+
+    let create = CommandBody::CreateProject {
+        parent: games,
+        title: "Moss Knight".to_owned(),
+    };
+    let ReplyResult::Ok(ReplyBody::Created { project, .. }) = client.command(create).await else {
+        panic!("no new game");
+    };
+    client.subscribe(&project).await;
+    let started = Instant::now();
+    let folder = loop {
+        if let PushEvent::WebBuild { build, .. } = client.slow_push().await {
+            match build {
+                WebBuild::Ready { folder } => break folder,
+                WebBuild::Failed { reason } => panic!("{reason}"),
+                WebBuild::Building { line } => println!("{}", line.unwrap_or_default()),
+            }
+        }
+    };
+    let page = std::fs::read_to_string(folder.join("index.html")).unwrap();
+    assert!(page.contains("<title>Moss Knight</title>"));
+    let module = std::fs::read(folder.join("game_bg.wasm")).unwrap();
+    println!(
+        "web build: {} bytes of wasm in {} s",
+        module.len(),
+        started.elapsed().as_secs()
+    );
+    assert!(module.len() < 60_000_000);
+    // A published game must not hold the folder names of its author.
+    let path = work.to_string_lossy();
+    let leaks = module
+        .windows(path.len())
+        .any(|part| part == path.as_bytes());
+    assert!(!leaks, "the export holds {path}");
 }

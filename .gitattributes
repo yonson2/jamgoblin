@@ -1,3 +1,5 @@
+templates/** text=auto eol=lf
+templates/**/*.bat text eol=crlf
 *.md text eol=lf
 *.toml text eol=lf
 *.json text eol=lf
@@ -11,3 +13,4 @@ art-src/**/*.fbx filter=lfs diff=lfs merge=lfs -text
 *.cmd text eol=crlf
 fixtures/_bin/claude text eol=lf
 *.ttf binary
+*.otf binary

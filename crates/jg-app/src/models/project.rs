@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use jg_protocol::WebBuild;
 use jg_protocol::jg_domain::asset::{
     AssetEntry, Badge, BlockerReason, artwork_asset, export_blockers,
 };
@@ -85,6 +86,8 @@ pub struct ProjectModel {
     pub snapshot: ProjectSnapshot,
     pub runs: Vec<RunModel>,
     pub chat: Option<ChatModel>,
+    /// `None`: there is no build of the current `main`. `AppState::build_web` makes one.
+    pub web_build: Option<WebBuild>,
 }
 
 impl ProjectModel {
@@ -98,6 +101,7 @@ impl ProjectModel {
             },
             runs: Vec::new(),
             chat: None,
+            web_build: None,
         };
         model.apply_snapshot(snapshot);
         model

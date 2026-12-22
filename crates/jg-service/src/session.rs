@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use interprocess::local_socket::tokio::Stream;
 use jg_domain::common::ProjectId;
+use jg_domain::project::Target;
 use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, PROTOCOL_VERSION, PushEvent, ReplyBody, ReplyResult,
@@ -16,6 +17,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::Service;
+use crate::builds;
 use crate::projects::{LoadedProject, rejected};
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
@@ -137,6 +139,23 @@ impl Session {
     async fn handle(&mut self, body: CommandBody) -> ReplyResult {
         match body {
             CommandBody::OpenProject { path } => self.service.projects.open(path).await,
+            CommandBody::CreateProject { parent, title } => {
+                let reply = self.service.projects.create(parent, title).await;
+                if let ReplyResult::Ok(ReplyBody::Created { project, .. }) = &reply
+                    && let Some(project) = self.service.projects.get(project)
+                {
+                    // With no toolchain yet, the director starts the build later.
+                    let _ = builds::start_web_build(&self.service, &project);
+                }
+                reply
+            }
+            CommandBody::Export { project, target } => match self.project(&project) {
+                Ok(loaded) if target == Target::Web => {
+                    builds::start_web_build(&self.service, &loaded)
+                }
+                Ok(_) => rejected("Jam Goblin can only build for the web for now"),
+                Err(rejected) => rejected,
+            },
             CommandBody::Subscribe { project } => match self.project(&project) {
                 Ok(loaded) => self.subscribe(loaded).await,
                 Err(rejected) => rejected,
@@ -209,6 +228,11 @@ impl Session {
         {
             return rejected("the connection is closed");
         }
+        if let Some(build) = project.web_build()
+            && self.out.send(ServiceMessage::Push(build)).await.is_err()
+        {
+            return rejected("the connection is closed");
+        }
         project.start_replay();
         let forwarder = tokio::spawn(forward(Arc::clone(&project), events, self.out.clone()));
         self.forwarders.insert(project.id.clone(), forwarder);
@@ -231,6 +255,11 @@ async fn forward(
                     project = project.id.as_str(),
                     "client lagged; sending a snapshot"
                 );
+                if let Some(build) = project.web_build()
+                    && out.send(ServiceMessage::Push(build)).await.is_err()
+                {
+                    return;
+                }
                 project.client_snapshot()
             }
             Err(RecvError::Closed) => return,

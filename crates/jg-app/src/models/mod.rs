@@ -11,13 +11,15 @@ use std::rc::Rc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
-use jg_protocol::{CommandBody, PushEvent, ReplyBody};
+use jg_protocol::jg_domain::project::Target;
+use jg_protocol::{CommandBody, PushEvent, ReplyBody, WebBuild};
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
 use crate::models::project::{NeedsYou, ProjectModel};
 use crate::models::toolchain::ToolchainModel;
 use crate::models::tools::ToolsModel;
+use crate::preview::Preview;
 use crate::service_client::{ClientEvent, DataSource, Failure, ServiceClient, reply_body};
 use crate::views::Screen;
 use crate::words;
@@ -47,6 +49,8 @@ pub struct AppState {
     pub error: Option<ErrorScreen>,
     /// No project to open: the window shows the first-run screen.
     pub first_run: bool,
+    /// `create_project` waits for the service.
+    pub creating: bool,
     pub clock: AnimationClock,
     pub settings: AppSettings,
     /// Where `settings` is saved. `None` in tests.
@@ -55,6 +59,8 @@ pub struct AppState {
     client: Option<ServiceClient>,
     /// The project opened last, until its first snapshot arrives.
     opening: Option<ProjectId>,
+    /// The web server of the last `play`.
+    preview: Option<Preview>,
 }
 
 impl AppState {
@@ -102,12 +108,14 @@ impl AppState {
             notice: None,
             error: None,
             first_run: false,
+            creating: false,
             clock,
             settings,
             config_folder: None,
             source,
             client: None,
             opening: None,
+            preview: None,
         }
     }
 
@@ -162,7 +170,13 @@ impl AppState {
     pub fn on_event(&mut self, event: ClientEvent, cx: &mut Context<Self>) {
         match event {
             ClientEvent::Connected => self.connection = Connection::Connected,
-            ClientEvent::Reconnecting => self.connection = Connection::Reconnecting,
+            ClientEvent::Reconnecting => {
+                self.connection = Connection::Reconnecting;
+                // A build stops with its service. A new connection sends the state again.
+                if let Some(project) = &self.project {
+                    project.update(cx, |project, _| project.web_build = None);
+                }
+            }
             ClientEvent::Failed(failure) => {
                 self.connection = Connection::Failed(failure);
                 self.error = Some(ErrorScreen::DamagedInstall);
@@ -200,6 +214,9 @@ impl AppState {
             }),
             PushEvent::ReplayRestart { project } => {
                 self.update_project(&project, cx, ProjectModel::restart);
+            }
+            PushEvent::WebBuild { project, build } => {
+                self.update_project(&project, cx, |model| model.web_build = Some(build));
             }
             PushEvent::RuntimeStatus { .. } => self.tools.apply(&push),
             PushEvent::ServiceNotice { text } => self.notice = Some(text),
@@ -256,6 +273,70 @@ impl AppState {
         .detach();
     }
 
+    /// Makes a new game in a new folder inside `parent`, then opens it. The service starts its first
+    /// web build. A failure shows as the notice.
+    pub fn create_project(&mut self, title: String, parent: PathBuf, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone().filter(|_| !self.creating) else {
+            return;
+        };
+        self.creating = true;
+        self.notice = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let created = reply_body(
+                client
+                    .command(CommandBody::CreateProject { parent, title })
+                    .await,
+            );
+            let _ = this.update(cx, |this, cx| {
+                this.creating = false;
+                match created {
+                    Ok(ReplyBody::Created { path, .. }) => this.open(path, cx),
+                    Ok(_) => {}
+                    Err(reason) => this.notice = Some(reason),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Builds the open project's `main` for the web. The state arrives in
+    /// `ProjectModel::web_build`. An error is the service's reason: no build started.
+    pub fn build_web(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.project_command(
+            |project| CommandBody::Export {
+                project,
+                target: Target::Web,
+            },
+            cx,
+        )
+    }
+
+    /// Opens the ready web build in the browser. Does nothing when no build is ready.
+    pub fn play(&mut self, cx: &mut Context<Self>) {
+        let Some(WebBuild::Ready { folder }) = self
+            .project
+            .as_ref()
+            .and_then(|project| project.read(cx).web_build.clone())
+        else {
+            return;
+        };
+        if !self.preview.as_ref().is_some_and(|p| p.serves(&folder)) {
+            match Preview::start(&folder) {
+                Ok(preview) => self.preview = Some(preview),
+                Err(error) => {
+                    self.notice = Some(error.to_string());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+        if let Some(preview) = &self.preview {
+            cx.open_url(&preview.url);
+        }
+    }
+
     /// Selects the studio artwork of the open project (`None` clears it). On success, the new
     /// snapshot shows the change. An error is the service's reason.
     pub fn set_artwork(
@@ -263,26 +344,24 @@ impl AppState {
         artwork: Option<RelPath>,
         cx: &mut Context<Self>,
     ) -> Task<Result<(), String>> {
-        let project = self
-            .project
-            .as_ref()
-            .map(|project| project.read(cx).id.clone());
-        let (Some(client), Some(project)) = (self.client.clone(), project) else {
+        self.project_command(|project| CommandBody::SetArtwork { project, artwork }, cx)
+    }
+
+    /// Sends a command about the open project. An error is the service's reason.
+    fn project_command(
+        &self,
+        body: impl FnOnce(ProjectId) -> CommandBody,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        let Some(project) = &self.project else {
             return Task::ready(Err("no project is open".to_owned()));
         };
-        cx.spawn(async move |_, _| {
-            reply_body(
-                client
-                    .command(CommandBody::SetArtwork { project, artwork })
-                    .await,
-            )
-            .map(|_| ())
-        })
+        self.command(body(project.read(cx).id.clone()), cx)
     }
 
     /// Asks the service to check the toolchain again. The new status arrives as a push.
     pub fn check_toolchain(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        self.toolchain_command(CommandBody::CheckToolchain, cx)
+        self.command(CommandBody::CheckToolchain, cx)
     }
 
     /// Installs every toolchain part that is not ready. On Windows, when the linker is missing,
@@ -296,14 +375,10 @@ impl AppState {
         let body = CommandBody::InstallToolchain {
             accept_build_tools_licence,
         };
-        self.toolchain_command(body, cx)
+        self.command(body, cx)
     }
 
-    fn toolchain_command(
-        &self,
-        body: CommandBody,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), String>> {
+    fn command(&self, body: CommandBody, cx: &mut Context<Self>) -> Task<Result<(), String>> {
         let Some(client) = self.client.clone() else {
             return Task::ready(Err("the service is not connected".to_owned()));
         };

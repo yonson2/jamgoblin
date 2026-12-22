@@ -1,0 +1,40 @@
+# The process pack: the rules, the roles and the starter items of every game.
+# `jamgoblin.toml` records the version that a game uses.
+version = "0.1.0"
+
+# The review points. None yet: reviewers arrive in a later version.
+review_points = []
+
+# What each department makes. A worker gets the line of its task's department.
+[departments]
+producer = "Plans the work, writes the tasks, and brings decisions to the director."
+art = "Makes pictures, sprites, animation and the look of the interface."
+audio = "Makes music, sound effects and voice."
+story = "Writes the story, the dialogue and every text that a player reads."
+code = "Writes the game in Rust and Bevy, with its tests and checks."
+qa = "Plays and reads the work of the other departments, and reports problems."
+
+# The `jg` tools of each role. The service refuses any other call.
+[roles.producer]
+instructions = "roles/producer.md"
+rules = ["rules/work.md", "rules/director.md"]
+tools = [
+    "create_task",
+    "update_task",
+    "close_task",
+    "propose_decision",
+    "request_director",
+    "report_check",
+]
+
+[roles.worker]
+instructions = "roles/worker.md"
+rules = ["rules/work.md", "rules/director.md", "rules/code.md", "rules/assets.md"]
+tools = [
+    "create_task",
+    "update_task",
+    "close_task",
+    "request_director",
+    "checkpoint",
+    "report_check",
+]

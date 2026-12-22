@@ -1,0 +1,18 @@
+# Jam Goblin keeps the run and chat logs on the branch `jamgoblin/runs`.
+.jamgoblin/runs/
+.jamgoblin/chat/
+.jamgoblin/preview.png
+
+# Keys never go into git.
+.env
+
+# Build output
+game/target/
+game/mobile/**/target/
+game/mobile/android/**/build/
+**/jniLibs/**/*.so
+.gradle/
+.idea/
+.cxx/
+local.properties
+.DS_Store

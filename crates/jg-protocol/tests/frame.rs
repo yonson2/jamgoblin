@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
 use jg_domain::event::{Event, EventLine};
+use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
 use jg_protocol::paths::{Folders, MAX_SOCKET_PATH, pipe_name, service_socket, unix_socket_path};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
-    ReplyResult, ServiceMessage,
+    ReplyResult, ServiceMessage, WebBuild,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -128,6 +129,20 @@ async fn every_client_message_round_trips() {
                 task: TaskId(5),
             },
         },
+        ClientMessage::Command {
+            id: 9,
+            body: CommandBody::CreateProject {
+                parent: PathBuf::from("/games"),
+                title: "Moss Knight".into(),
+            },
+        },
+        ClientMessage::Command {
+            id: 10,
+            body: CommandBody::Export {
+                project: p.clone(),
+                target: Target::Web,
+            },
+        },
     ];
     for message in &clients {
         round_trip(message).await;
@@ -151,6 +166,13 @@ async fn every_service_message_round_trips() {
         ServiceMessage::Reply {
             id: 1,
             result: ReplyResult::Ok(ReplyBody::Opened { project: p.clone() }),
+        },
+        ServiceMessage::Reply {
+            id: 1,
+            result: ReplyResult::Ok(ReplyBody::Created {
+                project: p.clone(),
+                path: PathBuf::from("/games/moss-knight"),
+            }),
         },
         ServiceMessage::Reply {
             id: 2,
@@ -204,6 +226,22 @@ async fn every_service_message_round_trips() {
         }),
         ServiceMessage::Push(PushEvent::ServiceNotice {
             text: "Hello".into(),
+        }),
+        ServiceMessage::Push(PushEvent::WebBuild {
+            project: p.clone(),
+            build: WebBuild::Building { line: None },
+        }),
+        ServiceMessage::Push(PushEvent::WebBuild {
+            project: p.clone(),
+            build: WebBuild::Ready {
+                folder: PathBuf::from("/exports/1"),
+            },
+        }),
+        ServiceMessage::Push(PushEvent::WebBuild {
+            project: p.clone(),
+            build: WebBuild::Failed {
+                reason: "error".into(),
+            },
         }),
         ServiceMessage::Push(PushEvent::ReplayRestart { project: p }),
     ];

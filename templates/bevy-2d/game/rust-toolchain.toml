@@ -1,0 +1,5 @@
+# The Rust version this template was tested with. Jam Goblin installs it.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
