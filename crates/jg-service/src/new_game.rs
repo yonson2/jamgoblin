@@ -26,7 +26,7 @@ pub fn create(parent: &Path, title: &str) -> Result<PathBuf> {
     if !parent.is_absolute() || !parent.is_dir() {
         bail!("{} is not a folder", parent.display());
     }
-    let root = parent.join(folder_name(title));
+    let root = parent.join(slug(title));
     fs::create_dir(&root).map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => {
             anyhow::anyhow!("{} already exists", root.display())
@@ -101,8 +101,8 @@ fn template_rights(asset: &AssetEntry, now: DateTime) -> RightsRecord {
     }
 }
 
-/// `Moss Knight!` gives `moss-knight`.
-fn folder_name(title: &str) -> String {
+/// A file or folder name: `Moss Knight!` gives `moss-knight`.
+pub fn slug(title: &str) -> String {
     let words: Vec<String> = title
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
@@ -124,10 +124,10 @@ mod tests {
 
     #[test]
     fn folder_names_work_on_every_system() {
-        assert_eq!(folder_name("Moss Knight!"), "moss-knight");
-        assert_eq!(folder_name("../a: b?"), "a-b");
-        assert_eq!(folder_name("ドラゴン"), "ドラゴン");
-        assert_eq!(folder_name("!!!"), "game");
+        assert_eq!(slug("Moss Knight!"), "moss-knight");
+        assert_eq!(slug("../a: b?"), "a-b");
+        assert_eq!(slug("ドラゴン"), "ドラゴン");
+        assert_eq!(slug("!!!"), "game");
     }
 
     #[test]

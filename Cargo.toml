@@ -4,6 +4,7 @@ members = [
     "crates/jg-app",
     "crates/jg-domain",
     "crates/jg-engine-bevy",
+    "crates/jg-mcp",
     "crates/jg-protocol",
     "crates/jg-sandbox",
     "crates/jg-service",
@@ -37,6 +38,7 @@ notify = "9.0"
 notify-debouncer-full = "0.8"
 percent-encoding = "2.3"
 regex = "1.13"
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io"] }
 rodio = "0.23"
 rust-embed = "8.11"
 serde = { version = "1.0", features = ["derive"] }

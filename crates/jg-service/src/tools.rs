@@ -1,0 +1,841 @@
+//! The `jg` tools: how an agent changes the game's tasks and decisions. An agent never writes these
+//! files itself. Each call is checked here, then the service writes the file in the main checkout.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use jg_domain::common::{Date, DecisionId, Entry, ItemRef, RelPath, TaskId};
+use jg_domain::decision::{
+    Decision, DecisionKind, DecisionOption, DecisionStatus, parse_decision, write_decision,
+};
+use jg_domain::event::Role;
+use jg_domain::snapshot::ProjectSnapshot;
+use jg_domain::task::{Department, Task, TaskStatus, waits_for_itself, write_task};
+use jg_protocol::{ReplyBody, ReplyResult, Tool};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use time::OffsetDateTime;
+use tokio::sync::mpsc;
+
+use crate::git::Repo;
+use crate::new_game::slug;
+use crate::projects::{LoadedProject, rejected};
+use crate::recorder::Secrets;
+
+const MAX_TITLE: usize = 80;
+const LOG: &str = "## Work log";
+
+/// The run that a tool call acts for. A call can only touch this run's project and task.
+pub struct Run {
+    pub project: Arc<LoadedProject>,
+    pub role: Role,
+    /// A worker's task.
+    pub task: Option<TaskId>,
+    /// A worker's work folder.
+    pub work_folder: Option<PathBuf>,
+    pub secrets: Arc<Secrets>,
+    pub requests: mpsc::UnboundedSender<Request>,
+}
+
+/// What the owner of the run must act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// The run pauses until the director allows or denies one path.
+    WriteAccess { path: RelPath, reason: String },
+    /// The run needs a decision, so its task waits.
+    Question { text: String },
+    /// The worker is finished. The service's own check decides if the work goes into the game.
+    TaskClosed,
+}
+
+/// The tools of a role, with their JSON schemas.
+#[expect(clippy::too_many_lines, reason = "a table of tools")]
+pub fn list(role: Role) -> Vec<Tool> {
+    let text = |about: &str| json!({ "type": "string", "description": about });
+    let departments = json!({
+        "type": "string",
+        "enum": ["producer", "art", "audio", "story", "code", "qa"],
+    });
+    let depends_on = json!({
+        "type": "array",
+        "items": { "type": "string", "pattern": "^(task|decision):[0-9]{4,}$" },
+        "description": "What must be finished first, for example \"task:0002\" or \"decision:0001\"",
+    });
+    let task = text("The task number, for example \"0002\"");
+    let title = text("At most 80 characters");
+    let body = text("Markdown with the sections Goal and Check");
+    let milestone = text("For example \"First playable\"");
+
+    let create_task = tool(
+        "create_task",
+        "Makes a task. A task is one change that one worker can finish in one session.",
+        &["title", "department", "milestone", "body"],
+        &json!({
+            "title": title, "department": departments, "milestone": milestone, "body": body,
+            "depends_on": depends_on,
+        }),
+    );
+    match role {
+        Role::Producer => vec![
+            create_task,
+            tool(
+                "update_task",
+                "Changes a task that no worker has started. Give only the fields that change.",
+                &["task"],
+                &json!({
+                    "task": task, "title": title, "department": departments,
+                    "milestone": milestone, "body": body, "depends_on": depends_on,
+                }),
+            ),
+            tool(
+                "close_task",
+                "Closes a task that is not needed any more.",
+                &["task", "reason"],
+                &json!({ "task": task, "reason": text("Why it is not needed") }),
+            ),
+            tool(
+                "propose_decision",
+                "Asks the director to choose. With `decision`, it replaces a question that still \
+                 waits. Only the director can decide.",
+                &["title", "kind", "context", "options"],
+                &json!({
+                    "decision": text("The number of a waiting decision, for example \"0001\""),
+                    "title": title,
+                    "kind": { "type": "string", "enum": ["taste", "scope", "money", "shipping"] },
+                    "context": text("Markdown: what the choice changes, in plain words"),
+                    "options": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 4,
+                        "items": {
+                            "type": "object",
+                            "required": ["label", "description"],
+                            "additionalProperties": false,
+                            "properties": {
+                                "label": text("A few words"),
+                                "description": text("What it means and what it costs"),
+                            },
+                        },
+                    },
+                    "recommendation": text("The label of the option that you recommend"),
+                }),
+            ),
+        ],
+        Role::Worker => vec![
+            create_task,
+            tool(
+                "update_task",
+                "Writes a note in your task: what you did, what you chose and why, what you did \
+                 not check.",
+                &["note"],
+                &json!({ "note": text("Markdown") }),
+            ),
+            tool(
+                "checkpoint",
+                "Saves your work so far. Call it when a part works.",
+                &["message"],
+                &json!({ "message": text("What changed, in one line") }),
+            ),
+            tool(
+                "report_check",
+                "Writes the result of one check in your task.",
+                &["check", "passed"],
+                &json!({
+                    "check": text("What you checked, and how"),
+                    "passed": { "type": "boolean" },
+                    "output": text("The part of the output that shows the failure"),
+                }),
+            ),
+            tool(
+                "request_director",
+                "Asks for something that you cannot do or decide. `write_access` asks for one path \
+                 outside your folder, and your session stops until the answer. `question` asks for \
+                 a decision: stop the part that depends on it.",
+                &["kind", "reason"],
+                &json!({
+                    "kind": { "type": "string", "enum": ["question", "write_access"] },
+                    "reason": text("What you need and why, in plain words"),
+                    "path": text("write_access: the full path"),
+                }),
+            ),
+            tool(
+                "close_task",
+                "Says that your task is done. Jam Goblin then runs its own check.",
+                &["summary"],
+                &json!({ "summary": text("What the player or the director gets") }),
+            ),
+        ],
+        Role::Reviewer => Vec::new(),
+    }
+}
+
+fn tool(name: &str, description: &str, required: &[&str], properties: &Value) -> Tool {
+    Tool {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "required": required,
+            "additionalProperties": false,
+            "properties": properties,
+        }),
+    }
+}
+
+/// Runs one call (blocking). A refusal tells the agent what to do.
+pub fn call(run: &Run, tool: &str, args: Value) -> ReplyResult {
+    let result = match (run.role, tool) {
+        (Role::Producer | Role::Worker, "create_task") => run.create_task(args),
+        (Role::Producer, "update_task") => run.change_task(args),
+        (Role::Producer, "close_task") => run.drop_task(args),
+        (Role::Producer, "propose_decision") => run.propose_decision(args),
+        (Role::Worker, "update_task") => run.note(args),
+        (Role::Worker, "checkpoint") => run.checkpoint(args),
+        (Role::Worker, "report_check") => run.report_check(args),
+        (Role::Worker, "request_director") => run.request_director(args),
+        (Role::Worker, "close_task") => run.finish_task(args),
+        _ => Err(format!("there is no tool \"{tool}\" for this role")),
+    };
+    match result {
+        Ok(text) => ReplyResult::Ok(ReplyBody::Text { text }),
+        Err(reason) => rejected(reason),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateTask {
+    title: String,
+    department: Department,
+    milestone: String,
+    body: String,
+    #[serde(default)]
+    depends_on: Vec<ItemRef>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeTask {
+    task: TaskId,
+    title: Option<String>,
+    department: Option<Department>,
+    milestone: Option<String>,
+    body: Option<String>,
+    depends_on: Option<Vec<ItemRef>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DropTask {
+    task: TaskId,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProposeDecision {
+    decision: Option<DecisionId>,
+    title: String,
+    kind: DecisionKind,
+    context: String,
+    options: Vec<DecisionOption>,
+    recommendation: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Note {
+    note: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReportCheck {
+    check: String,
+    passed: bool,
+    output: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequestDirector {
+    kind: RequestKind,
+    reason: String,
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RequestKind {
+    Question,
+    WriteAccess,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FinishTask {
+    summary: String,
+}
+
+type Answer = Result<String, String>;
+
+impl Run {
+    /// Removes keys from every text, then reads the arguments: these files go into git.
+    fn args<T: DeserializeOwned>(&self, mut args: Value) -> Result<T, String> {
+        self.secrets.scrub_value(&mut args);
+        serde_json::from_value(args).map_err(|error| format!("the arguments are wrong: {error}"))
+    }
+
+    fn create_task(&self, args: Value) -> Answer {
+        let args: CreateTask = self.args(args)?;
+        let title = one_line("title", &args.title)?;
+        let milestone = one_line("milestone", &args.milestone)?;
+        let today = today();
+        self.project.write_item(|snapshot| {
+            exist(&args.depends_on, snapshot)?;
+            let id = TaskId(next_number(&snapshot.tasks));
+            let task = Task {
+                id,
+                title,
+                status: TaskStatus::Open,
+                department: args.department,
+                milestone,
+                depends_on: args.depends_on,
+                reviews: Vec::new(),
+                created: today,
+                updated: today,
+                body: markdown(&args.body),
+            };
+            let path = format!(".jamgoblin/tasks/{id}-{}.md", slug(&task.title));
+            let answer = format!("Made task {id}, \"{}\".", task.title);
+            Ok((RelPath::new(path), write_task(&task), answer))
+        })
+    }
+
+    fn change_task(&self, args: Value) -> Answer {
+        let args: ChangeTask = self.args(args)?;
+        self.edit_task(args.task, |task, snapshot| {
+            if task.status != TaskStatus::Open {
+                return Err(format!(
+                    "task {} is {}: make a new task for more work",
+                    task.id,
+                    task.status.as_str()
+                ));
+            }
+            if let Some(title) = &args.title {
+                task.title = one_line("title", title)?;
+            }
+            if let Some(milestone) = &args.milestone {
+                task.milestone = one_line("milestone", milestone)?;
+            }
+            if let Some(department) = args.department {
+                task.department = department;
+            }
+            if let Some(body) = &args.body {
+                task.body = markdown(body);
+            }
+            if let Some(depends_on) = args.depends_on {
+                exist(&depends_on, snapshot)?;
+                if waits_for_itself(task.id, &depends_on, &snapshot.tasks) {
+                    return Err(format!("then task {} waits for itself", task.id));
+                }
+                task.depends_on = depends_on;
+            }
+            Ok(format!("Changed task {}.", task.id))
+        })
+    }
+
+    fn drop_task(&self, args: Value) -> Answer {
+        let args: DropTask = self.args(args)?;
+        self.edit_task(args.task, |task, _| {
+            if task.status != TaskStatus::Open {
+                return Err(format!("task {} is {}", task.id, task.status.as_str()));
+            }
+            log(
+                &mut task.body,
+                &format!("Closed, not needed: {}", args.reason),
+            );
+            task.status = TaskStatus::Done;
+            Ok(format!("Closed task {}.", task.id))
+        })
+    }
+
+    fn propose_decision(&self, args: Value) -> Answer {
+        let args: ProposeDecision = self.args(args)?;
+        let title = one_line("title", &args.title)?;
+        if !(2..=4).contains(&args.options.len()) {
+            return Err("give two to four options".to_owned());
+        }
+        for (index, option) in args.options.iter().enumerate() {
+            one_line("option label", &option.label)?;
+            if args.options[..index]
+                .iter()
+                .any(|o| o.label == option.label)
+            {
+                return Err(format!("two options have the label \"{}\"", option.label));
+            }
+        }
+        self.project.write_item(|snapshot| {
+            let (id, path) = match args.decision {
+                None => {
+                    let id = DecisionId(next_number(&snapshot.decisions));
+                    let path = format!(".jamgoblin/decisions/{id}-{}.md", slug(&title));
+                    (id, RelPath::new(path))
+                }
+                Some(id) => {
+                    let (path, decision) = find(&snapshot.decisions, |decision| decision.id == id)
+                        .ok_or_else(|| format!("there is no decision {id}"))?;
+                    if decision.status() == DecisionStatus::Decided {
+                        return Err(format!("the director already decided {id}"));
+                    }
+                    (id, path.clone())
+                }
+            };
+            let text = write_decision(&Decision {
+                id,
+                title,
+                kind: args.kind,
+                options: args.options,
+                recommendation: args.recommendation,
+                decided_at: None,
+                choice: None,
+                body: format!("## Context\n\n{}", markdown(&args.context)),
+            });
+            // The parser holds the rules for a decision, for example a recommendation that exists.
+            parse_decision(&path, &text).map_err(|failure| failure.problem)?;
+            Ok((path, text, format!("Asked the director: decision {id}.")))
+        })
+    }
+
+    fn note(&self, args: Value) -> Answer {
+        let args: Note = self.args(args)?;
+        self.log_in_task(&args.note)?;
+        Ok("Written in the task.".to_owned())
+    }
+
+    fn report_check(&self, args: Value) -> Answer {
+        let args: ReportCheck = self.args(args)?;
+        let result = if args.passed { "passed" } else { "failed" };
+        let mut line = format!("Check {result}: {}", args.check);
+        if let Some(output) = args.output {
+            let _ = write!(line, "\n\n```\n{}\n```", output.replace("```", "'''"));
+        }
+        self.log_in_task(&line)?;
+        Ok("Written in the task.".to_owned())
+    }
+
+    fn checkpoint(&self, args: Value) -> Answer {
+        let args: Checkpoint = self.args(args)?;
+        let folder = self.work_folder.as_ref().ok_or("there is no work folder")?;
+        let saved = Repo::open(&self.project.root)
+            .and_then(|repo| repo.work_folder(folder))
+            .and_then(|git| git.checkpoint(args.message.trim()))
+            .map_err(|error| format!("cannot save: {error:#}"))?;
+        Ok(match saved {
+            Some(_) => "Saved.".to_owned(),
+            None => "Nothing changed since the last checkpoint.".to_owned(),
+        })
+    }
+
+    fn request_director(&self, args: Value) -> Answer {
+        let args: RequestDirector = self.args(args)?;
+        let reason = args.reason.trim().to_owned();
+        if reason.is_empty() {
+            return Err("say what you need and why".to_owned());
+        }
+        let (request, answer) = match args.kind {
+            RequestKind::Question => (
+                Request::Question { text: reason },
+                "Asked. Do not guess the answer: stop the part that depends on it.",
+            ),
+            RequestKind::WriteAccess => {
+                let path = args.path.ok_or("`write_access` needs a path")?;
+                if !std::path::Path::new(&path).is_absolute() {
+                    return Err("give the full path".to_owned());
+                }
+                let path = RelPath::new(path);
+                (
+                    Request::WriteAccess { path, reason },
+                    "Asked. Your session stops now, and starts again with the answer.",
+                )
+            }
+        };
+        self.send(request)?;
+        Ok(answer.to_owned())
+    }
+
+    fn finish_task(&self, args: Value) -> Answer {
+        let args: FinishTask = self.args(args)?;
+        self.log_in_task(&format!("Done: {}", args.summary))?;
+        self.send(Request::TaskClosed)?;
+        Ok("Closed. End your turn: Jam Goblin checks the work now.".to_owned())
+    }
+
+    fn send(&self, request: Request) -> Result<(), String> {
+        self.requests
+            .send(request)
+            .map_err(|_| "the run has ended".to_owned())
+    }
+
+    fn log_in_task(&self, text: &str) -> Answer {
+        let id = self.task.ok_or("this run has no task")?;
+        self.edit_task(id, |task, _| {
+            log(&mut task.body, text);
+            Ok(String::new())
+        })
+    }
+
+    fn edit_task(
+        &self,
+        id: TaskId,
+        edit: impl FnOnce(&mut Task, &ProjectSnapshot) -> Answer,
+    ) -> Answer {
+        self.project.write_item(|snapshot| {
+            let (path, task) = find(&snapshot.tasks, |task| task.id == id)
+                .ok_or_else(|| format!("there is no task {id}"))?;
+            let mut task = task.clone();
+            let answer = edit(&mut task, snapshot)?;
+            task.updated = today();
+            Ok((path.clone(), write_task(&task), answer))
+        })
+    }
+}
+
+fn today() -> Date {
+    OffsetDateTime::now_utc().date()
+}
+
+fn find<T>(entries: &[Entry<T>], is_it: impl Fn(&T) -> bool) -> Option<(&RelPath, &T)> {
+    entries
+        .iter()
+        .find_map(|entry| Some((&entry.path, entry.ok().filter(|item| is_it(item))?)))
+}
+
+/// One more than the highest number in a file name, so a broken file keeps its number.
+fn next_number<T>(entries: &[Entry<T>]) -> u32 {
+    let number = |entry: &Entry<T>| {
+        entry
+            .path
+            .file_name()
+            .split('-')
+            .next()?
+            .parse::<u32>()
+            .ok()
+    };
+    entries.iter().filter_map(number).max().unwrap_or(0) + 1
+}
+
+fn exist(items: &[ItemRef], snapshot: &ProjectSnapshot) -> Result<(), String> {
+    for item in items {
+        let exists = match *item {
+            ItemRef::Task(id) => find(&snapshot.tasks, |task| task.id == id).is_some(),
+            ItemRef::Decision(id) => {
+                find(&snapshot.decisions, |decision| decision.id == id).is_some()
+            }
+        };
+        if !exists {
+            return Err(format!("{item} does not exist"));
+        }
+    }
+    Ok(())
+}
+
+fn one_line(field: &str, text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains('\n') || text.chars().count() > MAX_TITLE {
+        return Err(format!(
+            "the {field} must be one line of 1 to {MAX_TITLE} characters"
+        ));
+    }
+    Ok(text.to_owned())
+}
+
+/// Ends with one newline.
+fn markdown(text: &str) -> String {
+    format!("{}\n", text.trim())
+}
+
+/// Adds one entry to the log at the end of a task.
+fn log(body: &mut String, text: &str) {
+    if !body.contains(LOG) {
+        *body = format!("{}\n\n{LOG}\n", body.trim_end());
+    }
+    let text = text.trim().replace('\n', "\n  ");
+    let _ = write!(body, "\n- {text}\n");
+}
+
+#[cfg(test)]
+pub mod tests {
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::projects::Projects;
+
+    pub struct Rig {
+        _home: TempDir,
+        pub run: Run,
+        pub requests: mpsc::UnboundedReceiver<Request>,
+    }
+
+    /// A run in a new game. A worker gets task 0001.
+    pub async fn rig(role: Role) -> Rig {
+        let home = tempfile::tempdir().unwrap();
+        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let projects = Projects::new(None, home.path().join("data"));
+        let ReplyResult::Ok(ReplyBody::Opened { project }) = projects.open(root).await else {
+            panic!("the game did not open");
+        };
+        let (requests, received) = mpsc::unbounded_channel();
+        let mut run = Run {
+            project: projects.get(&project).unwrap(),
+            role: Role::Producer,
+            task: None,
+            work_folder: None,
+            secrets: Arc::new(Secrets::new(["pixellab-0123456789".to_owned()])),
+            requests,
+        };
+        if role == Role::Worker {
+            ok(
+                &run,
+                "create_task",
+                json_task("Core loop", &["decision:0001"]),
+            );
+            run.role = role;
+            run.task = Some(TaskId(1));
+            let folder = home.path().join("data/work");
+            std::fs::create_dir_all(home.path().join("data")).unwrap();
+            let repo = Repo::open(&run.project.root).unwrap();
+            let git = repo.work_folder(&folder).unwrap();
+            git.start_task("task/0001-r-1").unwrap();
+            run.work_folder = Some(folder);
+        }
+        Rig {
+            _home: home,
+            run,
+            requests: received,
+        }
+    }
+
+    fn json_task(title: &str, depends_on: &[&str]) -> Value {
+        json!({
+            "title": title, "department": "code", "milestone": "First playable",
+            "body": "## Goal\n\nThe knight jumps.", "depends_on": depends_on,
+        })
+    }
+
+    fn ok(run: &Run, tool: &str, args: Value) -> String {
+        match call(run, tool, args) {
+            ReplyResult::Ok(ReplyBody::Text { text }) => text,
+            other => panic!("{tool}: {other:?}"),
+        }
+    }
+
+    fn refused(run: &Run, tool: &str, args: Value) -> String {
+        match call(run, tool, args) {
+            ReplyResult::Rejected { reason } => reason,
+            other => panic!("{tool}: {other:?}"),
+        }
+    }
+
+    fn task(run: &Run, id: u32) -> Task {
+        let snapshot = run.project.full_snapshot();
+        assert_eq!(snapshot.checks, []);
+        let (_, task) = find(&snapshot.tasks, |task| task.id == TaskId(id)).unwrap();
+        task.clone()
+    }
+
+    #[tokio::test]
+    async fn the_producer_plans_the_work() {
+        let rig = rig(Role::Producer).await;
+        let run = &rig.run;
+        let answer = ok(
+            run,
+            "create_task",
+            json_task("Core loop", &["decision:0001"]),
+        );
+        assert_eq!(answer, "Made task 0001, \"Core loop\".");
+        ok(
+            run,
+            "create_task",
+            json_task("Title screen", &["task:0001"]),
+        );
+        let file = run
+            .project
+            .root
+            .join(".jamgoblin/tasks/0002-title-screen.md");
+        assert!(file.is_file());
+
+        let missing = refused(run, "create_task", json_task("Sound", &["task:0009"]));
+        assert_eq!(missing, "task:0009 does not exist");
+        let turn = json!({ "task": "0001", "depends_on": ["task:0002"] });
+        assert!(refused(run, "update_task", turn).contains("waits for itself"));
+        refused(run, "create_task", json_task("two\nlines", &[]));
+        refused(run, "create_task", json!({ "title": "No body" }));
+
+        ok(
+            run,
+            "update_task",
+            json!({ "task": "0002", "title": "Titles", "department": "art" }),
+        );
+        let changed = task(run, 2);
+        assert_eq!(
+            (changed.title.as_str(), changed.department),
+            ("Titles", Department::Art)
+        );
+        assert_eq!(changed.body, "## Goal\n\nThe knight jumps.\n");
+
+        ok(
+            run,
+            "close_task",
+            json!({ "task": "0002", "reason": "The game has no titles" }),
+        );
+        assert_eq!(task(run, 2).status, TaskStatus::Done);
+        assert!(refused(run, "update_task", json!({ "task": "0002" })).contains("is done"));
+        for tool in ["checkpoint", "request_director", "decide"] {
+            assert!(refused(run, tool, json!({})).contains("no tool"));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_director_decides() {
+        let rig = rig(Role::Producer).await;
+        let run = &rig.run;
+        let ask = |options: &[&str], recommendation: &str| {
+            let options: Vec<Value> = options
+                .iter()
+                .map(|label| json!({ "label": label, "description": "One week of work" }))
+                .collect();
+            json!({
+                "decision": "0001", "title": "The game", "kind": "taste",
+                "context": "A knight made of moss climbs a tower.",
+                "options": options, "recommendation": recommendation,
+            })
+        };
+        ok(
+            run,
+            "propose_decision",
+            ask(&["Make it", "Change it"], "Make it"),
+        );
+        let snapshot = run.project.full_snapshot();
+        assert_eq!(snapshot.decisions.len(), 1);
+        let decision = snapshot.decisions[0].ok().unwrap();
+        assert_eq!(decision.status(), DecisionStatus::Waiting);
+        assert_eq!(decision.options.len(), 2);
+
+        refused(run, "propose_decision", ask(&["Make it"], "Make it"));
+        refused(run, "propose_decision", ask(&["A", "A"], "A"));
+        refused(run, "propose_decision", ask(&["A", "B"], "C"));
+        let mut chosen = ask(&["A", "B"], "A");
+        chosen["choice"] = json!("A");
+        assert!(refused(run, "propose_decision", chosen).contains("choice"));
+
+        let (path, decision) = find(&snapshot.decisions, |_| true).unwrap();
+        let decided = Decision {
+            choice: Some("Make it".into()),
+            decided_at: Some(OffsetDateTime::UNIX_EPOCH),
+            ..decision.clone()
+        };
+        jg_store::write_file(&run.project.root, path, &write_decision(&decided)).unwrap();
+        let late = refused(run, "propose_decision", ask(&["A", "B"], "A"));
+        assert!(late.contains("already decided"), "{late}");
+    }
+
+    #[tokio::test]
+    async fn a_worker_works_only_on_its_task() {
+        let mut rig = rig(Role::Worker).await;
+        let run = &rig.run;
+        let folder = run.work_folder.clone().unwrap();
+        std::fs::write(folder.join("game/notes.txt"), "It jumps").unwrap();
+        assert_eq!(
+            ok(run, "checkpoint", json!({ "message": "Jump" })),
+            "Saved."
+        );
+        let again = ok(run, "checkpoint", json!({ "message": "Jump" }));
+        assert!(again.starts_with("Nothing changed"));
+        assert!(!run.project.root.join("game/notes.txt").exists());
+
+        ok(
+            run,
+            "update_task",
+            json!({ "note": "Used pixellab-0123456789\nfor the knight" }),
+        );
+        let failed = json!({ "check": "cargo test", "passed": false, "output": "1 failed" });
+        ok(run, "report_check", failed);
+        refused(
+            run,
+            "update_task",
+            json!({ "task": "0001", "title": "Mine" }),
+        );
+        refused(run, "propose_decision", json!({}));
+
+        let need = json!({ "kind": "write_access", "reason": "The font", "path": "/fonts/a.otf" });
+        ok(run, "request_director", need);
+        refused(
+            run,
+            "request_director",
+            json!({ "kind": "write_access", "reason": "x" }),
+        );
+        refused(
+            run,
+            "request_director",
+            json!({ "kind": "question", "reason": " " }),
+        );
+        ok(
+            run,
+            "request_director",
+            json!({ "kind": "question", "reason": "How high?" }),
+        );
+        ok(run, "close_task", json!({ "summary": "The knight jumps" }));
+
+        let done = task(run, 1);
+        assert_eq!(
+            done.status,
+            TaskStatus::Open,
+            "the service closes it after the merge"
+        );
+        assert_eq!(
+            done.body,
+            "## Goal\n\nThe knight jumps.\n\n## Work log\n\n- Used [removed]\n  for the knight\n\n\
+             - Check failed: cargo test\n  \n  ```\n  1 failed\n  ```\n\n- Done: The knight jumps\n"
+        );
+        let access = Request::WriteAccess {
+            path: RelPath::new("/fonts/a.otf"),
+            reason: "The font".into(),
+        };
+        let question = Request::Question {
+            text: "How high?".into(),
+        };
+        for expected in [access, question, Request::TaskClosed] {
+            assert_eq!(rig.requests.try_recv(), Ok(expected));
+        }
+    }
+
+    /// The pack tells the agents about the tools, and the service has them.
+    #[test]
+    fn the_process_pack_names_the_same_tools() {
+        let pack = include_str!("../../../templates/process/pack.toml");
+        for role in [Role::Producer, Role::Worker] {
+            let section = format!("[roles.{}]", role.as_str());
+            let (_, section) = pack.split_once(&section).unwrap();
+            let (_, tools) = section.split_once("tools = [").unwrap();
+            let (tools, _) = tools.split_once(']').unwrap();
+            let mut named: Vec<&str> = tools
+                .split(',')
+                .map(|tool| tool.trim().trim_matches('"'))
+                .filter(|tool| !tool.is_empty())
+                .collect();
+            named.sort_unstable();
+            let mut tools: Vec<String> = list(role).into_iter().map(|tool| tool.name).collect();
+            tools.sort_unstable();
+            assert_eq!(named, tools, "{role}");
+        }
+    }
+}

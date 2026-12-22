@@ -30,6 +30,7 @@ For a feature that crosses this split, Claude supplies the state, events, action
 | `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
 | `jg-engine-bevy` | library | The Bevy engine: makes a game from `templates/bevy-2d`, checks it, replays it, takes a screenshot, exports it for the web. Every cargo command runs in the run sandbox. |
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
+| `jg-mcp` | binary `jamgoblin-mcp` | Gives an agent CLI the `jg` tools over stdio (MCP). Forwards each call to the socket of its run. |
 | `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
 | `jg-sandbox` | library | The run sandbox: Seatbelt on macOS, bubblewrap on Linux, a job object on Windows. The only crate with `unsafe`: each block has `#[allow(unsafe_code)]` and a `SAFETY` comment. |
 
@@ -76,6 +77,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Files in `templates/` are MIT-0, with no GPL header. `jg-engine-bevy` embeds them.
 - Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
+- Agents (`agent_socket.rs`, `tools.rs`): each run has its own socket and random session token, and that socket takes only the `jg` tools. The run sandbox denies the service's socket. `jamgoblin-mcp` reads `JAMGOBLIN_SESSION_SOCKET` and `JAMGOBLIN_SESSION_TOKEN`, which the driver sets.
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
 ## GPUI source

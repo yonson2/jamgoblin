@@ -12,6 +12,7 @@ use jg_domain::event::EventLine;
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use toolchain::{InstallStep, StepState, ToolchainStatus};
 
 /// 1 from M2: `Hello` carries a token.
@@ -101,6 +102,14 @@ pub enum CommandBody {
     InstallToolchain {
         accept_build_tools_licence: bool,
     },
+    /// The tools of the run's role. The reply is `Tools`. Only an agent's own socket takes this
+    /// and `JgCall`, and it takes nothing else.
+    JgTools,
+    /// Calls one tool for the run. The reply is `Text`.
+    JgCall {
+        tool: String,
+        args: Value,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -142,6 +151,12 @@ pub enum ReplyBody {
     },
     LogLines {
         lines: Vec<EventLine>,
+    },
+    Tools {
+        tools: Vec<Tool>,
+    },
+    Text {
+        text: String,
     },
     /// Every chunk of one file carries the same `content_hash`. If it changes, the client starts again.
     BlobChunk {
@@ -193,6 +208,15 @@ pub enum PushEvent {
         state: StepState,
         line: Option<String>,
     },
+}
+
+/// One `jg` tool, as an agent sees it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    /// JSON Schema.
+    pub input_schema: Value,
 }
 
 /// The web build of a project's `main`.

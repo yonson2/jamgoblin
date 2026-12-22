@@ -9,7 +9,7 @@ use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
 use jg_protocol::paths::{Folders, MAX_SOCKET_PATH, pipe_name, service_socket, unix_socket_path};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
-    ReplyResult, ServiceMessage, WebBuild,
+    ReplyResult, ServiceMessage, Tool, WebBuild,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -143,6 +143,17 @@ async fn every_client_message_round_trips() {
                 target: Target::Web,
             },
         },
+        ClientMessage::Command {
+            id: 11,
+            body: CommandBody::JgTools,
+        },
+        ClientMessage::Command {
+            id: 12,
+            body: CommandBody::JgCall {
+                tool: "checkpoint".into(),
+                args: serde_json::json!({ "message": "It jumps" }),
+            },
+        },
     ];
     for message in &clients {
         round_trip(message).await;
@@ -150,6 +161,7 @@ async fn every_client_message_round_trips() {
 }
 
 #[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one of each message")]
 async fn every_service_message_round_trips() {
     let p = project();
     let date = jg_domain::common::parse_date("2026-12-16").unwrap();
@@ -186,6 +198,22 @@ async fn every_service_message_round_trips() {
                 bytes: vec![0, 1, 2, 255],
                 total_len: 4,
                 content_hash: ContentHash::of(&[0, 1, 2, 255]),
+            }),
+        },
+        ServiceMessage::Reply {
+            id: 12,
+            result: ReplyResult::Ok(ReplyBody::Tools {
+                tools: vec![Tool {
+                    name: "checkpoint".into(),
+                    description: "Saves".into(),
+                    input_schema: serde_json::json!({ "type": "object" }),
+                }],
+            }),
+        },
+        ServiceMessage::Reply {
+            id: 13,
+            result: ReplyResult::Ok(ReplyBody::Text {
+                text: "Saved.".into(),
             }),
         },
         ServiceMessage::Reply {

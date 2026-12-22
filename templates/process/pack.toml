@@ -23,8 +23,6 @@ tools = [
     "update_task",
     "close_task",
     "propose_decision",
-    "request_director",
-    "report_check",
 ]
 
 [roles.worker]

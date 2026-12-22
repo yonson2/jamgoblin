@@ -8,7 +8,7 @@ use std::io;
 
 pub use load::{blob_info, is_build_output, load_project, log_path, read_chunk};
 pub use logs::{append, read_lines};
-pub use write::write_config;
+pub use write::{write_config, write_file};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

@@ -33,6 +33,8 @@ pub struct LoadedProject {
     pub events: broadcast::Sender<PushEvent>,
     /// The service's own writes, which the watcher ignores.
     pub own_writes: OwnWrites,
+    /// Held while the service reads, changes and writes a file of the project.
+    writes: Mutex<()>,
     pub web_folders: WebFolders,
     web_build: Mutex<Option<WebBuild>>,
     replay: Option<f64>,
@@ -152,6 +154,7 @@ impl LoadedProject {
                 .then(|| crate::watch::start(weak.clone(), &root, own_writes.clone()))
                 .flatten(),
             own_writes,
+            writes: Mutex::default(),
             web_folders,
             web_build: Mutex::new(web_build),
             _lock: lock,
@@ -296,8 +299,24 @@ impl LoadedProject {
         }
     }
 
+    /// Changes one task or decision file (blocking). `change` gets the files on disk now, and
+    /// returns the path, the new text and the answer.
+    pub fn write_item(
+        &self,
+        change: impl FnOnce(&ProjectSnapshot) -> Result<(RelPath, String, String), String>,
+    ) -> Result<String, String> {
+        let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        let snapshot = jg_store::load_project(&self.root).map_err(|error| error.to_string())?;
+        let (path, text, answer) = change(&snapshot)?;
+        jg_store::write_file(&self.root, &path, &text)
+            .map_err(|error| format!("cannot write {path}: {error}"))?;
+        self.reload();
+        Ok(answer)
+    }
+
     /// Checks the choice against the files on disk now, writes `jamgoblin.toml`, and reloads.
     fn write_artwork(&self, artwork: Option<RelPath>) -> ReplyResult {
+        let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = match jg_store::load_project(&self.root) {
             Ok(snapshot) => snapshot,
             Err(error) => return store_error(&error),

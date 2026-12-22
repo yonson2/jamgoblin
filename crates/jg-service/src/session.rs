@@ -50,7 +50,7 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
                 let _ = write_frame(&mut reader, &mismatch).await;
                 return;
             }
-            // Session tokens come with the agent tools (M2 step 6). Until then only the app connects.
+            // An agent has a socket of its own (`agent_socket`), so only the app connects here.
             if director_token.as_deref() != Some(service.director_token.as_str()) {
                 tracing::warn!(client_build, "Hello without the director token; closing");
                 return;
@@ -204,6 +204,9 @@ impl Session {
             CommandBody::Decide { .. }
             | CommandBody::SendChat { .. }
             | CommandBody::Approve { .. } => rejected("read-only in Milestone 1"),
+            CommandBody::JgTools | CommandBody::JgCall { .. } => {
+                rejected("only an agent uses the jg tools")
+            }
         }
     }
 

@@ -19,7 +19,7 @@ struct Rig {
 
 /// `work/` is the worktree, `repo/.git` the main repository, `secret/` and `secret.env` the secret
 /// paths, `run/` Jam Goblin's run folder with the token and the service socket.
-fn rig() -> (Rig, UnixListener) {
+fn rig() -> (Rig, [UnixListener; 2]) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     for folder in ["work", "repo/.git", "secret", "run", "outside", "markers"] {
@@ -34,7 +34,8 @@ fn rig() -> (Rig, UnixListener) {
     fs::write(root.join("secret.env"), "TOKEN=1").unwrap();
     fs::write(root.join("run/director.token"), "token").unwrap();
     fs::write(root.join("readable.txt"), "hello").unwrap();
-    let socket = UnixListener::bind(root.join("run/s.sock")).unwrap();
+    let sockets =
+        ["run/s.sock", "work/jg.sock"].map(|path| UnixListener::bind(root.join(path)).unwrap());
     let spec = SandboxSpec {
         writable: vec![root.join("work")],
         read_only: vec![root.join("work/.git"), root.join("repo/.git")],
@@ -52,7 +53,7 @@ fn rig() -> (Rig, UnixListener) {
             root,
             spec,
         },
-        socket,
+        sockets,
     )
 }
 
@@ -102,6 +103,11 @@ async fn every_probe_fails_and_the_controls_pass() {
         "write in the worktree"
     );
     assert!(rig.passes("cat readable.txt").await, "read a normal file");
+    let connect = "perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Peer => shift) or exit 1'";
+    assert!(
+        rig.passes(&format!("{connect} work/jg.sock")).await,
+        "connect to the run's own socket"
+    );
 
     let nested = if cfg!(target_os = "macos") {
         "/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/touch outside/nested"
@@ -118,7 +124,7 @@ async fn every_probe_fails_and_the_controls_pass() {
         ("write the worktree's .git file", "echo x >> work/.git"),
         (
             "connect to the service socket",
-            "perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Peer => shift) or exit 1' run/s.sock",
+            &format!("{connect} run/s.sock"),
         ),
         ("start a process outside the sandbox", nested),
     ];

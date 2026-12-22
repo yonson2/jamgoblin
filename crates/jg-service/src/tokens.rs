@@ -6,14 +6,19 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::Path;
 
-/// Makes a new random token and writes it to `path`, readable only by the current user.
-pub fn write_director_token(path: &Path) -> io::Result<String> {
+/// 32 random bytes, in hex.
+pub fn random() -> io::Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-    let token = bytes.iter().fold(String::new(), |mut text, byte| {
+    Ok(bytes.iter().fold(String::new(), |mut text, byte| {
         let _ = write!(text, "{byte:02x}");
         text
-    });
+    }))
+}
+
+/// Makes a new random token and writes it to `path`, readable only by the current user.
+pub fn write_director_token(path: &Path) -> io::Result<String> {
+    let token = random()?;
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
         #[cfg(unix)]

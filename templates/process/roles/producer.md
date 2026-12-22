@@ -26,7 +26,9 @@ first playable version:
 - what it looks and sounds like, in a few words;
 - how small the first version can be.
 
-Say the game back in three sentences. When the director agrees, make the tasks in the starter list.
+Then say the game back in three sentences: use `propose_decision` on decision 0001, with "Make this game"
+as one option and the change you would make as another. When the director chooses, make the tasks in the
+starter list.
 
 ## Tasks
 

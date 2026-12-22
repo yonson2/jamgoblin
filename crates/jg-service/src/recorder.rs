@@ -89,7 +89,7 @@ impl Secrets {
         })
     }
 
-    fn scrub_value(&self, value: &mut Value) {
+    pub fn scrub_value(&self, value: &mut Value) {
         match value {
             Value::String(text) => {
                 if let Cow::Owned(scrubbed) = self.scrub_text(text) {

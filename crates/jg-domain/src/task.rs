@@ -114,6 +114,24 @@ pub fn is_finished(item: ItemRef, tasks: &[Entry<Task>], decisions: &[Entry<Deci
     }
 }
 
+/// True when `task` would wait for itself if it depended on `items`: no worker could ever start it.
+pub fn waits_for_itself(task: TaskId, items: &[ItemRef], tasks: &[Entry<Task>]) -> bool {
+    let mut seen = Vec::new();
+    let mut next = items.to_vec();
+    while let Some(item) = next.pop() {
+        let ItemRef::Task(id) = item else { continue };
+        if id == task {
+            return true;
+        }
+        if !seen.contains(&id) {
+            seen.push(id);
+            let found = tasks.iter().filter_map(Entry::ok).find(|t| t.id == id);
+            next.extend(found.into_iter().flat_map(|task| &task.depends_on));
+        }
+    }
+    false
+}
+
 pub fn board_column(task: &Task, tasks: &[Entry<Task>], decisions: &[Entry<Decision>]) -> Column {
     match task.status {
         TaskStatus::Active => Column::Active,

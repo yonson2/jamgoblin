@@ -327,11 +327,13 @@ For each handoff, identify the model fields, available actions and a fixture or 
 *   **Proposed Changes**:
     - **Director token:** 32 random bytes (hex), written at service start, right after the bind and before the first accept, to `<run folder>/director-<hash of the socket name>.token` with mode 0600 in a 0700 folder (on Windows, an owner-only ACL: not done yet; the file inherits the ACL of the user's profile folder). The service deletes it at exit only if the file still holds its own token. Done in step 1. Fixed in step 2: step 1 wrote the token before the bind, so on Windows a second service that lost the bind replaced the token of the service that served, and the app showed "Reinstall Jam Goblin" (Windows shots job). The app now tries again when a service closes without a reply. The app reads it and sends it in `Hello`. Every command except `JgCall` needs it. On Linux the service calls `prctl(PR_SET_DUMPABLE, 0)` at start (through `jg-sandbox`, the only crate with `unsafe`).
     - **Session tokens:** one per run, random, valid until the run ends. A `JgCall` with a session token acts only on that run's project and task.
+    - **Session tokens done in step 6, with one change** (`agent_socket.rs`): each run has its own socket, in the run's temp folder, and the token opens only that socket. The run sandbox denies the service's socket to agents (step 2), and that stays so: an agent cannot reach the app's commands at all, with any token. The run's socket takes only `JgTools` and `JgCall`. There is no list of tokens to check: one socket, one run, one token. When the run ends, the service drops the socket, and that closes every connection. The probe test checks both sides: the run's own socket works, the service's does not.
 *   **Rationale**: the design's director token.
 
 #### 20. `./crates/jg-mcp/` (Create: binary `jamgoblin-mcp`)
 
 *   **Proposed Changes**: a stdio MCP server built with `rmcp` 3 (features `server`, `macros`, `transport-io`; its licence is checked by `cargo deny`). It reads `JAMGOBLIN_SESSION_TOKEN` and the socket name from its environment, connects to the service with that token, lists the tools, and forwards each call as `JgCall`. It holds no state. From M2 the service copies it into the versioned folder with itself (design).
+    - **Done in step 6.** The environment is `JAMGOBLIN_SESSION_SOCKET` and `JAMGOBLIN_SESSION_TOKEN`. The tool list comes from the service (`JgTools`), so the shim knows no tool. The `macros` feature is not needed. A refusal is a tool error, not a protocol error: the agent reads the reason and can correct its call. The copy into the versioned folder comes with file 27 (step 8).
 *   **Rationale**: the design's MCP shim.
 
 #### 21. `./crates/jg-service/src/tools.rs` (Create)
@@ -343,6 +345,14 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - `report_check` (the agent reports what it checked; the service's own check still decides the merge).
     - `record_review` and `record_asset` come in M3 and M4.
     - The producer gets every tool except `checkpoint`. A worker gets every tool except `propose_decision`; a worker that needs a decision asks the producer through `request_director`.
+    - **Done in step 6**, with these changes and details:
+        - The producer has `create_task`, `update_task`, `close_task` and `propose_decision` only. It talks to the director in the chat, so it needs no `request_director`, and it checks nothing, so it has no `report_check`.
+        - A worker's `update_task` adds a note to its own task and changes nothing else. Its `report_check` writes the result in the work log of the task.
+        - A worker's `close_task` does not set the status. It tells the run's owner, and the service sets the status after the merge (file 28). `write_access` and `question` also go to the run's owner, which writes the ask and pauses the run (files 24 and 29).
+        - A new game has the open decision 0001, "The game", with no options. `propose_decision` with `decision: "0001"` gives it options. Only the director decides, with `Decide`. Step 7 starts a producer turn after `Decide`.
+        - `create_task` and `update_task` refuse a task that waits for itself, also through other tasks.
+        - Keys are removed from every argument before anything is written.
+        - A test compares the tool sets in `templates/process/pack.toml` with the service's.
 *   **Rationale**: the design's `jg` tools.
 
 ### Claude Code and the producer (step 7)

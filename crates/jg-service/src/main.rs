@@ -1,5 +1,10 @@
 //! `jamgoblind`: opens projects, watches their files and serves the protocol to the app.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the drivers use it from step 7")
+)]
+mod agent_socket;
 mod builds;
 #[cfg_attr(
     not(test),
@@ -22,6 +27,11 @@ mod socket;
 mod socket_windows;
 mod tokens;
 mod toolchain;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the drivers use it from step 7")
+)]
+mod tools;
 mod watch;
 
 use std::ffi::OsString;
