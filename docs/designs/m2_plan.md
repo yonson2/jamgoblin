@@ -130,7 +130,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - Each new command and push below is added in the step that implements it, not in step 1, so its fields come from the code that uses them. (Changed on 2026-12-22.)
     - New commands: `CreateProject { parent, title, targets }`, `CheckTools`, `InstallToolchain`, `AnswerAsk { project, ask, answer }`, `CancelRun { project, run }`, `ResumeRun { project, run }`, `Export { project, target }`, `PauseAll` (sent by the app when the director quits), and `JgCall { tool, args }` (the shim only).
     - `Decide` and `SendChat` stop being rejected. `Approve` stays rejected until M3. `SetArtwork` (added before M2) needs the director token, as every command that writes does.
-    - New pushes: `ToolStatus { tool, state, version, detail }` (`git`, `linker`, `rust`, `wasm-bindgen`, `bubblewrap`), `InstallProgress { step, done, total, line }`, `ExportReady { project, target, path }`, and `ProjectBusy { path }` (an older service holds the project lock). `RuntimeStatus` gets `logged_in: Option<bool>` for Codex (step 9).
+    - New pushes: `ToolStatus { tool, state, version, detail }` (`git`, `linker`, `rust`, `wasm-bindgen`, `bubblewrap`), `InstallProgress { step, done, total, line }`, `ExportReady { project, target, path }`, and `ProjectBusy { path }` (an older service holds the project lock). `AgentTools` has the tool in use and the logins (step 9).
 *   **Rationale**: the design's commands and the director token.
 
 #### 5. `./crates/jg-service/src/watch.rs` and `./crates/jg-store/src/load.rs` (Modify)
@@ -374,7 +374,7 @@ For each handoff, identify the model fields, available actions and a fixture or 
         - **Login refresh:** a keychain write fails in the sandbox unless `~/Library/Keychains` is writable. A refresh that cannot be saved could log the user out, so that folder is writable for a run on macOS. On Linux the login is a file in the config folder, so that folder is writable, without the files that hold settings, hooks and plugins. Not tested: a real refresh during a run, and Linux with a login.
         - **After the result**, the driver closes stdin and gives the CLI 5 s to save its session and exit.
         - **Late text:** with Opus and Sonnet, the CLI holds the text of an answer back when the turn had a tool call, and prints it all at the end. It is not our code and there is no documented setting. So the chat needs a "working" state (`ProjectModel::producer_is_working`).
-        - `AgentRuntime` is not a trait yet. Codex (step 9) shows what the two drivers share.
+        - `AgentRuntime` is not a trait yet. Codex (step 9) shows what the two drivers share: `Session` runs both CLIs, and each driver gives it a `Start` (the arguments, the environment, the sandbox, the first lines) and a `Reader` (output lines to events).
         - The price that the CLI prints is not recorded: a subscription does not pay by use.
 *   **Rationale**: the design's drivers and the research notes.
 
@@ -470,11 +470,23 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - Repository `AGENTS.md` files are turned off (the config key is checked in this step).
     - **Mapping**: `item/agentMessage/delta` gives `text_delta`; `item/started` and `item/completed` give `tool_call` and `tool_result`; `thread/tokenUsage/updated` gives `usage`; `account/rateLimits/updated` and the `turn/completed` error `usageLimitExceeded` give `rate_limited`; anything else gives `unknown`.
     - **Login:** `codex login status` (exit code) gives `RuntimeStatus.logged_in`. Settings has "Log in to Codex", which runs `codex login` with Jam Goblin's `CODEX_HOME` and lets Codex open its own browser page.
+    - **Done in step 9** (`codex.rs`, `codex.toml`, and `agents.rs` in the service), checked with Codex 0.179.0 on macOS. The real CLI ran in the run sandbox against a local fake model, because a real turn needs the director's login:
+        - **Trust:** without an entry, `thread/start` wrote `trust_level = "trusted"` by itself and used the model of the game's `.codex/config.toml`. The driver sends `untrusted` for the work folder with the thread, not in a file. The token of the run goes the same way, so two runs share one Codex home and no token is on the disk.
+        - **What stays out:** `codex.toml` is written to that home before each session. It turns off project and global `AGENTS.md` (`project_doc_max_bytes = 0`), the user's skills in `~/.agents` (Codex loads them with any `CODEX_HOME`), apps, plugins, hooks, subagents, image generation and the tools that ask the user directly. The files and folders that the next session loads always exist and are read-only for the run. Before that, a shell command could plant an `AGENTS.md` for the next session.
+        - **The producer** has no shell (`features.shell_tool = false`). No setting turns off Codex's patch tool, so the producer also gets the policy `readOnly`, which refuses each patch. That policy also refuses MCP tools without an approval, so the `jg` server has `default_tools_approval_mode = "approve"`. Codex reads files only with its shell, so this producer cannot read the game's folder. It works from the brief.
+        - **Names:** a command is `Bash` and a patch is `Edit` in the run log, because the app has words for these.
+        - **Limit:** the turn ends with `usageLimitExceeded`, and `account/rateLimits/updated` says which window is full and until when. A 401 becomes "Codex is not logged in".
+        - **Login:** `LogIn` runs `codex login` outside the run sandbox, with Jam Goblin's home. The login is a file there (`cli_auth_credentials_store = "file"`). Only Codex sessions can read that folder. A shell command of such a session can read the login too, the same accepted risk as with Claude Code.
+        - **Which tool works:** `UseAgent` sets the director's choice, kept in `<data>/agent-tool`. A login that works also chooses its tool. Without a choice, the first tool that can work is used. When the chosen tool cannot work, nothing runs: Jam Goblin does not change the vendor by itself. A run goes on with a new tool from its work log and `git diff`, without the old session. A new choice also ends the wait for a limit, because the limit was the other subscription's.
+        - **Not tested:** a real login, a real turn, Linux and Windows with the real CLI.
+        - **For Codex (UI):** `ToolsModel::uses`, `ToolsModel::login(runtime)` (`Out`, `Waiting`, `In`, or `None` for no login here), `AppModel::log_in(runtime)` and `AppModel::use_agent(runtime)`. Settings needs "Log in to Codex" and the choice of the tool.
+        - **Open (step 7):** on Linux, a file in Claude Code's config folder that does not exist yet (for example `CLAUDE.md`) is not protected, because the sandbox can only protect what exists.
 *   **Rationale**: the design (Codex in M2, owner 2026-12-21) and the research notes.
 
 #### 31. `./fixtures/_transcripts/codex/` (Create) and `./fixtures/_bin/codex` (Modify)
 
 *   **Proposed Changes**: the same transcript set as file 23, for Codex.
+    - **Done in step 9.** The transcripts come from the real CLI with a fake model. The fake also has `login` and `login status`.
 *   **Rationale**: as file 23.
 
 ### UI and acceptance (step 10)

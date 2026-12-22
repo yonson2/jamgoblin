@@ -3,6 +3,7 @@
 //! reads it.
 
 mod claude;
+pub mod codex;
 mod session;
 
 use std::ffi::OsString;
@@ -16,10 +17,23 @@ pub use session::Session;
 
 /// The runtime id of Claude Code, as `RuntimeStatus` and the run log use it.
 pub const CLAUDE_CODE: &str = "claude-code";
+/// The runtime id of Codex.
+pub const CODEX: &str = "codex";
+
+/// Which CLI runs, and what its driver must know.
+#[derive(Clone, Debug)]
+pub enum Runtime {
+    ClaudeCode,
+    /// `home` is Jam Goblin's own `CODEX_HOME`, with its own login.
+    Codex {
+        home: PathBuf,
+    },
+}
 
 /// One turn of an agent: the CLI gets `prompt`, works until it is done, and exits.
 #[derive(Clone, Debug)]
 pub struct SessionSpec {
+    pub runtime: Runtime,
     /// The CLI's program file.
     pub program: PathBuf,
     pub role: Role,

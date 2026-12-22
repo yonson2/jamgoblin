@@ -223,7 +223,9 @@ impl AppState {
             PushEvent::WebBuild { project, build } => {
                 self.update_project(&project, cx, |model| model.web_build = Some(build));
             }
-            PushEvent::RuntimeStatus { .. } => self.tools.apply(&push),
+            PushEvent::RuntimeStatus { .. } | PushEvent::AgentTools { .. } => {
+                self.tools.apply(&push);
+            }
             PushEvent::ServiceNotice { text } => self.notice = Some(text),
             PushEvent::Toolchain(_) | PushEvent::InstallProgress { .. } => {
                 self.toolchain.apply(&push);
@@ -434,6 +436,20 @@ impl AppState {
             return Task::ready(Err("no project is open".to_owned()));
         };
         self.command(body(project.read(cx).id.clone()), cx)
+    }
+
+    /// Chooses the agent tool of every new session. `ToolsModel::uses` changes with the push. An
+    /// error is the service's reason.
+    pub fn use_agent(&self, runtime: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let runtime = runtime.to_owned();
+        self.command(CommandBody::UseAgent { runtime }, cx)
+    }
+
+    /// Starts the login of an agent tool in the browser, or starts it again.
+    /// `ToolsModel::login` has its state. A login that fails is a notice.
+    pub fn log_in(&self, runtime: &str, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let runtime = runtime.to_owned();
+        self.command(CommandBody::LogIn { runtime }, cx)
     }
 
     /// Asks the service to check the toolchain again. The new status arrives as a push.

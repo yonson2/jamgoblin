@@ -1,3 +1,9 @@
 #!/bin/sh
 # Fake Codex for tests and screenshots. Same format as the real `codex --version` (checked with 0.178.0).
-echo "codex-cli 0.178.0"
+# A login makes `auth.json`. A session prints a recorded producer turn (fixtures/_transcripts/codex).
+case "$1 $2" in
+    "--version ") echo "codex-cli 0.178.0" ;;
+    "login status") [ -f "$CODEX_HOME/auth.json" ] ;;
+    "login ") echo "{}" > "$CODEX_HOME/auth.json" ;;
+    *) cat "$(dirname "$0")/../_transcripts/codex/producer.jsonl" ;;
+esac

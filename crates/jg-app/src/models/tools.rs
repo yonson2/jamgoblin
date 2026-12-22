@@ -1,6 +1,9 @@
-//! The latest `RuntimeStatus` of each runtime. Settings and first run read it.
+//! The latest `RuntimeStatus` of each runtime, the tool in use and the logins. Settings and first
+//! run read it.
 
-use jg_protocol::PushEvent;
+use std::collections::BTreeMap;
+
+use jg_protocol::{Login, PushEvent};
 
 use crate::words;
 
@@ -42,11 +45,18 @@ pub struct ToolStatus {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToolsModel {
     pub tools: Vec<ToolStatus>,
+    /// The runtime of the next session. With `None`, no agent can work.
+    pub uses: Option<String>,
+    pub logins: BTreeMap<String, Login>,
 }
 
 impl ToolsModel {
     /// Keeps the latest status of the runtime that `event` names. Other events are ignored.
     pub fn apply(&mut self, event: &PushEvent) {
+        if let PushEvent::AgentTools { uses, logins } = event {
+            self.uses.clone_from(uses);
+            self.logins.clone_from(logins);
+        }
         if let PushEvent::RuntimeStatus {
             runtime,
             installed,
@@ -67,6 +77,11 @@ impl ToolsModel {
 
     pub fn get(&self, runtime: &str) -> Option<&ToolStatus> {
         self.tools.iter().find(|tool| tool.runtime == runtime)
+    }
+
+    /// `None` when the tool is not installed, or keeps its own login outside Jam Goblin.
+    pub fn login(&self, runtime: &str) -> Option<Login> {
+        self.logins.get(runtime).copied()
     }
 
     /// True when the service has reported every known runtime and none is installed.

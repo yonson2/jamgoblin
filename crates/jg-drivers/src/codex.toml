@@ -1,0 +1,35 @@
+# Jam Goblin writes this file. Your own Codex settings are not used here.
+cli_auth_credentials_store = "file"
+check_for_update_on_startup = false
+allow_login_shell = false
+project_doc_max_bytes = 0
+
+[analytics]
+enabled = false
+
+[agents]
+enabled = false
+
+[skills]
+include_instructions = false
+
+[skills.bundled]
+enabled = false
+
+# The producer talks to the director in the chat, and a worker asks with `request_director`.
+[tools.experimental_request_user_input]
+enabled = false
+
+[features]
+apps = false
+browser_use = false
+computer_use = false
+goals = false
+hooks = false
+image_generation = false
+in_app_browser = false
+plugins = false
+shell_snapshot = false
+skill_mcp_dependency_install = false
+tool_suggest = false
+workspace_dependencies = false

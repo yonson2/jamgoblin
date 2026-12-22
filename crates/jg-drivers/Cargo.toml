@@ -13,7 +13,7 @@ jg-domain.workspace = true
 jg-sandbox.workspace = true
 serde_json.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["io-util", "process", "rt", "time"] }
+tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
 
 [dev-dependencies]
 tempfile.workspace = true

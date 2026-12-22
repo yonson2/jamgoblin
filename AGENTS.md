@@ -28,7 +28,7 @@ For a feature that crosses this split, Claude supplies the state, events, action
 | `jg-store` | library | Reads a project folder into a `ProjectSnapshot`. Reads and appends logs. |
 | `jg-protocol` | library | Messages between the app and the service. Uses only `jg-domain` types. |
 | `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
-| `jg-drivers` | library | Runs the agent CLIs (Claude Code; Codex comes in step 9) in the run sandbox and turns their output into events. |
+| `jg-drivers` | library | Runs the agent CLIs (Claude Code, Codex) in the run sandbox and turns their output into events. |
 | `jg-engine-bevy` | library | The Bevy engine: makes a game from `templates/bevy-2d`, checks it, replays it, takes a screenshot, exports it for the web. Every cargo command runs in the run sandbox. |
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
 | `jg-mcp` | binary `jamgoblin-mcp` | Gives an agent CLI the `jg` tools over stdio (MCP). Forwards each call to the socket of its run. |
@@ -79,6 +79,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
 - Agents (`agent_socket.rs`, `tools.rs`): each run has its own socket and random session token, and that socket takes only the `jg` tools. The run sandbox denies the service's socket. `jamgoblin-mcp` reads `JAMGOBLIN_SESSION_SOCKET` and `JAMGOBLIN_SESSION_TOKEN`, which the driver sets.
+- Agent tool (`agents.rs`): the director's choice is in `<data>/agent-tool`, and nothing changes the vendor without it. Codex has its own `CODEX_HOME` in `<data>/codex`, with its own login (`LogIn`). `crates/jg-drivers/src/codex.toml` is its settings file.
 - Producer (`producer.rs`): `SendChat` and `Decide` start a producer turn on the user's own agent CLI. Tests use the fake CLI, which prints a recorded turn (`fixtures/_transcripts/`).
 - Workers (`scheduler.rs`, `worker.rs`, `runs.rs`, `merge.rs`): one run at a time per game. The scheduler keeps no state: what a run does next comes from its log. The service checks the work, merges it into `main` and builds the game. In `<data>`: `worktrees/<id>/worker/`, `builds/<id>/worker/` and `games/<id>` (agents may work on this game here). `tests/protocol/worker.rs` runs whole worker runs with a fake CLI and a fake Rust.
 - Presence (`lifecycle.rs`): new runs start only while an app is connected. `PauseAll` pauses the runs, and the service then exits. A release build of the app starts the service from `<versions>/<build>/`; a debug build starts it from its own folder.

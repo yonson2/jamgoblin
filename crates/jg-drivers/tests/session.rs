@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use jg_domain::event::{Event, Outcome, Role};
-use jg_drivers::{Session, SessionSpec, Tools};
+use jg_drivers::{Runtime, Session, SessionSpec, Tools};
 use jg_sandbox::{SandboxSpec, Status};
 use tempfile::TempDir;
 
@@ -32,6 +32,7 @@ async fn rig(script: &str) -> Option<Rig> {
     std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let spec = SessionSpec {
+        runtime: Runtime::ClaudeCode,
         program,
         role: Role::Producer,
         task: None,
@@ -57,9 +58,19 @@ async fn rig(script: &str) -> Option<Rig> {
     Some(Rig { temp, spec })
 }
 
+/// The same, as Codex.
+async fn codex_rig(script: &str) -> Option<Rig> {
+    let mut rig = rig(script).await?;
+    let home = rig.temp.path().join("codex-home");
+    // Other runs must not read the login.
+    rig.spec.sandbox.denied.push(home.clone());
+    rig.spec.runtime = Runtime::Codex { home };
+    Some(rig)
+}
+
 fn transcript(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/_transcripts/claude")
+        .join("../../fixtures/_transcripts")
         .join(name)
         .canonicalize()
         .unwrap()
@@ -79,7 +90,7 @@ async fn last(session: &mut Session) -> (Outcome, Option<String>) {
 /// The CLI gets the prompt on stdin, and can save its session after the result.
 #[tokio::test]
 async fn a_turn_ends_and_the_cli_exits_by_itself() {
-    let file = transcript("producer.jsonl");
+    let file = transcript("claude/producer.jsonl");
     let script = format!(
         "read -r line; echo \"$line\" > \"$TMPDIR/prompt\"; cat '{}'; cat > /dev/null; \
          sleep 0.3; echo saved > \"$TMPDIR/saved\"",
@@ -88,7 +99,7 @@ async fn a_turn_ends_and_the_cli_exits_by_itself() {
     let Some(rig) = rig(&script).await else {
         return;
     };
-    let mut session = Session::start(&rig.spec).await.unwrap();
+    let mut session = Session::start(&rig.spec).unwrap();
     assert_eq!(last(&mut session).await, (Outcome::Done, None));
     assert_eq!(session.next().await, None);
     session.end().await;
@@ -99,7 +110,7 @@ async fn a_turn_ends_and_the_cli_exits_by_itself() {
 
 #[tokio::test]
 async fn a_stop_interrupts_the_turn() {
-    let file = transcript("interrupted.jsonl");
+    let file = transcript("claude/interrupted.jsonl");
     let script = format!(
         "read -r prompt; head -n 5 '{0}'; read -r stop; \
          case \"$stop\" in *interrupt*) tail -n +6 '{0}';; esac",
@@ -108,9 +119,9 @@ async fn a_stop_interrupts_the_turn() {
     let Some(rig) = rig(&script).await else {
         return;
     };
-    let mut session = Session::start(&rig.spec).await.unwrap();
+    let mut session = Session::start(&rig.spec).unwrap();
     while !matches!(session.next().await.unwrap(), Event::ToolCall { .. }) {}
-    session.stop(Outcome::Paused).await;
+    session.stop(Outcome::Paused);
     assert_eq!(last(&mut session).await, (Outcome::Paused, None));
     session.end().await;
 }
@@ -121,8 +132,8 @@ async fn a_cli_that_does_not_listen_is_stopped() {
         return;
     };
     let start = Instant::now();
-    let mut session = Session::start(&rig.spec).await.unwrap();
-    session.stop(Outcome::Cancelled).await;
+    let mut session = Session::start(&rig.spec).unwrap();
+    session.stop(Outcome::Cancelled);
     assert_eq!(last(&mut session).await, (Outcome::Cancelled, None));
     session.end().await;
     assert!(start.elapsed() < Duration::from_secs(30));
@@ -133,9 +144,47 @@ async fn a_cli_that_fails_says_why() {
     let Some(rig) = rig("echo 'the flag is unknown' >&2; exit 1").await else {
         return;
     };
-    let mut session = Session::start(&rig.spec).await.unwrap();
+    let mut session = Session::start(&rig.spec).unwrap();
     let (outcome, reason) = last(&mut session).await;
     assert_eq!(outcome, Outcome::Failed);
     assert_eq!(reason.as_deref(), Some("the flag is unknown"));
     session.end().await;
+}
+
+/// Codex gets the thread, then the prompt, and an interrupt names both. It can write to its home,
+/// but not to what the next session loads.
+#[tokio::test]
+async fn codex_gets_its_messages_in_order() {
+    let file = transcript("codex/interrupted.jsonl");
+    let script = format!(
+        "read -r a; read -r b; read -r c; head -n 1 '{0}'; read -r d; head -n 4 '{0}' | tail -n 3; \
+         read -r e; for line in \"$a\" \"$b\" \"$c\" \"$d\" \"$e\"; do printf '%s\\n' \"$line\"; done \
+         > \"$TMPDIR/got\"; echo x > \"$CODEX_HOME/state\"; echo x > \"$CODEX_HOME/AGENTS.md\"; \
+         tail -n +5 '{0}'",
+        file.display()
+    );
+    let Some(rig) = codex_rig(&script).await else {
+        return;
+    };
+    let mut session = Session::start(&rig.spec).unwrap();
+    while !matches!(session.next().await.unwrap(), Event::ToolCall { .. }) {}
+    session.stop(Outcome::Paused);
+    assert_eq!(last(&mut session).await, (Outcome::Paused, None));
+    session.end().await;
+    let got = std::fs::read_to_string(rig.temp.path().join("got")).unwrap();
+    let got: Vec<_> = got.lines().collect();
+    let has = [
+        "initialize",
+        "initialized",
+        "thread/start",
+        "Hello, Pec",
+        "turn/interrupt",
+    ];
+    assert_eq!(got.len(), has.len(), "{got:#?}");
+    for (line, has) in got.iter().zip(has) {
+        assert!(line.contains(has), "{has}: {line}");
+    }
+    let home = rig.temp.path().join("codex-home");
+    assert!(home.join("state").is_file());
+    assert_eq!(std::fs::read_to_string(home.join("AGENTS.md")).unwrap(), "");
 }

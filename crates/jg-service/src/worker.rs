@@ -11,7 +11,7 @@ use jg_domain::common::{Entry, RunId, TaskId};
 use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
-use jg_drivers::{CLAUDE_CODE, Session, SessionSpec, Tools};
+use jg_drivers::{Session, SessionSpec, Tools};
 use jg_engine_bevy::{Engine, Failure};
 use jg_sandbox::SandboxSpec;
 use time::OffsetDateTime;
@@ -210,7 +210,7 @@ impl Worker<'_> {
         let spec = self.spec(&snapshot, &next, folder, &socket)?;
         self.set_working(None)?;
 
-        let mut session = Session::start(&spec).await?;
+        let mut session = Session::start(&spec)?;
         let mut ended = (Outcome::Failed, None);
         let mut greeted = false;
         let mut stopped = None;
@@ -224,14 +224,14 @@ impl Worker<'_> {
                 Some(request) = requests.recv() => match request {
                     Request::WriteAccess { path, reason } => {
                         asked = Some((path, reason));
-                        session.stop(Outcome::Paused).await;
+                        session.stop(Outcome::Paused);
                     }
                     Request::Question { text } => questions.push(text),
                     Request::TaskClosed => closed = true,
                 },
                 stop = self.stopped(), if stopped.is_none() => {
                     stopped = Some(stop);
-                    session.stop(Outcome::Paused).await;
+                    session.stop(Outcome::Paused);
                 }
                 event = session.next() => match event {
                     None => break,
@@ -293,7 +293,12 @@ impl Worker<'_> {
     /// Records an event of the agent.
     fn hear(&mut self, event: Event) -> Result<()> {
         let event = match event {
-            Event::RunStarted { ref session, .. } => {
+            Event::RunStarted {
+                ref session,
+                ref runtime,
+                ..
+            } => {
+                self.past.runtime.clone_from(runtime);
                 if self.begun && *session == self.past.session {
                     return Ok(());
                 }
@@ -582,15 +587,13 @@ impl Worker<'_> {
     fn fail(&mut self, reason: String) -> Result<()> {
         if !self.begun {
             // The run never started, but its log must name the task.
-            let found = self.service.runtimes.iter();
-            let version = found
-                .filter(|found| found.runtime == CLAUDE_CODE)
-                .find_map(|found| found.version.clone());
+            let agent = self.service.agents.current();
+            let (runtime, version) = agent.map(|agent| (agent.id, agent.version)).unzip();
             self.recorder.record(Event::RunStarted {
                 task: Some(self.task),
                 role: Role::Worker,
-                runtime: CLAUDE_CODE.to_owned(),
-                runtime_version: version.unwrap_or_default(),
+                runtime: runtime.unwrap_or_default().to_owned(),
+                runtime_version: version.flatten().unwrap_or_default(),
                 model: String::new(),
                 effort: None,
                 session: None,
@@ -600,14 +603,18 @@ impl Worker<'_> {
     }
 
     fn spec(
-        &self,
+        &mut self,
         snapshot: &ProjectSnapshot,
         next: &Next,
         temp: PathBuf,
         socket: &AgentSocket,
     ) -> Result<SessionSpec> {
+        let agent = self.service.agents.current().context("no agent tool")?;
+        if self.past.runtime != agent.id {
+            // Only the tool that has the session can go on with it.
+            self.past.session = None;
+        }
         let project = self.project;
-        let program = self.service.program(CLAUDE_CODE).context("no agent tool")?;
         let tools = self.service.toolchain.tools();
         let work = &project.work;
         std::fs::create_dir_all(&work.build)?;
@@ -643,7 +650,8 @@ impl Worker<'_> {
         .map(|(name, value)| (name.to_owned(), value))
         .collect();
         Ok(SessionSpec {
-            program: program.to_path_buf(),
+            runtime: agent.runtime,
+            program: agent.program,
             role: Role::Worker,
             task: Some(self.task),
             folder: work.folder.clone(),

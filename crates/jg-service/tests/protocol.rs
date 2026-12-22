@@ -15,8 +15,8 @@ use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::toolchain::{Part, PartState, ToolchainStatus};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
-    ReplyResult, ServiceMessage, WebBuild,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent,
+    ReplyBody, ReplyResult, ServiceMessage, WebBuild,
 };
 use tempfile::TempDir;
 
@@ -242,6 +242,32 @@ impl Client {
         {
             ReplyResult::Ok(ReplyBody::Opened { project }) => project,
             other => panic!("open failed: {other:?}"),
+        }
+    }
+
+    /// The next status of the agent tools.
+    async fn agent_tools(&mut self) -> (Option<String>, Option<Login>) {
+        loop {
+            if let PushEvent::AgentTools { uses, logins } = self.push().await {
+                return (uses, logins.get("codex").copied());
+            }
+        }
+    }
+
+    async fn log_in_to_codex(&mut self) {
+        let log_in = CommandBody::LogIn {
+            runtime: "codex".to_owned(),
+        };
+        let mut pushed = Vec::new();
+        let reply = self.command_with(log_in, &mut pushed).await;
+        assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+        let done = |push: &PushEvent| {
+            matches!(push, PushEvent::AgentTools { uses: Some(uses), logins }
+                if uses == "codex" && logins["codex"] == Login::In)
+        };
+        // The login can end before the reply arrives.
+        if !pushed.iter().any(done) {
+            while !done(&self.push().await) {}
         }
     }
 
@@ -1080,6 +1106,69 @@ async fn the_producer_answers_in_the_chat_and_hears_decisions() {
     assert_eq!(decided.choice.as_ref(), Some(choice));
     let lines = after.chat.iter().map(|cursor| cursor.lines).max();
     assert!(lines >= Some(14), "{:?}", after.chat);
+}
+
+#[tokio::test]
+async fn codex_works_after_its_login() {
+    let service = start_with(|command| {
+        command.env("JAMGOBLIN_CLAUDE_PATH", "none");
+    })
+    .await;
+    let mut client = Client::ready(&service).await;
+    assert_eq!(client.agent_tools().await, (None, Some(Login::Out)));
+    let codex = "codex".to_owned();
+    let choose = CommandBody::UseAgent { runtime: codex };
+    assert!(is_rejected(&client.command(choose).await));
+    client.log_in_to_codex().await;
+
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("game");
+    copy_folder(&fixture("decision-waiting"), &root);
+    let project = client.open(&root).await;
+    client.subscribe(&project).await;
+    let chat = CommandBody::SendChat {
+        project,
+        text: "Hello, Pec".to_owned(),
+    };
+    let events = chat_turn(&mut client, chat, "Hello, Pec").await;
+    assert!(
+        events.iter().any(
+            |(_, event)| matches!(event, Event::RunStarted { runtime, .. } if runtime == "codex")
+        ),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_director_chooses_the_agent_tool() {
+    let home = tempfile::tempdir().unwrap();
+    let status = |uses: &str, login| (Some(uses.to_owned()), Some(login));
+    let runtime = "claude-code".to_owned();
+    {
+        let service = start_in(home.path().to_path_buf(), |_| {}).await;
+        let mut client = Client::ready(&service).await;
+        let first = client.agent_tools().await;
+        assert_eq!(first, status("claude-code", Login::Out));
+        let log_in = CommandBody::LogIn {
+            runtime: runtime.clone(),
+        };
+        assert!(is_rejected(&client.command(log_in).await));
+        client.log_in_to_codex().await;
+    }
+    // The next start knows the login and the choice.
+    let service = start_in(home.path().to_path_buf(), |_| {}).await;
+    let mut client = Client::ready(&service).await;
+    let next = client.agent_tools().await;
+    assert_eq!(next, status("codex", Login::In));
+    let mut pushed = Vec::new();
+    let choose = CommandBody::UseAgent { runtime };
+    let reply = client.command_with(choose, &mut pushed).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    let uses = match pushed.pop() {
+        Some(PushEvent::AgentTools { uses, .. }) => uses,
+        _ => client.agent_tools().await.0,
+    };
+    assert_eq!(uses.as_deref(), Some("claude-code"));
 }
 
 #[tokio::test]

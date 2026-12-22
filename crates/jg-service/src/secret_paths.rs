@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use jg_protocol::paths::Folders;
 
+use crate::agents::codex_home;
+
 const HOME: &[&str] = &[
     // Logins.
     ".ssh",
@@ -18,6 +20,7 @@ const HOME: &[&str] = &[
     ".kube",
     ".docker",
     ".cargo/credentials.toml",
+    ".codex/auth.json",
     ".config/gh",
     ".config/git/credentials",
     ".config/gcloud",
@@ -57,8 +60,12 @@ const HOME_MACOS: &[&str] = &[
 ];
 
 pub fn list(folders: &Folders) -> Vec<PathBuf> {
-    // The director token is in one of these.
-    let mut paths = vec![folders.runtime.clone(), folders.config.clone()];
+    // The director token is in one of the first two. Only a Codex session gets the Codex home.
+    let mut paths = vec![
+        folders.runtime.clone(),
+        folders.config.clone(),
+        codex_home(&folders.data),
+    ];
     if let Some(home) = std::env::home_dir() {
         paths.extend(HOME.iter().map(|path| home.join(path)));
         #[cfg(target_os = "macos")]

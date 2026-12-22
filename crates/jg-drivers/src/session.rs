@@ -1,19 +1,22 @@
 //! A running agent CLI.
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::fs;
 use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use jg_domain::event::{Event, Outcome};
-use jg_sandbox::RunChild;
+use jg_sandbox::{RunChild, SandboxSpec};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::{SessionSpec, claude};
+use crate::{Runtime, SessionSpec, claude, codex};
 
 /// How long the CLI gets to end its turn after a stop.
 const STOP_LIMIT: Duration = Duration::from_secs(5);
@@ -21,14 +24,36 @@ const STOP_LIMIT: Duration = Duration::from_secs(5);
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
 /// The end of the CLI's error output that goes into the reason of a failed run.
 const REASON_CHARS: usize = 500;
+const SUMMARY_CHARS: usize = 200;
+
+/// How a driver starts its CLI.
+pub(crate) struct Start {
+    pub args: Vec<OsString>,
+    /// The CLI's own variables.
+    pub env: Vec<(&'static str, OsString)>,
+    /// The run's sandbox, plus what the CLI itself must write.
+    pub sandbox: SandboxSpec,
+    /// The first lines for the CLI.
+    pub lines: Vec<String>,
+    pub reader: Box<dyn Reader>,
+}
+
+/// Turns the CLI's output lines into events.
+pub(crate) trait Reader: Send {
+    /// What the CLI must get as an answer goes into `send`.
+    fn read(&mut self, line: &str, send: &mut Vec<String>) -> Vec<Event>;
+
+    /// The line that ends the turn. With `None`, the reader sends it when the turn has begun.
+    fn interrupt(&mut self) -> Option<String>;
+}
 
 pub struct Session {
     run: RunChild,
     /// Open until the turn ends: the CLI exits when it closes.
-    stdin: Option<ChildStdin>,
+    stdin: Option<mpsc::UnboundedSender<String>>,
     stdout: Lines<BufReader<ChildStdout>>,
     stderr: Option<JoinHandle<String>>,
-    reader: claude::Reader,
+    reader: Box<dyn Reader>,
     events: VecDeque<Event>,
     /// Set by [`Session::stop`]: how the run ends, and when the CLI must have ended its turn.
     stop: Option<(Outcome, Instant)>,
@@ -37,13 +62,15 @@ pub struct Session {
 
 impl Session {
     /// Starts the CLI and gives it the prompt.
-    pub async fn start(spec: &SessionSpec) -> Result<Self> {
-        let sandbox = claude::sandbox(spec);
-        let args = claude::args(spec)?;
-        let args: Vec<_> = args.iter().map(AsRef::as_ref).collect();
-        let mut command = jg_sandbox::command(&sandbox, &spec.program, &args);
+    pub fn start(spec: &SessionSpec) -> Result<Self> {
+        let start = match &spec.runtime {
+            Runtime::ClaudeCode => claude::start(spec)?,
+            Runtime::Codex { home } => codex::start(spec, home)?,
+        };
+        let args: Vec<_> = start.args.iter().map(AsRef::as_ref).collect();
+        let mut command = jg_sandbox::command(&start.sandbox, &spec.program, &args);
         command.env_clear();
-        for name in jg_sandbox::ENVIRONMENT.iter().chain(claude::ENVIRONMENT) {
+        for name in jg_sandbox::ENVIRONMENT {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
@@ -52,28 +79,30 @@ impl Session {
             .env("TMPDIR", &spec.temp)
             .env("TEMP", &spec.temp)
             .env("TMP", &spec.temp)
-            .env(claude::TEMP, &spec.temp)
-            .envs(claude::SETTINGS.iter().copied())
+            .envs(start.env)
             .envs(spec.env.iter().map(|(name, value)| (name, value)))
             .current_dir(&spec.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut run = RunChild::spawn(&sandbox, command)
+        let mut run = RunChild::spawn(&start.sandbox, command)
             .with_context(|| format!("cannot start {}", spec.program.display()))?;
         let stdout = run.child.stdout.take().context("no output")?;
         let stderr = run.child.stderr.take().context("no error output")?;
-        let mut session = Self {
-            stdin: run.child.stdin.take(),
+        let stdin = run.child.stdin.take().context("no input")?;
+        let (lines, written) = mpsc::unbounded_channel();
+        tokio::spawn(write_all(stdin, written));
+        let session = Self {
+            stdin: Some(lines),
             run,
             stdout: BufReader::new(stdout).lines(),
             stderr: Some(tokio::spawn(read_all(stderr))),
-            reader: claude::Reader::new(spec),
+            reader: start.reader,
             events: VecDeque::new(),
             stop: None,
             ended: false,
         };
-        session.send(&claude::prompt(&spec.prompt)).await;
+        session.send(start.lines);
         Ok(session)
     }
 
@@ -93,7 +122,10 @@ impl Session {
                 None => self.stdout.next_line().await,
             };
             if let Ok(Some(line)) = line {
-                for event in self.reader.line(&line) {
+                let mut answers = Vec::new();
+                let events = self.reader.read(&line, &mut answers);
+                self.send(answers);
+                for event in events {
                     self.push(event);
                 }
             } else {
@@ -108,10 +140,11 @@ impl Session {
 
     /// Asks the CLI to end its turn now. The run then ends with `outcome`, also when the CLI does
     /// not listen.
-    pub async fn stop(&mut self, outcome: Outcome) {
+    pub fn stop(&mut self, outcome: Outcome) {
         if self.stop.is_none() && !self.ended {
             self.stop = Some((outcome, Instant::now() + STOP_LIMIT));
-            self.send(claude::INTERRUPT).await;
+            let interrupt = self.reader.interrupt();
+            self.send(interrupt);
         }
     }
 
@@ -137,12 +170,11 @@ impl Session {
         self.events.push_back(event);
     }
 
-    /// A failed write means that the CLI has ended. `next` finds that out, with the reason.
-    async fn send(&mut self, line: &str) {
-        if let Some(stdin) = &mut self.stdin {
-            let _ = stdin.write_all(line.as_bytes()).await;
-            let _ = stdin.write_all(b"\n").await;
-            let _ = stdin.flush().await;
+    fn send(&self, lines: impl IntoIterator<Item = String>) {
+        if let Some(stdin) = &self.stdin {
+            for line in lines {
+                let _ = stdin.send(line);
+            }
         }
     }
 
@@ -167,6 +199,17 @@ impl Session {
     }
 }
 
+/// Its own task, so a session that nobody reads at the moment still gets every line whole. A failed
+/// write means that the CLI has ended: `next` finds that out, with the reason.
+async fn write_all(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
+    while let Some(line) = lines.recv().await {
+        let line = format!("{line}\n");
+        if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            return;
+        }
+    }
+}
+
 async fn read_all(mut stream: ChildStderr) -> String {
     let mut bytes = Vec::new();
     let _ = stream.read_to_end(&mut bytes).await;
@@ -174,8 +217,51 @@ async fn read_all(mut stream: ChildStderr) -> String {
 }
 
 /// Writes a file that only this run uses, and returns its path.
-pub(crate) fn write_temp(spec: &SessionSpec, name: &str, text: &str) -> Result<std::ffi::OsString> {
+pub(crate) fn write_temp(spec: &SessionSpec, name: &str, text: &str) -> Result<OsString> {
     let path = spec.temp.join(name);
     fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
     Ok(path.into_os_string())
+}
+
+pub(crate) fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+/// What a tool call is about: the first field that says it.
+pub(crate) fn about(input: &Value) -> String {
+    let fields = [
+        "file_path",
+        "command",
+        "pattern",
+        "url",
+        "query",
+        "title",
+        "summary",
+        "message",
+        "check",
+        "note",
+        "reason",
+        "task",
+        "path",
+    ];
+    let about = fields.iter().find_map(|field| input[*field].as_str());
+    about.unwrap_or_default().to_owned()
+}
+
+/// Shows paths from `folder`. On Windows a shell command can have either separator.
+pub(crate) fn inside(text: &str, folder: &str) -> String {
+    ['/', '\\'].iter().fold(text.to_owned(), |text, separator| {
+        text.replace(&format!("{folder}{separator}"), "")
+    })
+}
+
+/// The first line, cut to a length that fits the run log.
+pub(crate) fn short(text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or_default();
+    if line.chars().count() <= SUMMARY_CHARS {
+        return line.to_owned();
+    }
+    let mut line: String = line.chars().take(SUMMARY_CHARS).collect();
+    line.push('…');
+    line
 }

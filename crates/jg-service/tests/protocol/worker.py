@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A fake Claude Code for the worker tests. It uses the jg tools of its run, as the real one does.
+"""A fake Claude Code and Codex for the worker tests. It uses the jg tools of its run, as the real one does.
 
 The first line of the prompt and the title of the task say what it does."""
 
@@ -12,8 +12,10 @@ import sys
 
 args = sys.argv[1:]
 if args == ["--version"]:
-    print("2.1.0 (Claude Code)")
+    print("2.1.0")
+if args == ["--version"] or args[0] == "login":
     sys.exit()
+codex = args[0] == "app-server"
 
 
 def after(flag):
@@ -24,8 +26,15 @@ def say(**line):
     print(json.dumps(line), flush=True)
 
 
-def end(**result):
-    say(type="result", usage={}, **{"subtype": "success", "is_error": False, **result})
+def end(error=None):
+    if codex:
+        turn = {"id": "t", "status": "failed", "error": {"message": error}}
+        turn = turn if error else {"id": "t", "status": "completed"}
+        say(method="turn/completed", params={"threadId": session, "turn": turn})
+    elif error:
+        say(type="result", usage={}, subtype="success", is_error=True, result=error)
+    else:
+        say(type="result", usage={}, subtype="success", is_error=False)
     sys.exit()
 
 
@@ -39,11 +48,26 @@ def exchange(message):
 def tool(name, **values):
     reply = exchange({"command": {"id": 1, "body": {"jg_call": {"tool": name, "args": values}}}})
     if "ok" not in reply["reply"]["result"]:
-        end(is_error=True, result=json.dumps(reply))
+        end(json.dumps(reply))
 
 
-with open(after("--mcp-config")) as file:
-    env = json.load(file)["mcpServers"]["jg"]["env"]
+if codex:
+    lines = [json.loads(sys.stdin.readline()) for _ in range(3)]
+    params = lines[2]["params"]
+    servers = params["config"]["mcp_servers"]
+    worker = params["sandbox"] != "read-only"
+    instructions = params["developerInstructions"]
+    old, new = params.get("threadId"), "codex-1"
+else:
+    with open(after("--mcp-config")) as file:
+        servers = json.load(file)["mcpServers"]
+    worker = "--append-system-prompt-file" in args
+    if worker:
+        with open(after("--append-system-prompt-file")) as file:
+            instructions = file.read()
+    old, new = after("--resume") if "--resume" in args else None, "claude-1"
+session = old or new
+env = servers["jg"]["env"]
 jg = socket.socket(socket.AF_UNIX)
 jg.connect(env["JAMGOBLIN_SESSION_SOCKET"])
 exchange(
@@ -57,11 +81,17 @@ exchange(
     }
 )
 
-prompt = json.dumps(json.loads(sys.stdin.readline()))
-session = after("--resume") if "--resume" in args else "s-1"
-say(type="system", subtype="init", session_id=session, model="fake", claude_code_version="2.1.0")
+if session != new:
+    sys.exit("this tool does not have the session " + session)
+if codex:
+    say(id=2, result={"thread": {"id": session, "cliVersion": "2.1.0"}, "model": "fake"})
+    prompt = sys.stdin.readline()
+    say(method="turn/started", params={"threadId": session, "turn": {"id": "t"}})
+else:
+    prompt = sys.stdin.readline()
+    say(type="system", subtype="init", session_id=session, model="fake", claude_code_version="2.1.0")
 
-if "--append-system-prompt-file" not in args:
+if not worker:
     question = re.search(r"decision (\d{4}), with no options yet", prompt)
     if question:
         tool(
@@ -75,8 +105,7 @@ if "--append-system-prompt-file" not in args:
         )
     end()
 
-with open(after("--append-system-prompt-file")) as file:
-    title = re.search(r'\ntitle = "(.*)"', file.read().split("# Your task")[1])[1]
+title = re.search(r'\ntitle = "(.*)"', instructions.split("# Your task")[1])[1]
 first = "Do the task" in prompt
 text = "fixed"
 if first and title == "Ask":
@@ -84,8 +113,14 @@ if first and title == "Ask":
     end()
 if first and title == "Wait":
     # The interrupt comes on stdin.
-    sys.stdin.readline()
-    end(subtype="error_during_execution", is_error=True)
+    end("interrupted" if "interrupt" in sys.stdin.readline() else "no interrupt")
+if first and title == "Limit":
+    # Codex says it. It ends years from now.
+    window = {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 4102444800}
+    say(method="account/rateLimits/updated", params={"rateLimits": {"primary": window}})
+    error = {"message": "You've hit your limit", "codexErrorInfo": "usageLimitExceeded"}
+    say(method="turn/completed", params={"turn": {"id": "t", "status": "failed", "error": error}})
+    sys.exit()
 if first and title == "Jump":
     text = "broken"
 if title == "Ask":

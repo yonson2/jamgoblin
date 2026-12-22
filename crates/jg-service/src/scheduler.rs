@@ -12,7 +12,6 @@ use jg_domain::common::{DateTime, Entry, ProjectId, RunId, TaskId};
 use jg_domain::event::{AskAnswer, Event, Outcome, Role, StateKind};
 use jg_domain::snapshot::{ProjectSnapshot, RunState, RunSummary};
 use jg_domain::task::{Column, TaskStatus, board_column};
-use jg_drivers::CLAUDE_CODE;
 use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use tokio::sync::{Notify, watch};
 
@@ -160,7 +159,7 @@ pub fn start(service: &Arc<Service>, project: &Arc<LoadedProject>) {
 fn can_work(service: &Service, project: &LoadedProject) -> bool {
     service.takes_work()
         && project.work.is_allowed()
-        && service.program(CLAUDE_CODE).is_some()
+        && service.agents.current().is_some()
         && service.toolchain.can_build()
 }
 
@@ -175,7 +174,7 @@ async fn run(service: Arc<Service>, project: Arc<LoadedProject>) {
         } else if let Some(until) = service.limited_until() {
             Job::Wait(until)
         } else {
-            look(&project).await
+            look(&service, &project).await
         };
         let until = match job {
             Job::Start(task) => {
@@ -196,8 +195,11 @@ async fn run(service: Arc<Service>, project: Arc<LoadedProject>) {
             () = project.work.changed.notified() => {}
             () = tokio::time::sleep(sleep.unwrap_or_default()), if sleep.is_some() => {}
             Ok(()) = presence.changed() => {}
-            // An install that ends gives the game its tools.
-            push = pushes.recv() => if !matches!(push, Ok(PushEvent::Toolchain(_))) {
+            // An install that ends gives the game its tools, and a login gives it an agent.
+            push = pushes.recv() => if !matches!(
+                push,
+                Ok(PushEvent::Toolchain(_) | PushEvent::AgentTools { .. })
+            ) {
                 continue;
             }
         }
@@ -205,11 +207,19 @@ async fn run(service: Arc<Service>, project: Arc<LoadedProject>) {
     }
 }
 
-async fn look(project: &Arc<LoadedProject>) -> Job {
+async fn look(service: &Service, project: &Arc<LoadedProject>) -> Job {
     let root = project.root.clone();
     let loaded = tokio::task::spawn_blocking(move || jg_store::load_project(&root)).await;
     match loaded {
-        Ok(Ok(snapshot)) => next(&snapshot, time::OffsetDateTime::now_utc()),
+        Ok(Ok(mut snapshot)) => {
+            let chosen = service.agents.chosen_at();
+            for run in &mut snapshot.runs {
+                if run.ended < chosen {
+                    run.until = None;
+                }
+            }
+            next(&snapshot, time::OffsetDateTime::now_utc())
+        }
         other => {
             tracing::warn!(
                 project = project.id.as_str(),

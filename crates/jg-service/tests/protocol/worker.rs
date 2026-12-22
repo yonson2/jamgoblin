@@ -44,16 +44,24 @@ struct Studio {
 
 /// A new game with every tool ready, or `None` when this computer cannot run the test.
 async fn studio() -> Option<Studio> {
+    studio_with(CLAUDE_CODE).await
+}
+
+const CLAUDE_CODE: &str = "claude-code";
+const CODEX: &str = "codex";
+
+async fn studio_with(agent: &str) -> Option<Studio> {
     let folder = tempfile::tempdir().unwrap();
     let tools = folder.path().join("tools");
     let fake = format!("{FAKE_RUSTUP_INIT}{FAKE_TOOLS}");
     let rustup_init = program(&tools, "rustup-init", &fake);
     let fake = include_str!("worker.py").replace("PROTOCOL_VERSION", &PROTOCOL_VERSION.to_string());
-    let claude = program(&tools, "claude", &fake);
+    let fake = program(&tools, "agent", &fake);
     let service = start_with(|command| {
         command
             .env("JAMGOBLIN_RUSTUP_INIT", rustup_init)
-            .env("JAMGOBLIN_CLAUDE_PATH", claude);
+            .env("JAMGOBLIN_CLAUDE_PATH", &fake)
+            .env("JAMGOBLIN_CODEX_PATH", &fake);
     })
     .await;
     let mut client = Client::ready(&service).await;
@@ -83,6 +91,9 @@ async fn studio() -> Option<Studio> {
         })
         .await;
     client.toolchain_pushes = false;
+    if agent == CODEX {
+        client.log_in_to_codex().await;
+    }
 
     let create = CommandBody::CreateProject {
         parent: folder.path().to_path_buf(),
@@ -249,6 +260,41 @@ async fn a_task_becomes_a_new_version_of_the_game() {
 }
 
 #[tokio::test]
+async fn codex_works_too_and_another_tool_can_go_on() {
+    let Some(mut studio) = studio_with(CODEX).await else {
+        return;
+    };
+    studio.add_task(1, "Jump");
+    studio.until_done(1).await;
+    studio.add_task(2, "Limit");
+    let limited = studio.until_state(2, RunState::Paused).await;
+    assert!(limited.until.is_some());
+    let run = limited.run;
+    // The limit is only the one of Codex, so the run goes on at once.
+    let choose = CommandBody::UseAgent {
+        runtime: CLAUDE_CODE.to_owned(),
+    };
+    studio.client.done(choose).await;
+    studio.until_done(2).await;
+    // Claude Code does not get the session of Codex.
+    let sessions: Vec<_> = studio
+        .log(&run)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::RunStarted {
+                runtime, session, ..
+            } => Some((runtime, session.unwrap())),
+            _ => None,
+        })
+        .collect();
+    let session = |runtime: &str, id: &str| (runtime.to_owned(), id.to_owned());
+    assert_eq!(
+        sessions,
+        [session(CODEX, "codex-1"), session(CLAUDE_CODE, "claude-1")]
+    );
+}
+
+#[tokio::test]
 async fn a_question_goes_to_the_director_and_the_answer_back() {
     let Some(mut studio) = studio().await else {
         return;
@@ -339,7 +385,7 @@ async fn a_quit_pauses_the_run_and_the_next_start_goes_on() {
     let tools = folder.path().join("tools");
     let home = service.home.clone();
     let next = start_in(home, |command| {
-        command.env("JAMGOBLIN_CLAUDE_PATH", tools.join("claude"));
+        command.env("JAMGOBLIN_CLAUDE_PATH", tools.join("agent"));
     })
     .await;
     let mut client = Client::ready(&next).await;

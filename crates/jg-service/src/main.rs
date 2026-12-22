@@ -1,6 +1,7 @@
 //! `jamgoblind`: opens projects, watches their files and serves the protocol to the app.
 
 mod agent_socket;
+mod agents;
 mod builds;
 mod git;
 mod lifecycle;
@@ -36,10 +37,10 @@ use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socke
 use jg_protocol::{BUILD, PushEvent};
 use tokio::sync::{broadcast, watch as state};
 
+use crate::agents::Agents;
 use crate::lifecycle::Presence;
 use crate::projects::Projects;
 use crate::recorder::Secrets;
-use crate::runtime::Found;
 use crate::toolchain::Toolchain;
 
 #[derive(Parser)]
@@ -56,8 +57,7 @@ struct Args {
 /// What the service shares with every session.
 pub struct Service {
     pub projects: Projects,
-    /// The agent tools. Each client gets their status after `Welcome`.
-    pub runtimes: Vec<Found>,
+    pub agents: Agents,
     pub secrets: Arc<Secrets>,
     /// `Hello` must carry it.
     pub director_token: String,
@@ -69,17 +69,6 @@ pub struct Service {
     presence: state::Sender<Presence>,
     /// When the subscription's limit ends.
     limit: Mutex<Option<DateTime>>,
-}
-
-impl Service {
-    /// The program file of an agent tool, when it is installed.
-    pub fn program(&self, runtime: &str) -> Option<&Path> {
-        self.runtimes
-            .iter()
-            .find(|found| found.runtime == runtime)?
-            .program
-            .as_deref()
-    }
 }
 
 struct Config {
@@ -172,6 +161,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
         runtime::check(&runtime::CODEX, config.codex_path).await,
     ];
     tracing::info!(?runtimes, "agent tool check");
+    let agents = Agents::new(runtimes, &config.data).await;
     let (presence, idle) = state::channel(Presence::default());
     let (pushes, _) = broadcast::channel(PUSHES);
     let toolchain = Arc::new(Toolchain::new(
@@ -182,7 +172,7 @@ async fn run(config: Config) -> anyhow::Result<()> {
     let service = Arc::new(Service {
         projects: Projects::new(config.replay, config.data),
         secret_paths: config.secret_paths,
-        runtimes,
+        agents,
         secrets: Arc::new(Secrets::from_env()),
         director_token,
         toolchain: Arc::clone(&toolchain),

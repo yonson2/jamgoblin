@@ -101,6 +101,8 @@ pub enum Next {
 /// The state of a run, from its log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Past {
+    /// The agent tool that has the session.
+    pub runtime: String,
     /// The vendor's session.
     pub session: Option<String>,
     pub next: Next,
@@ -117,6 +119,7 @@ pub struct Past {
 impl Past {
     pub fn new(lines: &[EventLine]) -> Self {
         let mut past = Self {
+            runtime: String::new(),
             session: None,
             next: Next::Work,
             checks: 0,
@@ -133,7 +136,10 @@ impl Past {
 
     fn apply<'a>(&mut self, event: &'a Event, open: &mut Option<(AskKind, &'a [RelPath])>) {
         match event {
-            Event::RunStarted { session, .. } => {
+            Event::RunStarted {
+                session, runtime, ..
+            } => {
+                self.runtime.clone_from(runtime);
                 self.session.clone_from(session);
                 self.next = Next::Work;
             }

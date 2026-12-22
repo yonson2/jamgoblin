@@ -17,6 +17,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::Service;
+use crate::agents;
 use crate::builds;
 use crate::producer;
 use crate::projects::{LoadedProject, rejected};
@@ -134,8 +135,13 @@ fn greeting(service: &Service) -> Vec<ServiceMessage> {
         protocol_version: PROTOCOL_VERSION,
         service_build: BUILD.to_owned(),
     }];
-    let runtimes = service.runtimes.iter();
-    messages.extend(runtimes.map(|found| ServiceMessage::Push(found.push())));
+    messages.extend(
+        service
+            .agents
+            .pushes()
+            .into_iter()
+            .map(ServiceMessage::Push),
+    );
     let toolchain = service.toolchain.status();
     if !toolchain.parts.is_empty() {
         messages.push(ServiceMessage::Push(PushEvent::Toolchain(toolchain)));
@@ -218,6 +224,8 @@ impl Session {
                     .start_install(accept_build_tools_licence, guard)
                     .await
             }
+            CommandBody::UseAgent { runtime } => agents::choose(&self.service, &runtime),
+            CommandBody::LogIn { runtime } => agents::log_in(&self.service, &runtime),
             CommandBody::SendChat { project, text } => match self.project(&project) {
                 Ok(loaded) => producer::send_chat(&self.service, &loaded, &text),
                 Err(rejected) => rejected,

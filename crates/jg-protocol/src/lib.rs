@@ -4,6 +4,7 @@ pub mod frame;
 pub mod paths;
 pub mod toolchain;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub use jg_domain;
@@ -118,6 +119,17 @@ pub enum CommandBody {
         project: ProjectId,
         target: Target,
     },
+    /// The agent tool of every new session. Rejected when it cannot work now. The service pushes
+    /// `AgentTools`.
+    UseAgent {
+        runtime: String,
+    },
+    /// Starts the login of an agent tool that has its own login in Jam Goblin (Codex). The tool
+    /// opens its page in the browser. The reply comes at once. The service pushes `AgentTools`
+    /// when the login waits and when it ends, and a login that works also chooses the tool.
+    LogIn {
+        runtime: String,
+    },
     /// Checks the toolchain again. The service pushes `Toolchain`.
     CheckToolchain,
     /// Installs every part that is not ready. Rejected while an install runs. The service pushes
@@ -212,6 +224,13 @@ pub enum PushEvent {
         installed: bool,
         version: Option<String>,
     },
+    /// Sent on every connection, after `RuntimeStatus`, and after each change. `uses` is the tool
+    /// of the next session; with `None`, no agent can work. `logins` has only the installed tools
+    /// with their own login in Jam Goblin.
+    AgentTools {
+        uses: Option<String>,
+        logins: BTreeMap<String, Login>,
+    },
     ServiceNotice {
         text: String,
     },
@@ -260,6 +279,16 @@ pub enum WebBuild {
     Failed {
         reason: String,
     },
+}
+
+/// The login of an agent tool in Jam Goblin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Login {
+    Out,
+    /// The tool's page is open in the browser.
+    Waiting,
+    In,
 }
 
 mod base64_bytes {

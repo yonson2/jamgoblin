@@ -10,13 +10,13 @@ use jg_domain::event::{Event, Outcome, Role};
 use jg_sandbox::SandboxSpec;
 use serde_json::{Value, json};
 
-use crate::session::write_temp;
+use crate::session::{self, Start, about, inside, short, text, write_temp};
 use crate::{CLAUDE_CODE, SessionSpec};
 
 /// Where the CLI keeps its login, when the user moved it.
-pub const ENVIRONMENT: &[&str] = &["CLAUDE_CONFIG_DIR"];
+const CONFIG: &str = "CLAUDE_CONFIG_DIR";
 
-pub const SETTINGS: &[(&str, &str)] = &[
+const SETTINGS: &[(&str, &str)] = &[
     ("DISABLE_AUTOUPDATER", "1"),
     ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
     ("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1"),
@@ -27,10 +27,10 @@ pub const SETTINGS: &[(&str, &str)] = &[
 ];
 
 /// The CLI ignores `TMPDIR` for its own files.
-pub const TEMP: &str = "CLAUDE_CODE_TMPDIR";
+const TEMP: &str = "CLAUDE_CODE_TMPDIR";
 
 /// Ends the turn. The CLI answers with a `result`, and the session can go on later.
-pub const INTERRUPT: &str =
+const INTERRUPT: &str =
     r#"{"type":"control_request","request_id":"stop","request":{"subtype":"interrupt"}}"#;
 
 /// The producer reads the game and uses the `jg` tools. It has no shell and changes no file.
@@ -42,9 +42,23 @@ const WORKER_TOOLS: &str = "Read,Glob,Grep,Edit,Write,Bash,WebFetch,WebSearch";
 const JG: &str = "jg";
 const JG_PREFIX: &str = "mcp__jg__";
 
-const SUMMARY_CHARS: usize = 200;
+pub fn start(spec: &SessionSpec) -> Result<Start> {
+    let mut env: Vec<_> = SETTINGS
+        .iter()
+        .map(|(name, value)| (*name, value.into()))
+        .collect();
+    env.push((TEMP, spec.temp.clone().into_os_string()));
+    env.extend(std::env::var_os(CONFIG).map(|folder| (CONFIG, folder)));
+    Ok(Start {
+        args: args(spec)?,
+        env,
+        sandbox: sandbox(spec),
+        lines: vec![prompt(&spec.prompt)],
+        reader: Box::new(Reader::new(spec)),
+    })
+}
 
-pub fn prompt(text: &str) -> String {
+fn prompt(text: &str) -> String {
     json!({
         "type": "user",
         "message": { "role": "user", "content": text },
@@ -55,7 +69,7 @@ pub fn prompt(text: &str) -> String {
 
 /// The command line, without the program. Long texts and the token go into files, because every
 /// user of the computer can read a command line.
-pub fn args(spec: &SessionSpec) -> Result<Vec<OsString>> {
+fn args(spec: &SessionSpec) -> Result<Vec<OsString>> {
     let settings = json!({ "sandbox": { "enabled": false } });
     let servers = json!({ "mcpServers": { JG: {
         "type": "stdio",
@@ -109,12 +123,12 @@ pub fn args(spec: &SessionSpec) -> Result<Vec<OsString>> {
 }
 
 /// The run's sandbox, plus what the CLI itself must write.
-pub fn sandbox(spec: &SessionSpec) -> SandboxSpec {
+fn sandbox(spec: &SessionSpec) -> SandboxSpec {
     let mut sandbox = spec.sandbox.clone();
     let Some(home) = std::env::home_dir() else {
         return sandbox;
     };
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+    let config = std::env::var_os(CONFIG)
         .filter(|folder| !folder.is_empty())
         .map_or_else(|| home.join(".claude"), PathBuf::from);
     // The CLI can refresh its login during a run. If it could not save the new login, the user
@@ -161,8 +175,7 @@ fn session_folder(spec: &SessionSpec) -> String {
         .collect()
 }
 
-/// Turns the CLI's output lines into events.
-pub struct Reader {
+struct Reader {
     role: Role,
     task: Option<TaskId>,
     effort: Option<String>,
@@ -173,8 +186,18 @@ pub struct Reader {
     unknown: HashSet<String>,
 }
 
+impl session::Reader for Reader {
+    fn read(&mut self, line: &str, _: &mut Vec<String>) -> Vec<Event> {
+        self.line(line)
+    }
+
+    fn interrupt(&mut self) -> Option<String> {
+        Some(INTERRUPT.to_owned())
+    }
+}
+
 impl Reader {
-    pub fn new(spec: &SessionSpec) -> Self {
+    fn new(spec: &SessionSpec) -> Self {
         Self {
             role: spec.role,
             task: spec.task,
@@ -186,7 +209,7 @@ impl Reader {
         }
     }
 
-    pub fn line(&mut self, line: &str) -> Vec<Event> {
+    fn line(&mut self, line: &str) -> Vec<Event> {
         let Ok(value) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };
@@ -243,41 +266,13 @@ impl Reader {
                     let tool = name.strip_prefix(JG_PREFIX).unwrap_or(&name);
                     Some(Event::ToolCall {
                         tool: tool.to_owned(),
-                        summary: self.summary(&block["input"]),
+                        summary: short(&inside(&about(&block["input"]), &self.folder)),
                         call_id: text(&block["id"]),
                     })
                 }
                 _ => None,
             })
             .collect()
-    }
-
-    /// What a tool call is about: the first field that says it.
-    fn summary(&self, input: &Value) -> String {
-        let fields = [
-            "file_path",
-            "command",
-            "pattern",
-            "url",
-            "query",
-            "title",
-            "summary",
-            "message",
-            "check",
-            "note",
-            "reason",
-            "task",
-            "path",
-        ];
-        let about = fields.iter().find_map(|field| input[*field].as_str());
-        let about = about.unwrap_or_default();
-        // On Windows a shell command can have either separator.
-        let about = ['/', '\\']
-            .iter()
-            .fold(about.to_owned(), |about, separator| {
-                about.replace(&format!("{}{separator}", self.folder), "")
-            });
-        short(&about)
     }
 
     fn rate_limit(&mut self, info: &Value) -> Vec<Event> {
@@ -356,21 +351,6 @@ fn blocks(value: &Value) -> impl Iterator<Item = &Value> {
     value["message"]["content"].as_array().into_iter().flatten()
 }
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
-
-/// The first line, cut to a length that fits the run log.
-fn short(text: &str) -> String {
-    let line = text.trim().lines().next().unwrap_or_default();
-    if line.chars().count() <= SUMMARY_CHARS {
-        return line.to_owned();
-    }
-    let mut line: String = line.chars().take(SUMMARY_CHARS).collect();
-    line.push('…');
-    line
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +358,7 @@ mod tests {
 
     fn spec(role: Role, temp: &std::path::Path) -> SessionSpec {
         SessionSpec {
+            runtime: crate::Runtime::ClaudeCode,
             program: "claude".into(),
             role,
             task: None,

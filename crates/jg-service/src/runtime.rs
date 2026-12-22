@@ -22,7 +22,7 @@ pub struct Runtime {
 /// `~/.claude/local` is a legacy npm install.
 #[cfg(not(windows))]
 pub const CLAUDE_CODE: Runtime = Runtime {
-    id: "claude-code",
+    id: jg_drivers::CLAUDE_CODE,
     names: &["claude"],
     folders: &[
         ("HOME", ".local/bin"),
@@ -32,7 +32,7 @@ pub const CLAUDE_CODE: Runtime = Runtime {
 };
 #[cfg(windows)]
 pub const CLAUDE_CODE: Runtime = Runtime {
-    id: "claude-code",
+    id: jg_drivers::CLAUDE_CODE,
     names: &["claude.exe", "claude.cmd"],
     folders: &[("USERPROFILE", r".local\bin"), ("APPDATA", "npm")],
 };
@@ -41,13 +41,13 @@ pub const CLAUDE_CODE: Runtime = Runtime {
 /// `install.ps1` uses `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`.
 #[cfg(not(windows))]
 pub const CODEX: Runtime = Runtime {
-    id: "codex",
+    id: jg_drivers::CODEX,
     names: &["codex"],
     folders: &[("HOME", ".local/bin"), ("HOME", ".npm-global/bin")],
 };
 #[cfg(windows)]
 pub const CODEX: Runtime = Runtime {
-    id: "codex",
+    id: jg_drivers::CODEX,
     names: &["codex.exe", "codex.cmd"],
     folders: &[
         ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"),

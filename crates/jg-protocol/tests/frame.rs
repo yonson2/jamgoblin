@@ -8,8 +8,8 @@ use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
 use jg_protocol::paths::{Folders, MAX_SOCKET_PATH, pipe_name, service_socket, unix_socket_path};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
-    ReplyResult, ServiceMessage, Tool, WebBuild,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent,
+    ReplyBody, ReplyResult, ServiceMessage, Tool, WebBuild,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -182,6 +182,18 @@ async fn every_client_message_round_trips() {
             id: 16,
             body: CommandBody::PauseAll,
         },
+        ClientMessage::Command {
+            id: 17,
+            body: CommandBody::LogIn {
+                runtime: "codex".into(),
+            },
+        },
+        ClientMessage::Command {
+            id: 18,
+            body: CommandBody::UseAgent {
+                runtime: "codex".into(),
+            },
+        },
     ];
     for message in &clients {
         round_trip(message).await;
@@ -279,6 +291,10 @@ async fn every_service_message_round_trips() {
             runtime: "claude-code".into(),
             installed: true,
             version: Some("2.1.0".into()),
+        }),
+        ServiceMessage::Push(PushEvent::AgentTools {
+            uses: Some("codex".into()),
+            logins: [("codex".to_owned(), Login::In)].into(),
         }),
         ServiceMessage::Push(PushEvent::ServiceNotice {
             text: "Hello".into(),

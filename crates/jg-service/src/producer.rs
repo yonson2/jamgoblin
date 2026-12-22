@@ -12,7 +12,7 @@ use jg_domain::common::{DecisionId, Entry, ItemRef};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
-use jg_drivers::{CLAUDE_CODE, Session, SessionSpec, Tools};
+use jg_drivers::{Session, SessionSpec, Tools};
 use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use jg_sandbox::SandboxSpec;
 use time::OffsetDateTime;
@@ -22,7 +22,7 @@ use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, runs, worker};
+use crate::{Service, agents, runs, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -122,7 +122,7 @@ pub async fn decide(
 }
 
 fn has_agent(service: &Service) -> bool {
-    service.program(CLAUDE_CODE).is_some()
+    service.agents.current().is_some()
 }
 
 fn say(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) -> Result<()> {
@@ -298,6 +298,7 @@ async fn work(service: Arc<Service>, project: Arc<LoadedProject>) {
 /// quits the app, the turn stops, and the next start of the app answers.
 async fn answer(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn) -> Result<End> {
     loop {
+        let mut pushes = service.pushes.subscribe();
         if let Some(until) = service.limited_until() {
             turn.recorder.record(Event::RateLimited {
                 until: Some(until),
@@ -311,6 +312,8 @@ async fn answer(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn
             let wait = Duration::try_from(until - OffsetDateTime::now_utc()).unwrap_or_default();
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
+                // Another tool has no limit.
+                () = agents::until_changed(&mut pushes) => {}
                 () = service.quit() => return quit(turn),
             }
             turn.recorder.record(working())?;
@@ -339,7 +342,7 @@ enum End {
 
 /// Runs one session and records it.
 async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Turn) -> Result<End> {
-    let program = service.program(CLAUDE_CODE).context("no agent tool")?;
+    let agent = service.agents.current().context("no agent tool")?;
     let temp = tempfile::Builder::new().prefix("jg-").tempdir()?;
     let folder = temp.path().canonicalize()?;
     // The producer asks for nothing: it talks to the director.
@@ -360,7 +363,8 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
     let mut denied = service.secret_paths.clone();
     denied.extend([".env", "game/.env"].map(|name| project.root.join(name)));
     let spec = SessionSpec {
-        program: program.to_path_buf(),
+        runtime: agent.runtime,
+        program: agent.program,
         role: Role::Producer,
         task: None,
         folder: project.root.clone(),
@@ -384,7 +388,7 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
         },
         temp: folder,
     };
-    let mut session = Session::start(&spec).await?;
+    let mut session = Session::start(&spec)?;
     let recorded = record(service, &mut session, &mut turn.recorder).await;
     session.end().await;
     recorded
@@ -397,7 +401,7 @@ async fn record(service: &Service, session: &mut Session, recorder: &mut Recorde
             event = session.next() => event,
             () = service.quit(), if !quits => {
                 quits = true;
-                session.stop(Outcome::Paused).await;
+                session.stop(Outcome::Paused);
                 continue;
             }
         };
