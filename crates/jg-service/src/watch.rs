@@ -9,19 +9,20 @@ use notify::RecursiveMode;
 use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, new_debouncer};
 
 use crate::projects::LoadedProject;
+use crate::recorder::OwnWrites;
 
 pub type Watcher = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 const BURST: Duration = Duration::from_millis(150);
 
-pub fn start(project: Weak<LoadedProject>, root: &Path) -> Option<Watcher> {
+pub fn start(project: Weak<LoadedProject>, root: &Path, own_writes: OwnWrites) -> Option<Watcher> {
     let root_path = root.to_path_buf();
-    // Changes in `.git` and in build output never reload the project.
+    // Changes in `.git`, in build output, and the service's own writes never reload the project.
     let ignored = move |path: &Path| {
         path.strip_prefix(&root_path).is_ok_and(|relative| {
             relative.starts_with(".git")
                 || jg_store::is_build_output(&RelPath::new(relative.to_string_lossy()))
-        })
+        }) || own_writes.is_own(path)
     };
     let handler = move |result: DebounceEventResult| {
         let events = match result {

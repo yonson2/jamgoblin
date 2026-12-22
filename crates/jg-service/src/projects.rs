@@ -12,6 +12,7 @@ use jg_protocol::{MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult};
 use jg_store::StoreError;
 use tokio::sync::broadcast;
 
+use crate::recorder::OwnWrites;
 use crate::watch::Watcher;
 
 /// Enough for a burst of replay events. A slower client gets `Lagged`, then a fresh snapshot.
@@ -27,6 +28,8 @@ pub struct LoadedProject {
     pub root: PathBuf,
     snapshot: RwLock<ProjectSnapshot>,
     pub events: broadcast::Sender<PushEvent>,
+    /// The service's own writes, which the watcher ignores.
+    pub own_writes: OwnWrites,
     replay: Option<f64>,
     replay_started: Once,
     _watcher: Option<Watcher>,
@@ -79,11 +82,13 @@ impl LoadedProject {
         replay: Option<f64>,
     ) -> Arc<Self> {
         let (events, _) = broadcast::channel(CHANNEL_CAPACITY);
+        let own_writes = OwnWrites::default();
         Arc::new_cyclic(|weak| Self {
             _watcher: replay
                 .is_none()
-                .then(|| crate::watch::start(weak.clone(), &root))
+                .then(|| crate::watch::start(weak.clone(), &root, own_writes.clone()))
                 .flatten(),
+            own_writes,
             id,
             root,
             snapshot: RwLock::new(snapshot),

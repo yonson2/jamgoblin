@@ -1,6 +1,16 @@
 //! `jamgoblind`: opens projects, watches their files and serves the protocol to the app.
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the scheduler uses it from step 5")
+)]
+mod git;
 mod projects;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the drivers use it from step 7")
+)]
+mod recorder;
 mod replay;
 mod runtime;
 mod session;

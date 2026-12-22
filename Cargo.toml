@@ -32,6 +32,7 @@ jg-store = { path = "crates/jg-store" }
 libc = "0.2"
 notify = "9.0"
 notify-debouncer-full = "0.8"
+regex = "1.13"
 rodio = "0.23"
 rust-embed = "8.11"
 serde = { version = "1.0", features = ["derive"] }

@@ -192,6 +192,14 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - **`checkpoint(run, message)`:** `git add -A` and `git commit` in the worktree, by the service.
     - **Merge:** in the worktree, `git merge --no-ff main`; then the merge checks (file 28) and the `EnginePack` check; then in the main checkout `git merge --ff-only task/<...>`, only when the main checkout has no uncommitted change to the files the task touched. Otherwise the merge waits in "Needs you" with "Your edits to these files are not saved in the game yet".
     - **Run logs:** `.jamgoblin/runs/` and `.jamgoblin/chat/` are in the game's `.gitignore`. At the end of each run, the service commits them to the orphan branch `jamgoblin/runs` with plumbing (`hash-object -w`, a temporary `GIT_INDEX_FILE`, `update-index`, `write-tree`, `commit-tree`, `update-ref`), with no checkout. When a clone has no log files, it restores them from that branch.
+    - **Done in step 3** (`git::Repo`, `git::Git`, unit tests on temporary repositories). Details that the tests or the plan left open:
+      - Each command also clears every inherited `GIT_*` variable, and sets `GIT_TERMINAL_PROMPT=0` and `commit.gpgSign=false`. A director with commit signing on gets unsigned service commits, and no command waits for a prompt.
+      - New repositories use `-c init.defaultRefFormat=files`, not `--ref-format=files`. Git 2.45 added both. An older git ignores the setting, and the files format is its only format. Ubuntu 24.04 has git 2.43.
+      - The service finds the work folder's git folder in `<common git folder>/worktrees/*/gitdir`, never through the work folder's `.git` file. A test writes a false `.git` file and checks that the service still uses the right folder.
+      - When the main checkout is on another branch, the fast-forward moves `main` with `update-ref` and the old value, after `merge-base --is-ancestor`. The director's branch and files do not change.
+      - A merge conflict aborts the merge and returns the paths. File 28 decides what happens next.
+      - Restore writes only missing files, only `100644` blobs, and only names of one part that end in `.jsonl`, in `.jamgoblin/runs/` and `.jamgoblin/chat/`. It reads `jamgoblin/runs`, or `origin/jamgoblin/runs` in a fresh clone.
+      - The test `hooks_never_run` puts failing hooks in `.git/hooks` and in a `core.hooksPath` folder. It fails when the hooks setting is removed.
 *   **Rationale**: "agents never write `.git`; the service commits" (design).
 
 #### 11. `./crates/jg-service/src/recorder.rs` (Create)
@@ -201,6 +209,11 @@ For each handoff, identify the model fields, available actions and a fixture or 
     - It joins the `text_delta` pieces of one turn into one `message` and writes only that.
     - **Secret removal** before every write: a fixed list of key formats (Anthropic, OpenAI, OpenRouter, GitHub, AWS, Google, PixelLab, ElevenLabs, fal, Suno, private key blocks) and the values of the environment variables that the service holds, replaced with `[removed]`. Keychain values join the list in R2.
     - It appends to `.jamgoblin/runs/<start time>-<run>.jsonl` in the main checkout (the producer chat to `.jamgoblin/chat/<date>.jsonl`) with `jg_store::logs::append`, and records the content hash of each write for the watcher (design).
+    - **Done in step 3** (`recorder::Recorder`, `Secrets`, `OwnWrites`). Details:
+      - A text piece has the `seq` of the message that will hold it, as in replay mode. Any other event ends the turn first. A `message` from the driver replaces the pieces, because it holds the whole turn.
+      - Secret removal also covers text pieces and every text field of an event. PixelLab and Suno have no known key format. So the service also removes the values of its environment variables whose names hold `KEY`, `TOKEN`, `SECRET` or `PASSWORD` (8 characters or more). This covers `PIXELLAB_TOKEN`, `ELEVENLABS_TOKEN` and `FAL_KEY`.
+      - The watcher skips a change when the file still has the hash of the service's last write to it. The hash is of the whole file. That is about 1 MB per task log, so the cost is small.
+      - Nothing calls the recorder or the git layer yet. Steps 5, 7 and 8 connect them.
 *   **Rationale**: the design's run recorder.
 
 ### The toolchain (step 4)
