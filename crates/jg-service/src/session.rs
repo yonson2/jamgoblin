@@ -94,6 +94,18 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
     for status in session.service.runtime_status.clone() {
         greeted = greeted && session.out.send(ServiceMessage::Push(status)).await.is_ok();
     }
+    // Subscribed before the status is sent, so no change is lost in between.
+    let pushes = session.service.pushes.subscribe();
+    let toolchain = session.service.toolchain.status();
+    if !toolchain.parts.is_empty() {
+        let push = ServiceMessage::Push(PushEvent::Toolchain(toolchain));
+        greeted = greeted && session.out.send(push).await.is_ok();
+    }
+    let service_pushes = tokio::spawn(forward_service(
+        Arc::clone(&session.service),
+        pushes,
+        session.out.clone(),
+    ));
     if greeted {
         loop {
             match read_frame(&mut reader).await {
@@ -116,6 +128,7 @@ pub async fn serve(stream: Stream, service: Arc<Service>) {
     for forwarder in session.forwarders.values() {
         forwarder.abort();
     }
+    service_pushes.abort();
     writer_task.abort();
     tracing::info!("client disconnected");
 }
@@ -156,6 +169,19 @@ impl Session {
                 Ok(loaded) => loaded.set_artwork(artwork).await,
                 Err(rejected) => rejected,
             },
+            CommandBody::CheckToolchain => {
+                self.service.toolchain.check().await;
+                ReplyResult::Ok(ReplyBody::Done)
+            }
+            CommandBody::InstallToolchain {
+                accept_build_tools_licence,
+            } => {
+                let guard = self.service.client();
+                self.service
+                    .toolchain
+                    .start_install(accept_build_tools_licence, guard)
+                    .await
+            }
             CommandBody::Decide { .. }
             | CommandBody::SendChat { .. }
             | CommandBody::Approve { .. } => rejected("read-only in Milestone 1"),
@@ -206,6 +232,28 @@ async fn forward(
                     "client lagged; sending a snapshot"
                 );
                 project.client_snapshot()
+            }
+            Err(RecvError::Closed) => return,
+        };
+        if out.send(ServiceMessage::Push(event)).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Sends the service's own pushes to one client. After `Lagged`, the toolchain status replaces
+/// the lost events.
+async fn forward_service(
+    service: Arc<Service>,
+    mut events: broadcast::Receiver<PushEvent>,
+    out: mpsc::Sender<ServiceMessage>,
+) {
+    loop {
+        let event = match events.recv().await {
+            Ok(event) => event,
+            Err(RecvError::Lagged(missed)) => {
+                tracing::warn!(missed, "client lagged; sending the toolchain status");
+                PushEvent::Toolchain(service.toolchain.status())
             }
             Err(RecvError::Closed) => return,
         };

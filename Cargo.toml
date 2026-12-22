@@ -28,6 +28,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 interprocess = { version = "2.4", features = ["tokio"] }
 jg-domain = { path = "crates/jg-domain" }
 jg-protocol = { path = "crates/jg-protocol" }
+jg-sandbox = { path = "crates/jg-sandbox" }
 jg-store = { path = "crates/jg-store" }
 libc = "0.2"
 notify = "9.0"

@@ -3,6 +3,7 @@
 pub mod chat;
 pub mod project;
 pub mod run;
+pub mod toolchain;
 pub mod tools;
 
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use jg_protocol::{CommandBody, PushEvent, ReplyBody};
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
 use crate::models::project::{NeedsYou, ProjectModel};
+use crate::models::toolchain::ToolchainModel;
 use crate::models::tools::ToolsModel;
 use crate::service_client::{ClientEvent, DataSource, Failure, ServiceClient, reply_body};
 use crate::views::Screen;
@@ -40,6 +42,7 @@ pub struct AppState {
     pub connection: Connection,
     pub project: Option<Entity<ProjectModel>>,
     pub tools: ToolsModel,
+    pub toolchain: ToolchainModel,
     pub notice: Option<String>,
     pub error: Option<ErrorScreen>,
     /// No project to open: the window shows the first-run screen.
@@ -95,6 +98,7 @@ impl AppState {
             connection: Connection::Connecting,
             project: None,
             tools: ToolsModel::default(),
+            toolchain: ToolchainModel::default(),
             notice: None,
             error: None,
             first_run: false,
@@ -199,6 +203,9 @@ impl AppState {
             }
             PushEvent::RuntimeStatus { .. } => self.tools.apply(&push),
             PushEvent::ServiceNotice { text } => self.notice = Some(text),
+            PushEvent::Toolchain(_) | PushEvent::InstallProgress { .. } => {
+                self.toolchain.apply(&push);
+            }
         }
     }
 
@@ -271,6 +278,36 @@ impl AppState {
             )
             .map(|_| ())
         })
+    }
+
+    /// Asks the service to check the toolchain again. The new status arrives as a push.
+    pub fn check_toolchain(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.toolchain_command(CommandBody::CheckToolchain, cx)
+    }
+
+    /// Installs every toolchain part that is not ready. On Windows, when the linker is missing,
+    /// the director must accept the Visual Studio Build Tools licence first. The progress arrives
+    /// as pushes. An error is the service's reason.
+    pub fn install_toolchain(
+        &self,
+        accept_build_tools_licence: bool,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        let body = CommandBody::InstallToolchain {
+            accept_build_tools_licence,
+        };
+        self.toolchain_command(body, cx)
+    }
+
+    fn toolchain_command(
+        &self,
+        body: CommandBody,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        let Some(client) = self.client.clone() else {
+            return Task::ready(Err("the service is not connected".to_owned()));
+        };
+        cx.spawn(async move |_, _| reply_body(client.command(body).await).map(|_| ()))
     }
 
     fn open_failed(&mut self, reason: &str, cx: &mut Context<Self>) {

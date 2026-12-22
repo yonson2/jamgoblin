@@ -2,6 +2,7 @@
 
 pub mod frame;
 pub mod paths;
+pub mod toolchain;
 
 use std::path::PathBuf;
 
@@ -10,6 +11,7 @@ use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
 use jg_domain::event::EventLine;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use serde::{Deserialize, Serialize};
+use toolchain::{InstallStep, StepState, ToolchainStatus};
 
 /// 1 from M2: `Hello` carries a token.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -77,6 +79,14 @@ pub enum CommandBody {
     Approve {
         project: ProjectId,
         task: TaskId,
+    },
+    /// Checks the toolchain again. The service pushes `Toolchain`.
+    CheckToolchain,
+    /// Installs every part that is not ready. Rejected while an install runs. The service pushes
+    /// `InstallProgress`, then `Toolchain`. On Windows, when the linker is not ready, the director
+    /// must first accept the Visual Studio Build Tools licence, or the command is rejected.
+    InstallToolchain {
+        accept_build_tools_licence: bool,
     },
 }
 
@@ -151,6 +161,14 @@ pub enum PushEvent {
     /// Replay mode: sent just before the replay starts again.
     ReplayRestart {
         project: ProjectId,
+    },
+    /// Sent on every connection, right after `Welcome`, and after each check.
+    Toolchain(ToolchainStatus),
+    /// `line` is the last output line of the running step, if it has one.
+    InstallProgress {
+        step: InstallStep,
+        state: StepState,
+        line: Option<String>,
     },
 }
 

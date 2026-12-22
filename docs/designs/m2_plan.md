@@ -237,6 +237,15 @@ For each handoff, identify the model fields, available actions and a fixture or 
       - **macOS:** with no Command Line Tools, run `xcode-select --install` (the OS shows its own dialog, no admin password), then check again every 10 s.
       - **Measured in this step:** the first build time and the build folder size of the template on each OS. If the first build is over 5 minutes on the owner's Mac, step 5 adds a prebuilt seed: the install builds the template once, and "Make a new game" copies that build folder (an APFS or reflink copy where it exists) into the new game's build folder. A test must first prove that cargo rebuilds the game crate after a change to the copied game.
     - The install runs outside the run sandbox: it is the service's own work, not an agent's.
+    - **Done in step 4** (`toolchain.rs`, protocol `CheckToolchain`, `InstallToolchain`, `Toolchain`, `InstallProgress`, app `models/toolchain.rs`), with these changes:
+      - **Downloads** use the system's `curl` with `--proto =https --tlsv1.2`, or `wget --https-only` when there is no `curl` (Ubuntu desktop has no `curl` by default). They use the system's certificates and proxy settings, and add no TLS crate. The service checks the SHA-256 itself.
+      - **rustup 1.29.4**, with the SHA-256 of six hosts in the source (macOS, Linux and Windows, x86_64 and aarch64). When `rustup` is there but the pinned toolchain or a part of it is not, the install runs `rustup toolchain install`, `component add` and `target add` instead.
+      - **Windows:** `InstallToolchain` carries `accept_build_tools_licence`. When the linker is not ready, the service rejects the command without it. The installer is `https://aka.ms/vs/18/stable/vs_buildtools.exe` (it has no fixed SHA-256, Microsoft signs it), started through PowerShell `Start-Process -Verb RunAs` with VC tools and Windows SDK 28000. Exit code 3010 counts as done. **Not tested yet:** it needs a Windows computer with no Visual Studio. The owner tests it by hand.
+      - **macOS:** git at `/usr/bin/git` counts as missing while the Command Line Tools are missing, because that program only opens the install dialog.
+      - **Linux:** the distribution comes from `/etc/os-release` (`ID`, `ID_LIKE`): apt, dnf or pacman, with `pkexec`. Another distribution, or a failed `pkexec`, gets the `sudo` command to copy (`linux_packages_command`).
+      - The status also carries the bytes in the toolchain folders and in the build folders, for Settings.
+      - An install holds the service open, as a client does, so the idle exit cannot stop it.
+      - **Moved to step 5**, because they need the template: `wasm-bindgen` and `wasm-opt` (their versions come from the template's `Cargo.lock`), `cargo fetch` for the template, and the first-build measures.
 *   **Rationale**: Q16 (owner, 2026-12-21: a script that runs rustup).
 
 #### 13. `./crates/jg-app/src/views/first_run.rs`, `./crates/jg-app/src/views/settings.rs` and `./crates/jg-app/src/words.rs` (Modify)

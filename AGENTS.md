@@ -65,9 +65,12 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
   - `JAMGOBLIN_CLAUDE_PATH`: the `claude` program file, or `none`. Tests use `fixtures/_bin/claude` (`claude.cmd` on Windows).
   - `JAMGOBLIN_CODEX_PATH`: the `codex` program file, or `none`. Tests use `fixtures/_bin/codex` (`codex.cmd` on Windows).
   - `JAMGOBLIN_IDLE_EXIT_SECS`: idle exit after this many seconds with no client (default 60).
+  - `JAMGOBLIN_RUSTUP_INIT`: a `rustup-init` program that the toolchain install runs instead of the download. Tests use a fake one.
 - Logs go to `<logs>/jamgoblind.log`, never to stdout.
 - Socket: a Unix socket in a 0700 folder, or on Windows a named pipe whose SDDL `D:P(A;;GA;;;OW)` lets only its owner open it.
 - If another service answers on the socket, a new one exits with code 0.
+- Toolchain (`toolchain.rs`): Jam Goblin's own Rust is in `<data>/toolchain/rustup` and `<data>/toolchain/cargo` (`RUSTUP_HOME`, `CARGO_HOME`), never in the user's `~/.rustup` or `~/.cargo`. Build folders go in `<data>/builds/`. Every Rust command clears the user's `RUSTUP_*`, `CARGO*` and `RUSTC*` variables. Downloads use the system's `curl` (or `wget`), and the service checks the pinned SHA-256. The service checks the toolchain at start and on `CheckToolchain`, and pushes `Toolchain` to every client.
+- Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.
 - At start, right after the bind and before the first accept, the service writes a random director token to `<runtime>/director-<hash of the socket name>.token` (0600). At exit it deletes the file only if the file still holds its own token. `Hello` must carry the token, or the service closes the connection. The app reads it on each connect, and tries again when a service closes without a reply.
 - Frames are a 4-byte little-endian length, then JSON (`jg_protocol::frame`).
 
@@ -105,7 +108,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 Packages (Ubuntu 24.04):
 
 ```
-gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1 bubblewrap
+gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libudev-dev vulkan-validationlayers libvulkan1 bubblewrap
 ```
 
 Ubuntu 24.04 AppArmor blocks bubblewrap for normal users. CI turns that off with `sysctl kernel.apparmor_restrict_unprivileged_userns=0`. With `JG_SANDBOX_REQUIRED=1` (set in CI), the `jg-sandbox` probe test fails when the sandbox does not work. Without it, the test is skipped.

@@ -18,6 +18,7 @@ mod socket;
 #[cfg(windows)]
 mod socket_windows;
 mod tokens;
+mod toolchain;
 mod watch;
 
 use std::ffi::OsString;
@@ -29,9 +30,10 @@ use anyhow::{Context as _, bail};
 use clap::Parser;
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::{BUILD, PushEvent};
-use tokio::sync::watch as state;
+use tokio::sync::{broadcast, watch as state};
 
 use crate::projects::Projects;
+use crate::toolchain::Toolchain;
 
 #[derive(Parser)]
 #[command(name = "jamgoblind", version, about = "The Jam Goblin service")]
@@ -51,6 +53,9 @@ pub struct Service {
     pub runtime_status: Vec<PushEvent>,
     /// `Hello` must carry it.
     pub director_token: String,
+    pub toolchain: Arc<Toolchain>,
+    /// Pushes for every client, not for one project: the toolchain status and install progress.
+    pub pushes: broadcast::Sender<PushEvent>,
     clients: state::Sender<usize>,
 }
 
@@ -76,6 +81,8 @@ struct Config {
     replay: Option<f64>,
     claude_path: Option<OsString>,
     codex_path: Option<OsString>,
+    rustup_init: Option<OsString>,
+    data: PathBuf,
     idle_exit: Duration,
 }
 
@@ -84,6 +91,7 @@ fn main() -> anyhow::Result<()> {
     let home = std::env::var_os("JAMGOBLIN_HOME").map(PathBuf::from);
     let claude_path = std::env::var_os("JAMGOBLIN_CLAUDE_PATH");
     let codex_path = std::env::var_os("JAMGOBLIN_CODEX_PATH");
+    let rustup_init = std::env::var_os("JAMGOBLIN_RUSTUP_INIT");
     let idle_secs = std::env::var("JAMGOBLIN_IDLE_EXIT_SECS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -107,6 +115,8 @@ fn main() -> anyhow::Result<()> {
         replay: args.replay,
         claude_path,
         codex_path,
+        rustup_init,
+        data: folders.data.clone(),
         idle_exit: Duration::from_secs(idle_secs),
     };
     tokio::runtime::Builder::new_multi_thread()
@@ -126,6 +136,9 @@ fn init_logs(logs: &Path) -> anyhow::Result<tracing_appender::non_blocking::Work
         .init();
     Ok(guard)
 }
+
+/// Install progress comes in bursts of output lines. A client that lags gets the status again.
+const PUSHES: usize = 1024;
 
 async fn run(config: Config) -> anyhow::Result<()> {
     if socket::is_live(&config.socket).await {
@@ -147,12 +160,21 @@ async fn run(config: Config) -> anyhow::Result<()> {
     ];
     tracing::info!(?runtime_status, "agent tool check");
     let (clients, idle) = state::channel(0);
+    let (pushes, _) = broadcast::channel(PUSHES);
+    let toolchain = Arc::new(Toolchain::new(
+        &config.data,
+        config.rustup_init,
+        pushes.clone(),
+    ));
     let service = Arc::new(Service {
         projects: Projects::new(config.replay),
         runtime_status,
         director_token,
+        toolchain: Arc::clone(&toolchain),
+        pushes,
         clients,
     });
+    tokio::spawn(async move { toolchain.check().await });
 
     let idle_exit = idle_exit(idle, config.idle_exit);
     tokio::pin!(idle_exit);

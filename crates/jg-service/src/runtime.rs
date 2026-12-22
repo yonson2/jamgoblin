@@ -106,7 +106,7 @@ async fn version(program: &Path) -> Option<String> {
 }
 
 /// The first token like `2.1.348` in `2.1.348 (Claude Code)` or `0.178.0` in `codex-cli 0.178.0`.
-fn parse_version(output: &str) -> Option<String> {
+pub(crate) fn parse_version(output: &str) -> Option<String> {
     output
         .split_whitespace()
         .find(|token| {

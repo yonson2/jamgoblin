@@ -12,6 +12,7 @@ use jg_domain::event::{Event, parse_line};
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot};
 use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
+use jg_protocol::toolchain::{Part, PartState, ToolchainStatus};
 use jg_protocol::{
     BUILD, ClientMessage, CommandBody, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent, ReplyBody,
     ReplyResult, ServiceMessage,
@@ -101,6 +102,8 @@ fn name(socket: &SocketName) -> Name<'_> {
 struct Client {
     stream: Stream,
     next_id: u64,
+    /// The startup toolchain check pushes at any time. Most tests skip its pushes.
+    toolchain_pushes: bool,
 }
 
 impl Client {
@@ -116,6 +119,7 @@ impl Client {
         let mut client = Self {
             stream: Stream::connect(name(&service.socket)).await.unwrap(),
             next_id: 0,
+            toolchain_pushes: false,
         };
         client
             .send(&ClientMessage::Hello {
@@ -147,10 +151,21 @@ impl Client {
     }
 
     async fn try_recv(&mut self) -> Option<ServiceMessage> {
-        tokio::time::timeout(WAIT, read_frame(&mut &self.stream))
-            .await
-            .expect("no message from the service")
-            .unwrap()
+        loop {
+            let message = tokio::time::timeout(WAIT, read_frame(&mut &self.stream))
+                .await
+                .expect("no message from the service")
+                .unwrap();
+            let toolchain = matches!(
+                message,
+                Some(ServiceMessage::Push(
+                    PushEvent::Toolchain(_) | PushEvent::InstallProgress { .. }
+                ))
+            );
+            if self.toolchain_pushes || !toolchain {
+                return message;
+            }
+        }
     }
 
     async fn recv(&mut self) -> ServiceMessage {
@@ -712,4 +727,182 @@ async fn no_clients_means_idle_exit() {
         .await
         .expect("the service did not exit within 3 s");
     assert!(status.success());
+}
+
+impl Client {
+    /// Waits for a `Toolchain` push that `done` accepts. Keeps the other pushes in `pushed`.
+    async fn toolchain_until(
+        &mut self,
+        pushed: &mut Vec<PushEvent>,
+        done: impl Fn(&ToolchainStatus) -> bool,
+    ) -> ToolchainStatus {
+        if let Some(PushEvent::Toolchain(status)) = pushed
+            .iter()
+            .rev()
+            .find(|push| matches!(push, PushEvent::Toolchain(status) if done(status)))
+        {
+            return status.clone();
+        }
+        loop {
+            match self.push().await {
+                PushEvent::Toolchain(status) if done(&status) => return status,
+                other => pushed.push(other),
+            }
+        }
+    }
+}
+
+fn state(status: &ToolchainStatus, part: Part) -> Option<PartState> {
+    status.get(part).map(|status| status.state)
+}
+
+#[tokio::test]
+async fn the_toolchain_check_reports_every_part() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    client.toolchain_pushes = true;
+    let mut pushed = Vec::new();
+    let reply = client
+        .command_with(CommandBody::CheckToolchain, &mut pushed)
+        .await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    let status = client
+        .toolchain_until(&mut pushed, |status| !status.parts.is_empty())
+        .await;
+    let parts: Vec<Part> = status.parts.iter().map(|status| status.part).collect();
+    let mut expected = vec![Part::Git, Part::Linker, Part::Rust];
+    if cfg!(target_os = "linux") {
+        expected.push(Part::Sandbox);
+    }
+    assert_eq!(parts, expected);
+    // The temporary home has no Rust.
+    assert_eq!(state(&status, Part::Rust), Some(PartState::Missing));
+    assert!(!status.installing);
+}
+
+/// A fake `rustup-init`: it writes its arguments and Rust folders, then puts a fake `rustup` in
+/// `$CARGO_HOME/bin` that answers the service's checks.
+#[cfg(unix)]
+const FAKE_RUSTUP_INIT: &str = r#"#!/bin/sh
+mkdir -p "$CARGO_HOME/bin"
+printf '%s\n' "$@" > "$CARGO_HOME/../init-args"
+printf '%s\n' "$RUSTUP_HOME" "$CARGO_HOME" "$RUSTUP_INIT_SKIP_PATH_CHECK" > "$CARGO_HOME/../init-env"
+echo "info: fake install" >&2
+cat > "$CARGO_HOME/bin/rustup" <<'END'
+#!/bin/sh
+case "$1" in
+  run) echo "rustc 1.100.1 (0000000 2026-11-25)" ;;
+  component) printf 'clippy-x\nrust-std-wasm32-unknown-unknown\nrustfmt-x\n' ;;
+esac
+END
+chmod +x "$CARGO_HOME/bin/rustup"
+"#;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn install_runs_rustup_init_in_jam_goblins_folders() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use jg_protocol::toolchain::{InstallStep, StepState};
+
+    let tools = tempfile::tempdir().unwrap();
+    let rustup_init = tools.path().join("rustup-init");
+    std::fs::write(&rustup_init, FAKE_RUSTUP_INIT).unwrap();
+    std::fs::set_permissions(&rustup_init, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let service = start_with(|command| {
+        command.env("JAMGOBLIN_RUSTUP_INIT", &rustup_init);
+    })
+    .await;
+    let mut client = Client::ready(&service).await;
+    client.toolchain_pushes = true;
+    let mut pushed = Vec::new();
+    client
+        .command_with(CommandBody::CheckToolchain, &mut pushed)
+        .await;
+    let before = client
+        .toolchain_until(&mut pushed, |status| !status.parts.is_empty())
+        .await;
+    if state(&before, Part::Linker) != Some(PartState::Ready) {
+        // The install would ask for an admin password or open a dialog.
+        eprintln!("skipped: the linker is not ready on this computer");
+        return;
+    }
+
+    let mut pushed = Vec::new();
+    let reply = client
+        .command_with(
+            CommandBody::InstallToolchain {
+                accept_build_tools_licence: false,
+            },
+            &mut pushed,
+        )
+        .await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+    let after = client
+        .toolchain_until(&mut pushed, |status| {
+            !status.installing && state(status, Part::Rust) == Some(PartState::Ready)
+        })
+        .await;
+    assert_eq!(
+        after
+            .get(Part::Rust)
+            .and_then(|rust| rust.version.as_deref()),
+        Some("1.100.1")
+    );
+    let progress: Vec<(InstallStep, StepState, Option<String>)> = pushed
+        .into_iter()
+        .filter_map(|push| match push {
+            PushEvent::InstallProgress { step, state, line } => Some((step, state, line)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        progress,
+        [
+            (InstallStep::Rust, StepState::Running, None),
+            (
+                InstallStep::Rust,
+                StepState::Running,
+                Some("info: fake install".to_owned())
+            ),
+            (InstallStep::Rust, StepState::Done, None),
+        ]
+    );
+
+    let toolchain = service.home.path().join("data/toolchain");
+    let args = std::fs::read_to_string(toolchain.join("init-args")).unwrap();
+    assert_eq!(
+        args.lines().collect::<Vec<_>>(),
+        [
+            "-y",
+            "--no-modify-path",
+            "--profile",
+            "minimal",
+            "--default-toolchain",
+            "1.100.1",
+            "-c",
+            "rustfmt,clippy",
+            "-t",
+            "wasm32-unknown-unknown",
+        ]
+    );
+    let env = std::fs::read_to_string(toolchain.join("init-env")).unwrap();
+    let rustup_home = toolchain.join("rustup");
+    let cargo_home = toolchain.join("cargo");
+    assert_eq!(
+        env.lines().collect::<Vec<_>>(),
+        [
+            rustup_home.to_str().unwrap(),
+            cargo_home.to_str().unwrap(),
+            "yes"
+        ]
+    );
+
+    // Every part is ready now, so a second install has nothing to do.
+    let reply = client
+        .command(CommandBody::InstallToolchain {
+            accept_build_tools_licence: false,
+        })
+        .await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
 }

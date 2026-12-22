@@ -4042,6 +4042,7 @@ dependencies = [
  "interprocess",
  "jg-domain",
  "jg-protocol",
+ "jg-sandbox",
  "jg-store",
  "notify",
  "notify-debouncer-full",

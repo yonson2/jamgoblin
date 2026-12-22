@@ -18,13 +18,14 @@ getrandom.workspace = true
 interprocess.workspace = true
 jg-domain.workspace = true
 jg-protocol.workspace = true
+jg-sandbox.workspace = true
 jg-store.workspace = true
 notify.workspace = true
 notify-debouncer-full.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "process", "macros", "signal"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "time", "sync", "process", "macros", "signal", "fs"] }
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
