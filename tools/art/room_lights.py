@@ -1,4 +1,4 @@
-"""Build the two soft masks used by the Studio lighting pass."""
+"""Build the soft masks for the light, the steam and the dust of the Studio."""
 from pathlib import Path
 
 from PIL import Image
@@ -18,5 +18,5 @@ def mask(name, rgb, width, height, strength):
     sidecar(path, "jamgoblin", rel(script), f"Soft {name} for the studio.", sources=[script])
 
 
-mask("shadow", (66, 29, 34), 168, 68, 105)
+mask("puff", (255, 248, 236), 64, 64, 255)
 mask("candle", (255, 190, 86), 144, 144, 145)

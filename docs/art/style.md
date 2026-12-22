@@ -109,9 +109,17 @@ controls stay in Blender. NOTES.md has the export command and checks.
   - a fixed orthographic sprite camera, facing the character's front, 30 degrees above horizontal, the same
     camera as the room (owner, 2026-12-20; it was 15 degrees);
   - transparent film;
-  - 384 × 384 frames;
-  - 12 frames per loop at 12 fps.
+  - 384 pixels for the 1.4 m of a sprite square;
+  - 60 frames per second (owner, 2026-12-22; it was 12 frames per loop at 12 fps).
 - **Light:** use the 4-light rig, not "one shared key light".
+- **Motion:** `blender/stage.py` makes every studio clip ([how to run it](../../tools/art/README.md#motion)).
+  - A movement has weight: the hips go over the foot that carries, a crouch comes before a jump, and the knees take
+    the landing.
+  - Parts follow: the head leads a turn, and ears, hair, straps and the jam drop come later.
+  - Feet do not slide. Hands touch what they work on.
+  - No two characters share a gesture in `idle` and `mood`.
+  - No jump: `stage.py --check` must pass for every clip and every cut.
+- **Shadow:** each frame has its own soft shadow on the floor.
 - The brand model keeps `Pec_Idle` at 24 fps for 8 seconds. The [studio copy](../../art-src/studio/producer/NOTES.md)
   has a separate 12-frame idle. Check the blink and the jam motion at 384 px.
 - All [six studio rigs](../../art-src/studio/) have Idle, Working, Waiting, Done and a separate Blink action.
@@ -123,9 +131,7 @@ Rules from the first style check (owner, 2026-12-18):
   every character, so a short character looks short and a tall one looks tall. A character must fit that
   frame in every frame of every loop; `render.py` stops if it does not. A change of the shared scale is a
   re-render of every character.
-- **Blink.** The idle loop has no blink. The blink is a second action with the same breathing plus one blink.
-  `render.py` keeps only the blink frames that differ from the idle frames, and the app swaps them into the
-  idle every 3 to 5 seconds. A 1 s loop with a blink in it blinks 60 times a minute.
+- **Blink.** Blinks are part of each clip, at uneven times, 2 to 6 seconds apart.
 - **Working loops show contact.** A working loop shows one clear action in which the tool meets the prop or
   a surface (the brush dips into the palette, the fingers touch the keys). It reads in silhouette at
   192 points. No prop covers the face in any frame.

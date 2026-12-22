@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/stage.py",
+  "prompt": "art, working, sprite camera",
+  "created": "2026-12-22T22:59:10Z",
+  "sources": [
+    "art-src/studio/art/art.blend",
+    "tools/art/blender/stage.py",
+    "tools/art/install_sprites.py"
+  ],
+  "content_hash": "d8dfd0a20f1c6eeaa521031eda1e8de2fae5527eec23bd838bc3ab8783324599"
+}

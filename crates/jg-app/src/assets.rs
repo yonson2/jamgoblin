@@ -25,7 +25,8 @@ gpui_kit::assets::icon_assets!(
         Signpost,
         ListChecks,
         Shield,
-        Plug
+        Plug,
+        Music
     ]
 );
 

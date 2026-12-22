@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/stage.py",
+  "prompt": "story, visit-producer, sprite camera",
+  "created": "2026-12-22T23:01:09Z",
+  "sources": [
+    "art-src/studio/story/story.blend",
+    "tools/art/blender/stage.py",
+    "tools/art/install_sprites.py"
+  ],
+  "content_hash": "d4f90fb0a7d2e384d3e921754368b9a74ad61385580417544907ee39e3283e7c"
+}

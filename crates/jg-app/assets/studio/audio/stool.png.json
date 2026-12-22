@@ -1,11 +1,12 @@
 {
   "provider": "jamgoblin",
-  "model": "tools/art/blender/walk.py",
-  "prompt": "audio footstool",
-  "created": "2026-12-21T22:38:51Z",
+  "model": "tools/art/blender/stage.py",
+  "prompt": "audio, stool, sprite camera",
+  "created": "2026-12-22T22:57:53Z",
   "sources": [
-    "tools/art/blender/walk.py",
-    "tools/art/blender/stations.py"
+    "art-src/studio/audio/audio.blend",
+    "tools/art/blender/stage.py",
+    "tools/art/install_sprites.py"
   ],
-  "content_hash": "d9f9e985add3c54fd38291825433bac67006c139e2f5a6202ec60c8cefdbbfc3"
+  "content_hash": "358173b2331b5eaaac50d526aef34e92e0f518b4e5a4c4c1934269d0d6ba7f30"
 }

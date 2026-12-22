@@ -21,6 +21,7 @@ getrandom.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
 interprocess.workspace = true
+jg-clip.workspace = true
 jg-protocol.workspace = true
 percent-encoding.workspace = true
 rodio.workspace = true

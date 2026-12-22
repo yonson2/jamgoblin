@@ -1,11 +1,12 @@
 {
   "provider": "jamgoblin",
-  "model": "tools/art/blender/walk.py",
-  "prompt": "qa footstool",
-  "created": "2026-12-21T22:38:49Z",
+  "model": "tools/art/blender/stage.py",
+  "prompt": "qa, stool, sprite camera",
+  "created": "2026-12-22T23:00:49Z",
   "sources": [
-    "tools/art/blender/walk.py",
-    "tools/art/blender/stations.py"
+    "art-src/studio/qa/qa.blend",
+    "tools/art/blender/stage.py",
+    "tools/art/install_sprites.py"
   ],
-  "content_hash": "92131551f68d54d986a916c9dd38bd8ccdebabb9381a3a9c49f3607b2934f83f"
+  "content_hash": "70f55271b003a7a3f06e753dea554e061ce72f76c3fede3ddd7e91b70a5aedc4"
 }

@@ -12,9 +12,10 @@ their dates are in `models.toml` and `docs/research/models.md`.
 | `blender/silhouettes.py` | Renders the rest pose from the 4 turnaround angles, for `pilot.py`. | No |
 | `blender/room.py` | Checks the studio room in `room.blend` (spots, keep-clear, margins) and renders it at 2 pixels per room pixel. Writes `out/render/room/`. | No |
 | `blender/room_parts.py` | Clay parts that `art-src/studio/room/build.py` builds the room from. | No |
-| `install_sprites.py` | Copies approved loops (or, with `room`, the room) into the app's assets and updates `manifest.toml`. | No |
+| `blender/stage.py` | Solves, checks and renders the studio motion. Writes `out/motion/<c>/`. | No |
+| `install_sprites.py` | Packs the motion into clips for the app (or, with `room`, copies the room) and updates `manifest.toml`. | No |
+| `room_lights.py` | Draws the soft pictures for the candle light, the steam and the dust. | No |
 | `review.py` | Builds one HTML review page with Approve, Re-roll and a note for each item. | No |
-| `placeholder.py` | Writes the placeholder studio art. | No |
 
 Key: `OPENROUTER_API_KEY`, from the environment or from `.env`. A tool never prints it.
 
@@ -35,44 +36,35 @@ Spend: every paid call needs `--step 6b|6c|6d`. The caps are $10, $40 and $100. 
 7. `blender -b art-src/studio/<c>/<c>.blend --python-exit-code 1 -P tools/art/blender/render.py -- --loops <C>_Idle:idle,<C>_Working:working --out tools/art/out/render/<c>`
 8. `pilot.py <c> --agent-minutes <n> --fixes <n>` (run from `tools/art/`). Props named other than `<C>_Prop_*` need `--hide <text>...`.
 
-## Studio workstations
+## Motion
 
-Run these commands from the repository root with the [room](../../art-src/studio/room/NOTES.md) and the original character files present. The bake reads the target surfaces from the room and creates editable copies in `tools/art/out/stations/<c>/`. The source actions stay intact.
+Scripts animate the studio characters. A solver moves the approved rigs at 60 frames per second, and Cycles renders each frame with the shared camera and light. The `Idle` and `Working` actions of a rig give only the base pose.
 
-```sh
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/stations.py -- check art code audio story qa
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/stations.py -- art code audio story qa
-for c in art code audio story qa; do python3 tools/art/install_sprites.py "$c" --station; done
-python3 tools/art/room_lights.py
-```
+| Script in `blender/` | Job |
+|---|---|
+| `motion.py` | The solver: springs, balance, breathing, gaze, blinks, IK for arms and legs, ears and hair that follow. |
+| `acts.py` | What a character does on its idle spot: `idle`, `mood`, `waiting`, `done`. |
+| `posts.py` | The work of each character at its workstation: `working`. The hands must touch the keys, the paper or the canvas. |
+| `travel.py` | Walks, turns and hops with planted feet. |
+| `routes.py` | The way to the workstation and back (`go`, `home`) and the visits (`visit-<department>`). |
+| `stage.py` | The command: solve, check, render. |
+| `stations.py` | The places of the workstations, the footstools and Story's pen. |
 
-The check tests arm reach, foot positions and collisions with the station furniture. It allows contact between the tools or fingers and their work surfaces. The bake uses the shared 30° camera. The installer writes one working anchor per loop and keeps the idle anchor for the other states. Pec uses the original working loop on the rug.
-
-After rendering the normal idle and blink frames, add a glance to frames 6 through 8. Use the same command for each character with its own action name, including `Qa_Blink` and `Producer_Blink`.
-
-```sh
-blender -b art-src/studio/art/art.blend -t 3 --python-exit-code 1 -P tools/art/blender/render.py -- --loops Art_Blink:idle --glance --out tools/art/out/render/art
-python3 tools/art/install_sprites.py art idle
-```
-
-### Walks
-
-Build the workstations first. The walk uses their poses and the idle positions in the manifest. The check verifies foot placement and clearance from the furniture at each step. The bake stores the editable action in `out/walk/<c>/`, renders 14 frames at 12 fps and renders each footstool separately. The installer writes one position per frame. The app plays the frames in reverse for the return trip.
+Run these commands from the repository root. They need the [room](../../art-src/studio/room/NOTES.md) and the character files.
 
 ```sh
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk.py -- check art code audio story qa
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/walk.py -- art code audio story qa
-for c in art code audio story qa; do python3 tools/art/install_sprites.py "$c" --walk; done
+# Look for jumps in every clip and between clips. Seconds.
+blender -b --factory-startup --python-exit-code 1 -P tools/art/blender/stage.py -- qa --acts idle,mood,waiting,done,working,go,home,visit-art,visit-audio --check
+# A quick look: small frames, one in ten.
+blender -b --factory-startup --python-exit-code 1 -P tools/art/blender/stage.py -- qa --acts idle --preview --every 10
+# The real frames, 0.8 seconds each with --gpu on an M1 Pro. --resume keeps the frames that exist.
+blender -b --factory-startup --python-exit-code 1 -P tools/art/blender/stage.py -- qa --acts idle --gpu --resume
+# The footstool of Audio, Story or Second opinion.
+blender -b --factory-startup --python-exit-code 1 -P tools/art/blender/stage.py -- qa --acts stool --gpu
+# Into the app.
+python3 tools/art/install_sprites.py qa
 ```
 
-### Visits
+The floor and the footstool catch the shadow of the character, so each frame has its own soft shadow. They do not change the light on the character. The footstool is a separate picture, because it stays when the character leaves.
 
-The eight routes in `blender/visits.py` use the idle positions in the manifest and the original rigs. The check tests foot placement and furniture clearance. Each trip includes the approach, greeting and return. The bake saves the editable scene and the anchor for each frame in `out/visits/<character>/`.
-
-```sh
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/visits.py -- check producer story code art qa audio
-blender -b --factory-startup -t 3 --python-exit-code 1 -P tools/art/blender/visits.py -- producer story code art qa audio
-for c in producer story code art qa audio; do python3 tools/art/install_sprites.py "$c" --visits; done
-```
-
-The app reads the destination from `visit-<department>` in the manifest. Each trip plays once at 12 fps. The cache keeps only the current frame of a visit. The loop sidecar covers all frames in numeric order.
+`install_sprites.py` packs a clip as AV1 with the transparency below the colour. It also finds the `exits` of a loop: the frames with the pose of the first frame. The app starts another clip only there. A clip that moves through the room has a `path` with one position per frame.

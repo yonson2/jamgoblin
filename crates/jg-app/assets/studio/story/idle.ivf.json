@@ -1,0 +1,12 @@
+{
+  "provider": "jamgoblin",
+  "model": "tools/art/blender/stage.py",
+  "prompt": "story, idle, sprite camera",
+  "created": "2026-12-22T23:00:38Z",
+  "sources": [
+    "art-src/studio/story/story.blend",
+    "tools/art/blender/stage.py",
+    "tools/art/install_sprites.py"
+  ],
+  "content_hash": "716c2df04f3021ca63f17c3e628cfe826980b81dda5aea867ae7098c58173ffb"
+}

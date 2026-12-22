@@ -2,13 +2,13 @@
 
 These passes go from the Blender source to the running desktop app. Keep the six existing characters, the clay materials, the 30° camera and the scale in [the art style](style.md). The [original room brief](room-brief.md) records the first room build.
 
-The [day and evening rooms](../../art-src/studio/room/NOTES.md), five workstation loops and six idle glances are in the app for review. See the [rebuild instructions](../../tools/art/README.md#studio-workstations).
+The [day and evening rooms](../../art-src/studio/room/NOTES.md) and all character clips are in the app. See [how to make the clips](../../tools/art/README.md#motion).
 
-Pec works on the rug. Each of the other five characters walks between the idle spot and the workstation when work starts or stops. A task change during the walk can reverse it. Opening a project, taking a pinned screenshot or using Reduce motion shows the destination immediately.
+Pec works on the rug. Each of the other five characters walks between the idle spot and the workstation when work starts or stops. The nameplate changes at once. The character first ends its movement, then leaves. Opening a project, taking a pinned screenshot or using Reduce motion shows the destination immediately.
 
-All six characters can visit a neighbor. Pec visits Story and Code. Second opinion visits Art and Audio. Each neighbor can also make the return visit. After eight seconds in the Studio, one idle character can walk over to a working neighbor, nod and walk home. Visits rotate with a 24-second pause between them. The nameplate and click target move with the visitor.
+All six characters can visit a neighbor. Pec visits Story and Code. Second opinion visits Art and Audio. Each neighbor can also make the return visit. After eight seconds in the Studio, one idle character can walk over to a working neighbor, greet them and walk home. The host stays until the guest leaves. Visits rotate with a 24-second pause between them. The nameplate and click target move with the visitor.
 
-A change to either character’s task or a request for a decision ends the visit. Visits leave the task status unchanged. Reduce motion and pinned screenshots disable visits.
+New work for the guest or a request for a decision stops a visit that did not start. A guest on the way ends the visit first. Visits leave the task status unchanged. Reduce motion and pinned screenshots disable visits.
 
 In Assets, select **Show on easel** on a PNG. **Clear easel** restores the original illustration. The monitor shows the latest game screenshot from a passed check. Each surface keeps its studio illustration if the project image is missing or cannot load.
 
@@ -33,4 +33,4 @@ Use the result to plan Code typing at the computer, Audio playing the keyboard, 
 
 ## Checks for each pass
 
-Use the existing art tools and sidecars. Check the room with all six characters, including the status and label areas. Run the sprite memory test before adding layers or longer loops. Keep pinned screenshots repeatable. Follow the [project rules](../../AGENTS.md#rules) for UI changes and commits.
+Use the existing art tools and sidecars. Check the room with all six characters, including the status and label areas. Keep pinned screenshots repeatable. Follow the [project rules](../../AGENTS.md#rules) for UI changes and commits.

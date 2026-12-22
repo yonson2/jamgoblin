@@ -2,11 +2,10 @@
 //! Clicking a character opens its department.
 
 pub mod character;
+mod life;
 mod preview;
 pub mod sprites;
 mod visits;
-
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::base::Button;
@@ -15,17 +14,17 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Task, TestSupportExt as _, Window, div, img, px,
+    AnyElement, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Render, RenderImage, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, TestSupportExt as _, WeakEntity, Window, div, img, px,
 };
 
 use crate::clock::AnimationClock;
 use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{CharacterState, DEPARTMENTS, DepartmentStatus, StatusFlag};
-use crate::studio::character::Character;
-use crate::studio::sprites::{Manifest, SpriteStore};
+use crate::studio::character::{Character, Clock, Projector, Shot};
+use crate::studio::sprites::{Manifest, STOOL, SpriteStore};
 use crate::views::director::{Bindings, Controls, WebBuild};
 use crate::views::parts::needs_you_icon;
 use crate::views::parts::{Tone, banner, dot, open_button, page_title, status_tone};
@@ -40,6 +39,8 @@ const PLATE_HEIGHT: f32 = 30.;
 // Leave some wall above the arch even when the window is short.
 const MAX_CROP: f32 = 0.105;
 const HORIZON: f32 = 260.;
+/// The screen refreshes faster on some computers, but the clips have no more frames.
+const FPS: u64 = 60;
 /// Edge colours measured by tools/art/blender/room.py.
 const DAY: (u32, u32) = (0x00fd_e8dd, 0x00e8_a879);
 const NIGHT: (u32, u32) = (0x0075_6f84, 0x0078_625e);
@@ -50,11 +51,11 @@ pub struct StudioView {
     store: SpriteStore,
     project: Option<jg_protocol::jg_domain::common::ProjectId>,
     characters: Vec<Character>,
+    projectors: [Projector; DEPARTMENTS.len()],
     visits: visits::Visits,
     previews: [preview::Preview; 2],
     clock: AnimationClock,
     reduce_motion: bool,
-    _ticker: Option<Task<()>>,
 }
 
 impl StudioView {
@@ -62,109 +63,227 @@ impl StudioView {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         let store = SpriteStore::new(Manifest::load());
         let clock = state.read(cx).clock;
-        // A repaint at the fastest loop's fps, only while the studio is shown and the clock runs.
-        let ticker = (!clock.is_pinned()).then(|| {
-            let fps = store
-                .manifest
-                .character
-                .iter()
-                .flat_map(|spec| &spec.loops)
-                .map(|spec| spec.fps)
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(1000 / u64::from(fps)))
-                        .await;
-                    if this
-                        .update(cx, |view, cx| {
-                            if !view.reduce_motion {
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-        });
         Self {
             state,
             bindings,
             store,
             project: None,
             characters: Vec::new(),
+            projectors: Default::default(),
             visits: visits::Visits::default(),
             previews: Default::default(),
             clock,
             reduce_motion: false,
-            _ticker: ticker,
         }
     }
 }
 
 impl StudioView {
-    fn visit(
+    /// Moves every character to the current time, and returns the visit that the room shows.
+    fn animate(
         &mut self,
         statuses: &[(DepartmentStatus, Tone); DEPARTMENTS.len()],
-    ) -> Option<visits::VisitFrame> {
+        dark: bool,
+        window: &mut Window,
+    ) -> Option<visits::Route> {
+        let ms = self.clock.ms();
+        let clock = if self.reduce_motion {
+            Clock::Still
+        } else if self.clock.is_pinned() {
+            Clock::Pinned
+        } else {
+            Clock::Running
+        };
+        self.store.room(dark, window);
+        let manifest = &self.store.manifest;
+        let specs = DEPARTMENTS.map(|department| manifest.character(department.as_str()));
+        let playing = |slot: usize| {
+            specs[slot].map_or("", |spec| self.characters[slot].clip(spec).state.as_str())
+        };
         let settled = std::array::from_fn(|slot| {
             let status = &statuses[slot].0;
-            (self.characters[slot].settled(status.character)
-                && (status.line == words::IDLE || status.character == CharacterState::Working))
-                .then_some(status.character)
+            let ready = match status.character {
+                CharacterState::Idle => {
+                    status.line == words::IDLE && matches!(playing(slot), "idle" | "mood")
+                }
+                state => playing(slot) == state.as_str(),
+            };
+            ready.then_some(status.character)
         });
+        let away = std::array::from_fn(|slot| playing(slot).starts_with("visit-"));
         let quiet = statuses
             .iter()
             .all(|(s, _)| s.character != CharacterState::Waiting);
-        let clock = self.clock;
-        self.visits.sample(
-            &self.store.manifest,
-            clock.ms(),
-            quiet && !self.reduce_motion && !clock.is_pinned(),
-            settled,
-        )
+        self.visits
+            .update(ms, quiet && clock == Clock::Running, settled, away);
+        let (asked, current) = (self.visits.asked(), self.visits.current());
+        let mut cues = [None; DEPARTMENTS.len()];
+        for (slot, spec) in specs.iter().enumerate() {
+            let Some(spec) = spec else { continue };
+            let state = if current.is_some_and(|visit| visit.host == slot) {
+                CharacterState::Working
+            } else {
+                statuses[slot].0.character
+            };
+            let visit = asked.filter(|v| v.guest == slot).map(|v| v.clip);
+            let cue = self.characters[slot].step(spec, state, visit, ms, clock);
+            self.projectors[slot].load(spec, cue, self.store.light(&spec.id));
+            cues[slot] = Some(cue);
+        }
+        // All clips decode at the same time before the first one has to be ready.
+        for ((projector, spec), cue) in self.projectors.iter_mut().zip(specs).zip(cues) {
+            if let (Some(spec), Some(cue)) = (spec, cue) {
+                let wait = clock != Clock::Running || projector.shot.is_none();
+                projector.show(spec, cue, wait, window);
+            }
+        }
+        current
     }
 
-    /// Keep the sprite and its label in a single focus and click target.
-    fn spot(
+    /// The two characters of a visit, from the left, and the line between their labels.
+    fn split(&self, visit: visits::Route) -> Option<(usize, usize, f32)> {
+        let x = |slot: usize| {
+            let spec = self.store.manifest.character(DEPARTMENTS[slot].as_str())?;
+            let shot = self.projectors[slot].shot.as_ref()?;
+            Some(spec.anchor(shot.clip, shot.frame)[0])
+        };
+        let (guest, host) = (x(visit.guest)?, x(visit.host)?);
+        let split = f32::midpoint(guest, host);
+        Some(if guest < host {
+            (visit.guest, visit.host, split)
+        } else {
+            (visit.host, visit.guest, split)
+        })
+    }
+
+    fn at_work(&self, department: Department) -> bool {
+        let shot = DEPARTMENTS
+            .iter()
+            .zip(&self.projectors)
+            .find_map(|(d, projector)| projector.shot.as_ref().filter(|_| *d == department));
+        shot.zip(self.store.manifest.character(department.as_str()))
+            .is_some_and(|(shot, spec)| spec.loops[shot.clip].state == "working")
+    }
+
+    /// Asks for the next picture when the clips have one.
+    fn next_frame(view: WeakEntity<Self>, shown: u64, window: &Window) {
+        window.on_next_frame(move |window, cx| {
+            let Some(this) = view.upgrade() else { return };
+            if this.read(cx).clock.ms() * FPS / 1000 == shown {
+                Self::next_frame(view, shown, window);
+            } else {
+                this.update(cx, |_, cx| cx.notify());
+            }
+        });
+    }
+
+    /// The room with everything in it, without the labels.
+    fn scenery(
         &mut self,
+        layout: &RoomLayout,
+        (width, height): (f32, f32),
+        dark: bool,
+        window: &mut Window,
+    ) -> Div {
+        let (wall, floor) = if dark { NIGHT } else { DAY };
+        let room = &self.store.manifest.room;
+        let [room_width, room_height] =
+            [room.width, room.height].map(|side| px(f32::from(side) * layout.scale));
+        let mut frame = div()
+            .relative()
+            .w(px(width))
+            .h(px(height))
+            .flex_none()
+            .overflow_hidden()
+            .rounded(px(18.))
+            .bg(gpui_kit::rgb(floor))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(HORIZON * layout.scale - layout.crop))
+                    .bg(gpui_kit::rgb(wall)),
+            );
+        for image in self.store.room(dark, window) {
+            frame = frame.child(
+                img(image.clone())
+                    .absolute()
+                    .top(px(-layout.crop))
+                    .left(px(layout.left))
+                    .w(room_width)
+                    .h(room_height)
+                    .object_fit(ObjectFit::Fill),
+            );
+        }
+        frame
+            .child(self.pictures(layout))
+            .child(self.life(layout, dark))
+            .child(self.cast(layout))
+    }
+
+    /// The footstools and the characters. The one with the feet nearest to the viewer is in front.
+    fn cast(&self, layout: &RoomLayout) -> impl IntoElement {
+        let place = |[x, y, width, height]: [f32; 4], image: std::sync::Arc<RenderImage>| {
+            img(image)
+                .absolute()
+                .left(px(layout.left + x * layout.scale))
+                .top(px(y * layout.scale - layout.crop))
+                .w(px(width * layout.scale))
+                .h(px(height * layout.scale))
+                .object_fit(ObjectFit::Fill)
+        };
+        let mut stools = Vec::new();
+        let mut actors = Vec::new();
+        for (projector, department) in self.projectors.iter().zip(DEPARTMENTS) {
+            let Some(spec) = self.store.manifest.character(department.as_str()) else {
+                continue;
+            };
+            let station = spec.loop_spec(CharacterState::Working);
+            if let Some(stool) = self.store.stools.get(&spec.id)
+                && let Some([x, y]) = station.and_then(|clip| clip.anchor)
+            {
+                let size = spec.display_size;
+                let area = [x - size / 2., y - size, size, size * STOOL];
+                stools.push(place(area, stool.clone()));
+            }
+            if let Some(shot) = &projector.shot {
+                let anchor = spec.anchor(shot.clip, shot.frame);
+                let area = spec.place(shot.clip, anchor);
+                actors.push((anchor[1], place(area, shot.image.clone())));
+            }
+        }
+        actors.sort_by(|a, b| a.0.total_cmp(&b.0));
+        div()
+            .absolute()
+            .size_full()
+            .children(stools)
+            .children(actors.into_iter().map(|(_, actor)| actor))
+    }
+
+    /// The label of a character. The click target includes the sprite above it.
+    fn spot(
+        &self,
         slot: usize,
         status: &DepartmentStatus,
         tone: Tone,
         layout: &RoomLayout,
-        window: &mut Window,
         theme: &Theme,
     ) -> Option<Button> {
         let department = DEPARTMENTS[slot];
-        let spec = self.store.manifest.character(department.as_str())?.clone();
-        let (clock, still) = (self.clock, self.reduce_motion);
-        let (animation, index, anchor) =
-            if let Some(visit) = layout.visit.as_ref().filter(|v| v.guest == slot) {
-                let clip = &spec.loops[visit.clip];
-                (clip, visit.index, clip.path[visit.index])
-            } else {
-                self.characters[slot].sample(
-                    &spec,
-                    status.character,
-                    clock.ms(),
-                    clock.is_pinned(),
-                    still,
-                )?
-            };
+        let spec = self.store.manifest.character(department.as_str())?;
+        let Shot { clip, frame, .. } = self.projectors[slot].shot.as_ref()?;
+        let anchor = spec.anchor(*clip, *frame);
         let scale = layout.scale;
         let size = spec.display_size * scale;
         let [x, y] = anchor.map(|value| value * scale);
         let y = y - layout.crop;
-        let frame = self.store.frame(&spec.id, animation, index, window);
         let name = department_name(department);
         let id = SharedString::from(ids::spot(department));
         let state = self.state.clone();
         let (start, end) = layout.column(slot);
-        let width = if animation.visit_host().is_some() {
+        let width = if spec.loops[*clip].visit_host().is_some() {
             // Exclude the transparent sides of the sprite so the label stays under the visitor.
             let label = match department {
                 Department::Qa | Department::Producer => 124.,
@@ -179,7 +298,6 @@ impl StudioView {
         let left = (x - width / 2.)
             .max(start * scale + 6.)
             .min(end * scale - width - 6.);
-        let centre = x - left;
         let full = format!("{name}, {}", status.line);
         let button = Button::new(id.clone())
             .accessibility_label(full.clone())
@@ -200,59 +318,8 @@ impl StudioView {
                     state.show(Screen::Department(department), cx);
                 });
             })
-            .children(self.store.stools.get(&spec.id).and_then(|stool| {
-                if animation.state == "working" {
-                    return None;
-                }
-                let [sx, sy] = spec.loop_spec(CharacterState::Working)?.anchor?;
-                Some(
-                    img(stool.clone())
-                        .absolute()
-                        .left(px(sx * scale - left - size / 2.))
-                        .top(px(sy * scale - layout.crop - y))
-                        .size(px(size)),
-                )
-            }))
-            .child(
-                img(self.store.shadow.clone())
-                    .absolute()
-                    .left(px(centre - 42. * scale))
-                    .top(px(size - 33. * scale))
-                    .w(px(84. * scale))
-                    .h(px(34. * scale)),
-            )
-            .children(frame.map(|image| {
-                img(image)
-                    .absolute()
-                    .top_0()
-                    .left(px(centre - size / 2.))
-                    .size(px(size))
-            }))
             .child(nameplate(department, status, tone, id, theme));
         Some(button)
-    }
-
-    fn room_motion(&self, layout: &RoomLayout, dark: bool) -> impl IntoElement {
-        let scale = layout.scale;
-        let seconds = if self.reduce_motion {
-            0.
-        } else {
-            Duration::from_millis(self.clock.ms() % 60_000).as_secs_f32()
-        };
-        let flicker = 0.12 * (seconds * 13.).sin() + 0.07 * (seconds * 21.).cos();
-        let glow = if dark { 0.75 } else { 0.32 };
-        div()
-            .absolute()
-            .size_full()
-            .child(
-                img(self.store.candle.clone())
-                    .absolute()
-                    .left(px(layout.left + 204. * scale))
-                    .top(px(493. * scale - layout.crop))
-                    .size(px(72. * scale))
-                    .opacity(glow + flicker),
-            )
-            .when(layout.testing, |layer| layer.child(arcade(layout, seconds)))
     }
 
     fn web_build(controls: Controls) -> impl IntoElement {
@@ -424,8 +491,11 @@ struct RoomLayout {
     scale: f32,
     crop: f32,
     left: f32,
+    /// Qa plays at the arcade, and Audio at the keys.
     testing: bool,
-    visit: Option<visits::VisitFrame>,
+    music: bool,
+    /// From `StudioView::split`.
+    visit: Option<(usize, usize, f32)>,
 }
 
 impl RoomLayout {
@@ -440,9 +510,12 @@ impl RoomLayout {
             Department::Producer => (382., 652.),
             Department::Code => (652., 1024.),
         };
-        self.visit
-            .as_ref()
-            .map_or(bounds, |v| v.column(slot, bounds))
+        // Move only the shared edge of the two buttons as the visitor approaches.
+        match self.visit {
+            Some((left, _, split)) if left == slot => (bounds.0, split),
+            Some((_, right, split)) if right == slot => (split, bounds.1),
+            _ => bounds,
+        }
     }
 }
 
@@ -534,28 +607,6 @@ fn nameplate(
         })
 }
 
-/// Project the paddles and ball onto the tilted cabinet display.
-fn arcade(layout: &RoomLayout, seconds: f32) -> impl IntoElement {
-    let scale = layout.scale;
-    let x = 1. - 2. * (seconds % 2. - 1.).abs();
-    let y = 1. - 2. * ((seconds * 1.5 + 0.5) % 2. - 1.).abs();
-    let pixel = |u: f32, v: f32, h: f32, color| {
-        div()
-            .absolute()
-            .left(px(layout.left + (360. + 0.96 * u) * scale))
-            .top(px((226. - 0.15 * u + v - h / 2.) * scale - layout.crop))
-            .w(px(3.5 * scale))
-            .h(px(h * scale))
-            .bg(gpui_kit::rgb(color))
-    };
-    div()
-        .absolute()
-        .size_full()
-        .child(pixel(-18., 8. * y, 10., 0x0064_efce))
-        .child(pixel(18., 8. * y, 10., 0x00ff_9689))
-        .child(pixel(14. * x, 9. * y, 3.5, 0x00ff_e491))
-}
-
 // GPUI clips images to a rectangle. Mask the corners with the page colour.
 fn corner_mask(width: f32, height: f32, theme: &Theme) -> impl IntoElement {
     div()
@@ -583,9 +634,11 @@ impl Render for StudioView {
         if self.project.as_ref() != Some(&project.id) {
             self.project = Some(project.id.clone());
             self.visits = visits::Visits::new(&self.store.manifest, clock.ms());
-            self.characters = (0..DEPARTMENTS.len())
-                .map(|slot| Character::new(CharacterState::Idle, slot as u64 * 5))
-                .collect();
+            self.characters = (0..DEPARTMENTS.len()).map(Character::new).collect();
+            for projector in &mut self.projectors {
+                projector.clear(window);
+            }
+            self.projectors = Default::default();
         }
         let controls = (self.bindings)(&self.state, cx);
         let statuses = DEPARTMENTS.map(|department| {
@@ -610,54 +663,24 @@ impl Render for StudioView {
             full_height - frame_height
         };
         let left = (frame_width - room_width) / 2.;
-        let testing = DEPARTMENTS
-            .iter()
-            .zip(&statuses)
-            .any(|(d, (s, _))| *d == Department::Qa && s.character == CharacterState::Working);
+        let dark = cx.theme().mode.is_dark();
+        let visit = self.animate(&statuses, dark, window);
+        if !self.reduce_motion && !clock.is_pinned() {
+            Self::next_frame(cx.weak_entity(), clock.ms() * FPS / 1000, window);
+        }
         let layout = RoomLayout {
             scale,
             crop,
             left,
-            testing,
-            visit: self.visit(&statuses),
+            testing: self.at_work(Department::Qa),
+            music: self.at_work(Department::Audio),
+            visit: visit.and_then(|visit| self.split(visit)),
         };
+        let mut frame = self.scenery(&layout, (frame_width, frame_height), dark, window);
         let theme = cx.theme();
-        let dark = theme.mode.is_dark();
-        let (wall, floor) = if dark { NIGHT } else { DAY };
-        let mut frame = div()
-            .relative()
-            .w(px(frame_width))
-            .h(px(frame_height))
-            .flex_none()
-            .overflow_hidden()
-            .rounded(px(18.))
-            .bg(gpui_kit::rgb(floor))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w_full()
-                    .h(px(HORIZON * scale - crop))
-                    .bg(gpui_kit::rgb(wall)),
-            );
-        for image in self.store.room(dark, window) {
-            frame = frame.child(
-                img(image.clone())
-                    .absolute()
-                    .top(px(-crop))
-                    .left(px(left))
-                    .w(px(room_width))
-                    .h(px(full_height))
-                    .object_fit(ObjectFit::Fill),
-            );
-        }
-        frame = frame
-            .child(self.pictures(&layout))
-            .child(self.room_motion(&layout, dark));
         frame = frame.child(corner_mask(frame_width, frame_height, theme));
         for (slot, (status, tone)) in statuses.iter().enumerate() {
-            frame = frame.children(self.spot(slot, status, *tone, &layout, window, theme));
+            frame = frame.children(self.spot(slot, status, *tone, &layout, theme));
         }
         div()
             .id("studio")

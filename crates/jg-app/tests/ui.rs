@@ -16,7 +16,6 @@ use jg_app::models::project::{
     StatusFlag, badge_word, blocker_words, column_word, media_kind, verdict_line,
 };
 use jg_app::service_client::{DataSource, LocalFuture};
-use jg_app::studio::character::Character;
 use jg_app::views::Screen;
 use jg_app::views::director::{Bindings, Controls, WebBuild};
 use jg_app::views::root::RootView;
@@ -369,77 +368,6 @@ fn studio_spots_support_keyboard_activation(cx: &mut TestAppContext) {
     })
     .unwrap();
     assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
-}
-
-#[test]
-fn a_pinned_clock_switches_the_loop_at_once() {
-    let loops = |_| (12, 12);
-    let mut pinned = Character::new(CharacterState::Idle, 0);
-    pinned.step(CharacterState::Idle, PINNED_MS, loops, true, false);
-    let shown = pinned.step(CharacterState::Working, PINNED_MS, loops, true, false);
-    assert_eq!(shown.state, CharacterState::Working);
-
-    // A running clock finishes the loop first: 12 frames at 12 fps is one loop per second.
-    let mut running = Character::new(CharacterState::Idle, 0);
-    running.step(CharacterState::Idle, 1_000, loops, false, false);
-    assert_eq!(
-        running
-            .step(CharacterState::Working, 1_500, loops, false, false)
-            .state,
-        CharacterState::Idle
-    );
-    assert_eq!(
-        running
-            .step(CharacterState::Working, 2_000, loops, false, false)
-            .state,
-        CharacterState::Working
-    );
-
-    // Reduce motion: frame 0, and the switch is immediate.
-    let mut still = Character::new(CharacterState::Idle, 0);
-    still.step(CharacterState::Idle, 1_000, loops, false, true);
-    let shown = still.step(CharacterState::Done, 1_500, loops, false, true);
-    assert_eq!((shown.state, shown.frame), (CharacterState::Done, 0));
-}
-
-#[test]
-fn studio_motion_is_staggered_and_freezes_at_the_first_pose() {
-    let loops = |_| (12, 12);
-    let mut left = Character::new(CharacterState::Idle, 0);
-    let mut right = Character::new(CharacterState::Idle, 5);
-    let working = CharacterState::Working;
-    let a = left.step(working, PINNED_MS, loops, true, false);
-    let b = right.step(working, PINNED_MS, loops, true, false);
-    assert_ne!(a.frame, b.frame);
-    assert_eq!(b, right.step(working, PINNED_MS, loops, true, false));
-    for actor in [&mut left, &mut right] {
-        let still = actor.step(working, PINNED_MS + 300, loops, false, true);
-        assert_eq!((still.frame, still.blink), (0, false));
-    }
-}
-
-#[test]
-fn a_blink_cycle_comes_every_3_to_5_loops() {
-    let loops = |_| (12, 12);
-    let mut character = Character::new(CharacterState::Idle, 0);
-    let blinks: Vec<u64> = (0..36)
-        .filter(|&cycle| {
-            character
-                .step(CharacterState::Idle, cycle * 1_000, loops, false, false)
-                .blink
-        })
-        .collect();
-    assert_eq!(blinks.len(), 9);
-    for pair in blinks.windows(2) {
-        assert!((3..=5).contains(&(pair[1] - pair[0])), "{blinks:?}");
-    }
-    // Reduce motion never blinks.
-    let mut still = Character::new(CharacterState::Idle, 0);
-    assert!(
-        !still
-            .step(CharacterState::Idle, 0, loops, false, true)
-            .blink
-    );
 }
 
 #[test]

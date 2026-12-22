@@ -713,7 +713,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
     *   Each agent CLI, MCP server, cargo build, game and Blender runs as its own process. The service kills whole process trees (process groups on Unix, Job Objects on Windows) on cancel or exit.
     *   Blender and the trailer render get an exclusive slot, so only one runs at a time.
     *   Committed transcripts grow the repository, on the `jamgoblin/runs` branch only. Streamed text pieces are not stored, only one message per turn. Expected size is under 1 MB per task; this is not measured yet.
-    *   The studio sprites have a memory budget for decoded frames (72 MiB), set in the sprite manifest and checked by `just check`.
+    *   The studio clips are decoded while they play, a few frames ahead, so their length costs no memory (owner, 2026-12-22; there was a budget of 72 MiB for decoded frames).
 *   **Compatibility, rollout and rollback**
     *   The app and the service ship together with the same version. The socket name carries the build version, and from M2 each build's service runs from its own versioned folder, so an update starts a new service next to the old one. The old service is drained, not killed.
     *   `jamgoblin.toml` carries `schema_version`. Version 0 (M1) is unstable and has no migration. From version 1, a newer app migrates a project forward only in its own commit, so a rollback is `git revert`. An older app refuses to open a newer project and names the version it needs.
@@ -1556,21 +1556,13 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - each spot is a `Character` view plus a plain-text status line (file 38);
       - clicking a spot opens that department's view.
     - **`character.rs`:**
-      - **Frame.** It shows the frame of the current loop with `img()`. The frame index is `(clock.ms × fps / 1000) mod frame_count`, where `fps` comes from the manifest.
-      - **Repaint.** It asks for a repaint at the manifest's fps, only while the character is visible and the clock is not pinned.
-      - **State change.** On a state change, it finishes the current loop and then switches, so no loop is cut in the middle. When the clock is pinned, or "reduce motion" is on, it switches at once.
-      - **Reduce motion.** With "reduce motion" on (the app setting in file 36), it shows frame 0 (`00.png`) of each loop only.
-      - **Blink (owner, 2026-12-18).** The idle loop has no blink. About one loop in 4, at gaps of 3, 4 and 5 loops, is a blink cycle: frames listed in the loop's `blink` show `blink-NN.png` instead of `NN.png`. Each character has its own offset, so the characters do not blink together. Reduce motion never blinks.
-    - **`sprites.rs`:**
-      - **Manifest.** It loads `crates/jg-app/assets/studio/manifest.toml` (schema in file 44).
-      - **Decoding.** It keeps decoded only the current loop of each visible character, with its blink frames. When a state change is pending, it decodes the next loop while the current one finishes, for one character at a time, then releases the old loop.
-      - **Budget formula:** (current loops of all characters) + (1 next loop) + (room layers) ≤ `decoded_budget_mib`. A loop counts its frames plus its blink frames.
-        - With the final art, each frame is 384 × 384 RGBA, 0.5625 MiB, so 12-frame loops take 6 × 12 × 0.5625 = 40.5 MiB.
-        - One next loop takes 6.75 MiB.
-        - The room is one background at 2048 × 1536 RGBA, 2 pixels per room pixel so it stays sharp on 2x
-          screens, 12 MiB (owner, 2026-12-20; it was up to 4 layers at 1024 × 768).
-        - The total is about 59 MiB. With up to 3 blink frames in each idle, it is about 71 MiB, so the budget is 72 MiB (owner, 2026-12-18; it was 64 MiB).
-      - **The budget test** (`crates/jg-app/tests/sprite_budget.rs`, part of `just test`) computes this worst case from the manifest, and fails if it is above the budget.
+      - **Clips.** A character plays one clip at a time: `idle`, `mood`, `waiting`, `done`, `working`, `go`, `home` or `visit-<department>`. Idle and done change between two acts.
+      - **State change.** It goes to another clip only in a frame of the loop's `exits` or at its end, so no movement is cut. Between the idle spot and the workstation it plays `go` or `home`. When the clock is pinned, or "reduce motion" is on, it shows the loop of the state at once.
+      - **Repaint.** It asks for the next screen refresh, at most 60 times per second, only while the studio is visible and the clock is not pinned. GPUI slows down for an inactive window and in low power mode.
+      - **Reduce motion.** With "reduce motion" on (the app setting in file 36), it shows the first frame of each loop only.
+      - **Decoding.** `jg-clip` decodes each playing clip on its own thread, 3 frames ahead. The last picture stays until the next one is ready.
+    - **`sprites.rs`:** it loads `crates/jg-app/assets/studio/manifest.toml` (schema in file 44), the room and the footstools.
+    - **`life.rs`:** the small movements of the room: the candle, the steam, the dust in the sun, the arcade and the music.
 
 #### 42. `./crates/jg-app/src/views/` (Create: `mod.rs`, `root.rs`, `nav.rs`, `department.rs`, `chat.rs`, `needs_you.rs`, `tasks.rs`, `assets.rs`, `rights.rs`, `settings.rs`, `first_run.rs`)
 
@@ -1618,22 +1610,20 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **Studio files:**
       - `manifest.toml`;
       - `room/`, the background and up to 3 depth layers;
-      - `<character>/<state>/NN.png`: 6 characters × 4 states × 12 frames, 288 frames. The frames are transparent PNG, 384 × 384, shown at 192 × 192 points (2 pixels per point on Retina);
-      - one sidecar per loop (`<character>/<state>.json`), in the `Sidecar` format, written by `install_sprites.py`. This is the one exception to the `<media file name>.json` rule (file 19). Its `sources` list the files in `./art-src/studio/<character>/` that the loop was rendered from: the key image, the GLB, the rigged FBX and the `.blend`.
+      - `<character>/<state>.ivf`: the clips at 60 frames per second, AV1 with the colour in the top half and the transparency in the bottom half, 2 pixels per point;
+      - `<character>/stool.png`: the footstools;
+      - one sidecar per clip, in the `Sidecar` format, written by `install_sprites.py`. Its `sources` list the files in `./art-src/studio/<character>/` that the loop was rendered from: the key image, the GLB, the rigged FBX and the `.blend`.
     - **`manifest.toml` schema:**
-      - top level: `decoded_budget_mib = 72`;
       - `[room]`: `width` and `height`, the layout size in room pixels (the units of `anchor`), and `layers`, a
         list of tables with `file`, `width` and `height` (image pixels; a layer can have 2 pixels per room pixel);
-      - `[[character]]`: `id` (a department), `display_size` (points) and `anchor` (`[x, y]` in pixels), with `[[character.loop]]` tables, each with `state`, `frames`, `fps`, `width`, `height` and an optional `blink` (a list of frame numbers that have a `blink-NN.png` version).
-
-      The budget formula of file 41 uses these fields. Each loop takes `frames × width × height × 4` bytes. A later change to 24 fps or to a new size is a data change, checked by the budget test.
-    - **Placeholders.** Until step 6d lands, the folder holds the placeholders from `tools/art/placeholder.py`, in the same format:
-      - one flat silhouette per character, with a 2-frame loop per state;
-      - sidecars with provider `jamgoblin-placeholder`.
+      - `[[character]]`: `id` (a department), `display_size` (points) and `anchor` (`[x, y]` in room pixels), with `[[character.loop]]` tables, each with:
+        - `state`, `frames` and `fps`;
+        - `x`, `y`, `width` and `height`, the part of the 384-pixel sprite square that the pictures show;
+        - `exits` for a loop, `path` (one position per frame) for a trip, and `anchor` for a loop at a workstation.
     - **Licence of the studio art:** set by open question Q14 before the first public release.
     - **`fonts/`:** Inter (OFL-1.1) until step 6b chooses the style font. The CI macOS baseline depends on the bundled font, not on the fonts installed on the system.
 
-#### 45. `./crates/jg-app/tests/ui.rs`, `./crates/jg-app/tests/audio.rs` and `./crates/jg-app/tests/sprite_budget.rs` (Create)
+#### 45. `./crates/jg-app/tests/ui.rs`, `./crates/jg-app/tests/audio.rs` and `./crates/jg-app/tests/studio_art.rs` (Create)
 
 *   **Type / Scope**: GPUI Kit UI integration tests, run in headless test windows, or through the driver if step 1 finds no headless test windows.
 *   **Proposed Changes**:
@@ -1645,7 +1635,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - with the clock pinned, a state change switches the loop at once;
       - after a replay snapshot, a replayed `state` event changes the department's status line.
     - **`audio.rs`.** With `AudioMode::Disabled`, `audio.rs` reports "No audio device", and nothing panics (step 1). In step 4g, playing a fixture sound in the asset view shows the same text.
-    - **`sprite_budget.rs`.** It reads `assets/studio/manifest.toml`, and fails if the worst case of file 41 is above `decoded_budget_mib`.
+    - **`studio_art.rs`.** It reads `assets/studio/manifest.toml`, and fails if a clip is missing, has another size than the manifest says, or does not connect the two spots.
     - **Driver fallback.** If step 1 finds no headless test windows, `ui.rs` starts the service and the app as `jg-shots` does, and reads the same values through the element ids.
 
 #### 46. `./crates/jg-shots/Cargo.toml` and `./crates/jg-shots/src/main.rs` (Create)
@@ -1808,6 +1798,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - cold start to the first frame under 1 s, with `JAMGOBLIN_TIMING=1`, median of 5 runs;
     - idle memory (RSS) of the app and the service together under 200 MB, measured after 60 s with `decision-waiting` open;
     - the studio with 6 animated characters below 5% of one core on Apple Silicon (a proposed target, part of Q11);
+      - Measured on 2026-12-23, optimized build, M1 Pro, `studio-busy`: 82% of one core and 0.57 W at 60 fps. The 12 fps loops took 14% and 0.03 W, so they missed the target too. The owner chooses the new number (Q11).
     - the 10,000-item scrolling target is measured in M3, when real task volumes exist.
 *   **Art acceptance:**
     - **Step 6c** is done when `pilot.md` records the choices.

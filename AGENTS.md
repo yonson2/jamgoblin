@@ -27,6 +27,7 @@ Keep one source of truth for task status in the app model.
 | `jg-drivers` | library | Runs the agent CLIs (Claude Code, Codex) in the run sandbox and turns their output into events. |
 | `jg-engine-bevy` | library | The Bevy engine: makes a game from `templates/bevy-2d`, checks it, replays it, takes a screenshot, exports it for the web. Every cargo command runs in the run sandbox. |
 | `jg-app` | binary `jamgoblin` | The GPUI desktop app. Talks only to the service. |
+| `jg-clip` | library | Decodes the studio clips (AV1 with transparency) a few frames ahead. No GPUI, so debug builds can optimize it. On x86 it needs `nasm` on the path (Windows: `choco install nasm`). |
 | `jg-mcp` | binary `jamgoblin-mcp` | Gives an agent CLI the `jg` tools over stdio (MCP). Forwards each call to the socket of its run. |
 | `jg-shots` | binary | Screenshot runner. Drives the debug app and writes `shots/<os>/`. |
 | `jg-sandbox` | library | The run sandbox: Seatbelt on macOS, bubblewrap on Linux, a job object on Windows. The only crate with `unsafe`: each block has `#[allow(unsafe_code)]` and a `SAFETY` comment. |
@@ -115,7 +116,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 Packages (Ubuntu 24.04):
 
 ```
-gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libudev-dev vulkan-validationlayers libvulkan1 bubblewrap
+gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev libudev-dev vulkan-validationlayers libvulkan1 bubblewrap nasm
 ```
 
 Ubuntu 24.04 AppArmor blocks bubblewrap for normal users. CI turns that off with `sysctl kernel.apparmor_restrict_unprivileged_userns=0`. With `JG_SANDBOX_REQUIRED=1` (set in CI), the `jg-sandbox` probe test fails when the sandbox does not work. Without it, the test is skipped.

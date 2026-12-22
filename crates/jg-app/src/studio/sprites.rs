@@ -1,4 +1,4 @@
-//! The studio art: `assets/studio/manifest.toml` and the frames it lists, decoded only when shown.
+//! The studio art: `assets/studio/manifest.toml`, the room and the pictures that do not move.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,10 +10,14 @@ use crate::assets::Studio;
 use crate::models::project::CharacterState;
 
 pub const MANIFEST: &str = "manifest.toml";
+/// The side of a sprite square, in pixels. It fills `display_size` in the room.
+pub const SPRITE: f32 = 384.;
+/// The height of a footstool picture against its width.
+pub const STOOL: f32 = 7. / 6.;
+const NIGHT: [u16; 3] = [184, 191, 218];
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
-    pub decoded_budget_mib: u64,
     pub room: Room,
     pub character: Vec<CharacterSpec>,
 }
@@ -46,20 +50,26 @@ pub struct CharacterSpec {
     pub loops: Vec<LoopSpec>,
 }
 
+/// A clip, `<character>/<state>.ivf`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct LoopSpec {
+    /// A `CharacterState`, or `mood`, `go`, `home` or `visit-<host>`.
     pub state: String,
-    /// Optional bottom centre for a loop at a workstation.
+    pub frames: usize,
+    pub fps: u64,
+    /// The part of the sprite square that the pictures show, in sprite pixels. The shadow goes below the square.
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Bottom centre for a loop at a workstation.
     pub anchor: Option<[f32; 2]>,
+    /// Bottom centre in each frame, when the character moves through the room.
     #[serde(default)]
     pub path: Vec<[f32; 2]>,
-    pub frames: u32,
-    pub fps: u32,
-    pub width: u32,
-    pub height: u32,
-    /// Frames that have a blink version, `<state>/blink-NN.png`. A blink cycle shows them instead.
+    /// Frames of a loop with the pose of the first frame. Another clip can start there.
     #[serde(default)]
-    pub blink: Vec<u32>,
+    pub exits: Vec<usize>,
 }
 
 impl LoopSpec {
@@ -67,32 +77,37 @@ impl LoopSpec {
         self.state.strip_prefix("visit-")
     }
 
-    pub fn decoded_bytes(&self) -> u64 {
-        let frames = u64::from(self.frames) + self.blink.len() as u64;
-        frames * u64::from(self.width) * u64::from(self.height) * 4
-    }
-
-    fn cached_bytes(&self) -> u64 {
-        if self.visit_host().is_some() {
-            u64::from(self.width) * u64::from(self.height) * 4
-        } else {
-            self.decoded_bytes()
-        }
-    }
-
-    /// The index in `SpriteStore::frame` of a frame, in a blink cycle or not.
-    pub fn index(&self, frame: u32, blink: bool) -> usize {
-        let position = self.blink.iter().position(|&index| index == frame);
-        match position {
-            Some(position) if blink => self.frames as usize + position,
-            _ => frame as usize,
-        }
+    pub fn file(&self, character: &str) -> String {
+        format!("{character}/{}.ivf", self.state)
     }
 }
 
 impl CharacterSpec {
     pub fn loop_spec(&self, state: CharacterState) -> Option<&LoopSpec> {
-        self.loops.iter().find(|spec| spec.state == state.as_str())
+        self.clip(state.as_str()).map(|index| &self.loops[index])
+    }
+
+    pub fn clip(&self, state: &str) -> Option<usize> {
+        self.loops.iter().position(|spec| spec.state == state)
+    }
+
+    /// The bottom centre of the sprite square in the room, in one frame of a clip.
+    pub fn anchor(&self, clip: usize, frame: usize) -> [f32; 2] {
+        let clip = &self.loops[clip];
+        let step = clip.path.get(frame).copied();
+        step.or(clip.anchor).unwrap_or(self.anchor)
+    }
+
+    /// Where a picture of a clip goes: left, top, width and height in room pixels.
+    pub fn place(&self, clip: usize, [x, y]: [f32; 2]) -> [f32; 4] {
+        let clip = &self.loops[clip];
+        let scale = self.display_size / SPRITE;
+        [
+            x - self.display_size / 2. + clip.x * scale,
+            y - self.display_size + clip.y * scale,
+            clip.width * scale,
+            clip.height * scale,
+        ]
     }
 }
 
@@ -113,34 +128,6 @@ impl Manifest {
 
     pub fn character(&self, id: &str) -> Option<&CharacterSpec> {
         self.character.iter().find(|spec| spec.id == id)
-    }
-
-    /// Design file 41: the current loop of every character (the largest, as the worst case),
-    /// plus one next loop (the largest of all), plus the room layers.
-    pub fn worst_case_bytes(&self) -> u64 {
-        let largest = |spec: &CharacterSpec| {
-            spec.loops
-                .iter()
-                .map(LoopSpec::cached_bytes)
-                .max()
-                .unwrap_or(0)
-        };
-        let current: u64 = self.character.iter().map(largest).sum();
-        let next = self.character.iter().map(largest).max().unwrap_or(0);
-        let room: u64 = self
-            .room
-            .layers
-            .iter()
-            .map(|layer| u64::from(layer.width) * u64::from(layer.height) * 4)
-            .sum();
-        let lights = (168 * 68 + 144 * 144) * 4;
-        let stools = 3 * 192 * 192 * 4;
-        let previews = 2 * 160 * 160 * 4;
-        current + next + room + lights + stools + previews
-    }
-
-    pub fn budget_bytes(&self) -> u64 {
-        self.decoded_budget_mib * 1024 * 1024
     }
 }
 
@@ -169,18 +156,27 @@ fn lit_png(bytes: &[u8], light: [u16; 3]) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(rgba)])))
 }
 
-struct LoadedLoop {
-    name: String,
-    frames: HashMap<usize, Arc<RenderImage>>,
+/// A decoded frame of a clip to an image GPUI can draw.
+pub fn image(frame: jg_clip::Frame) -> Option<Arc<RenderImage>> {
+    let pixels = image::RgbaImage::from_raw(frame.width, frame.height, frame.bgra)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
 }
 
-/// Keeps the decoded frames of the loops in use, and frees a loop when it is released.
+/// The first frame of a clip, for a still picture.
+pub fn still(character: &str, clip: &LoopSpec, light: [u16; 3]) -> Option<Arc<RenderImage>> {
+    image(jg_clip::first(
+        &Studio::get(&clip.file(character))?.data,
+        light,
+    )?)
+}
+
+/// The room and the things in it that do not move.
 pub struct SpriteStore {
     pub manifest: Manifest,
-    pub shadow: Arc<RenderImage>,
     pub candle: Arc<RenderImage>,
+    pub puff: Arc<RenderImage>,
     pub stools: HashMap<String, Arc<RenderImage>>,
-    loops: HashMap<String, LoadedLoop>,
+    poses: HashMap<String, Arc<RenderImage>>,
     room: Vec<Arc<RenderImage>>,
     dark: Option<bool>,
 }
@@ -188,14 +184,14 @@ pub struct SpriteStore {
 impl SpriteStore {
     /// # Panics
     ///
-    /// If either of the built-in lighting masks is missing or invalid.
+    /// If the built-in candle glow or steam is missing or invalid.
     pub fn new(manifest: Manifest) -> Self {
         Self {
             manifest,
-            shadow: decode("room/shadow.png").expect("studio contact shadow"),
             candle: decode("room/candle.png").expect("studio candle glow"),
-            loops: HashMap::new(),
+            puff: decode("room/puff.png").expect("studio steam"),
             stools: HashMap::new(),
+            poses: HashMap::new(),
             room: Vec::new(),
             dark: None,
         }
@@ -204,15 +200,12 @@ impl SpriteStore {
     /// Keep a single decoded room even when the system appearance changes.
     pub fn room(&mut self, dark: bool, window: &mut Window) -> &[Arc<RenderImage>] {
         if self.dark != Some(dark) {
-            for frame in self
-                .loops
-                .drain()
-                .flat_map(|(_, loaded)| loaded.frames.into_values())
+            for image in self
+                .room
+                .drain(..)
                 .chain(self.stools.drain().map(|(_, image)| image))
+                .chain(self.poses.drain().map(|(_, image)| image))
             {
-                let _ = window.drop_image(frame);
-            }
-            for image in self.room.drain(..) {
                 let _ = window.drop_image(image);
             }
             for layer in &self.manifest.room.layers {
@@ -224,7 +217,7 @@ impl SpriteStore {
                 self.room.extend(decode(path));
             }
             for id in ["story", "audio", "qa"] {
-                let light = if dark { [184, 191, 218] } else { [256; 3] };
+                let light = if dark { NIGHT } else { [256; 3] };
                 if let Some(image) = Studio::get(&format!("{id}/stool.png"))
                     .and_then(|file| lit_png(&file.data, light))
                 {
@@ -236,59 +229,26 @@ impl SpriteStore {
         &self.room
     }
 
-    /// Release the old pose before loading its replacement, including a walk.
-    pub fn frame(
-        &mut self,
-        character: &str,
-        spec: &LoopSpec,
-        index: usize,
-        window: &mut Window,
-    ) -> Option<Arc<RenderImage>> {
-        if self
-            .loops
-            .get(character)
-            .is_some_and(|loaded| loaded.name != spec.state)
-            && let Some(old) = self.loops.remove(character)
-        {
-            for frame in old.frames.into_values() {
-                let _ = window.drop_image(frame);
-            }
+    /// The first idle pose of a character, for a studio that does not move.
+    pub fn pose(&mut self, character: &str) -> Option<Arc<RenderImage>> {
+        if !self.poses.contains_key(character) {
+            let idle = self
+                .manifest
+                .character(character)?
+                .loop_spec(CharacterState::Idle)?;
+            let image = still(character, idle, self.light(character))?;
+            self.poses.insert(character.to_owned(), image);
         }
-        // The candle and rug lights are warmer than the window and monitor.
-        let light = match (self.dark, character) {
+        self.poses.get(character).cloned()
+    }
+
+    /// The light on a character. The candle and rug lights are warmer than the window and monitor.
+    pub fn light(&self, character: &str) -> [u16; 3] {
+        match (self.dark, character) {
             (Some(true), "story" | "producer") => [239, 201, 184],
             (Some(true), "code") => [202, 216, 239],
-            (Some(true), _) => [184, 191, 218],
+            (Some(true), _) => NIGHT,
             _ => [256; 3],
-        };
-        let loaded = self
-            .loops
-            .entry(character.to_owned())
-            .or_insert_with(|| LoadedLoop {
-                name: spec.state.clone(),
-                frames: HashMap::new(),
-            });
-        // Only decode the requested frame. A state change must not block on 14 PNGs.
-        if let Some(frame) = loaded.frames.get(&index) {
-            return Some(frame.clone());
         }
-        // Visits play once, so only the current frame needs to stay resident.
-        if spec.visit_host().is_some() {
-            for (_, image) in loaded.frames.drain() {
-                let _ = window.drop_image(image);
-            }
-        }
-        let name = if index < spec.frames as usize {
-            format!("{index:02}.png")
-        } else {
-            format!(
-                "blink-{:02}.png",
-                spec.blink.get(index - spec.frames as usize)?
-            )
-        };
-        let path = format!("{character}/{}/{name}", spec.state);
-        let frame = lit_png(&Studio::get(&path)?.data, light)?;
-        loaded.frames.insert(index, frame.clone());
-        Some(frame)
     }
 }

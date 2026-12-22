@@ -2,8 +2,9 @@
 
 use super::director::Controls;
 use super::settings::{build_tools, tool_list};
+use crate::studio::sprites::{self, Manifest, SpriteStore};
 use crate::views::parts::{Tone, banner, section_title};
-use crate::{ids, models::AppState, words};
+use crate::{ids, models::AppState, models::project::CharacterState, words};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -17,22 +18,36 @@ use gpui_kit::{
 use std::{path::PathBuf, sync::LazyLock};
 
 pub(super) fn pec(size: f32, theme: &Theme) -> Div {
-    static PEC: LazyLock<std::sync::Arc<gpui_kit::RenderImage>> = LazyLock::new(|| {
-        crate::studio::sprites::decode("producer/idle/00.png").expect("Pec's idle pose")
+    static PEC: LazyLock<(std::sync::Arc<gpui_kit::RenderImage>, [f32; 4])> = LazyLock::new(|| {
+        let manifest = Manifest::load();
+        let pec = manifest.character("producer").expect("Pec is built in");
+        let idle = pec
+            .loop_spec(CharacterState::Idle)
+            .expect("Pec's idle clip");
+        let area = [idle.x, idle.y, idle.width, idle.height].map(|v| v / sprites::SPRITE);
+        let pose = sprites::still("producer", idle, [256; 3]).expect("Pec's idle pose");
+        (pose, area)
     });
+    let (pose, area) = &*PEC;
+    let [x, y, width, height] = area.map(|v| px(v * size));
     div()
         .size(px(size))
         .flex_none()
+        .relative()
         .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
         .bg(if theme.mode.is_dark() {
             theme.foreground
         } else {
             theme.secondary
         })
-        .child(img(PEC.clone()).size(px(size)))
+        .child(
+            img(pose.clone())
+                .absolute()
+                .left(x)
+                .top(y)
+                .w(width)
+                .h(height),
+        )
 }
 
 #[derive(IntoElement)]
@@ -291,7 +306,6 @@ fn validation(name: &str, parent: &std::path::Path) -> Option<&'static str> {
 
 // Use the Studio camera and idle anchors for the welcome illustration.
 fn studio_preview(width: f32, window: &mut Window, cx: &mut App) -> Div {
-    use crate::studio::sprites::{Manifest, SpriteStore};
     let scene = window.use_state(cx, |_, _| SpriteStore::new(Manifest::load()));
     let dark = cx.theme().mode.is_dark();
     scene.update(cx, |store, _| {
@@ -310,27 +324,11 @@ fn studio_preview(width: f32, window: &mut Window, cx: &mut App) -> Div {
                     .map(|layer| img(layer.clone()).absolute().size_full().rounded(px(18.))),
             );
         for spec in store.manifest.character.clone() {
-            if let Some(idle) = spec.loop_spec(crate::models::project::CharacterState::Idle)
-                && let Some(frame) = store.frame(&spec.id, idle, 0, window)
+            if let Some(idle) = spec.clip(CharacterState::Idle.as_str())
+                && let Some(pose) = store.pose(&spec.id)
             {
-                let [x, y] = spec.anchor.map(|v| v * scale);
-                let size = spec.display_size * scale;
-                room = room
-                    .child(
-                        img(store.shadow.clone())
-                            .absolute()
-                            .left(px(x - 42. * scale))
-                            .top(px(y - 33. * scale))
-                            .w(px(84. * scale))
-                            .h(px(34. * scale)),
-                    )
-                    .child(
-                        img(frame)
-                            .absolute()
-                            .left(px(x - size / 2.))
-                            .top(px(y - size))
-                            .size(px(size)),
-                    );
+                let [x, y, width, height] = spec.place(idle, spec.anchor).map(|v| px(v * scale));
+                room = room.child(img(pose).absolute().left(x).top(y).w(width).h(height));
             }
         }
         room
