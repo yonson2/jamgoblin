@@ -209,10 +209,13 @@ impl Driver {
 /// Captures every screen of `run` and returns the screen ids saved.
 /// `tools` holds the Claude Code and Codex program paths, or `none`.
 fn capture(app: &Path, run: &Run, tools: [&Path; 2], folder: &Path) -> Result<Vec<String>> {
-    // A fresh home: the app keeps its settings there, and the service its socket and logs.
+    // A fresh home for each run: the app keeps its settings there, and the service its socket,
+    // token and logs. On Windows the pipe name comes from the home, so a run that reused a home
+    // could reach the previous run's service while it waits for its idle exit.
     let home = std::env::temp_dir().join(format!(
-        "jamgoblin-shots-{}-{}",
+        "jamgoblin-shots-{}-{}-{}",
         std::process::id(),
+        run.folder,
         run.screens[0].0
     ));
     let mut command = Command::new(app);
