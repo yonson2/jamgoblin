@@ -1,5 +1,7 @@
 # Studio art and interaction plan
 
+> **Stopped (owner, 2026-12-23):** the owner rejected the 3D studio. The [new screens plan](../designs/new_screens_plan.md) replaces it.
+
 These passes go from the Blender source to the running desktop app. Keep the six existing characters, the clay materials, the 30° camera and the scale in [the art style](style.md). The [original room brief](room-brief.md) records the first room build.
 
 The [day and evening rooms](../../art-src/studio/room/NOTES.md) and all character clips are in the app. See [how to make the clips](../../tools/art/README.md#motion).

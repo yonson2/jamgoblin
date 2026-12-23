@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Four full-body drawings of the same character, Pec the goblin from the reference image, in one row. 1) Pec walks to the right and carries a big glass jar of glowing magenta jam in both arms, proud smile. 2) Pec asks a question: one finger raised, head tilted, eyebrows up, small closed mouth. 3) Pec jumps for joy, both arms up, wide open smile. 4) Pec is stuck: sits on the floor with crossed legs, scratches the head, one eyebrow up, wavy mouth. Same design, clothes and colours in all four; only the ear on the right side of the image has jam. Style: exactly the flat 2D ink style of the first reference image (Pec): thick dark plum outline (#251015) of even weight, flat colours, one hard cel shadow tone, no gradients, no texture, no 3D render. Plain flat light grey background (#cfcfd2), no ground line, no cast shadow, no text, no labels, no panels. Clear empty space between the figures, no figure touches another or the edge.",
+  "cost": "0.0418",
+  "created": "2026-12-23T22:46:46Z",
+  "sources": [
+    "art-src/brand/pec/round-b/pec-apose-front-v2.png"
+  ],
+  "content_hash": "df9c2468c661377cd4d32ad361fbf4e9377a812b4806ff856b657048056fa335"
+}

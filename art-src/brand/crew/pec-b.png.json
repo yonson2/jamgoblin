@@ -1,0 +1,11 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Four drawings of the same character, Pec the goblin from the reference image, in one row. 1) Pec sleeps curled up on the side like a cat, eyes closed, small smile. 2) Only the head, both long ears and the two hands of Pec: Pec looks over a horizontal edge from below, hands hold the edge, curious wide eyes; the drawing is cut off flat and straight at the bottom, where the edge is, and the edge itself is not drawn. 3) Pec sits on a ledge that is not drawn, legs hang down, looks to the lower right, relaxed. 4) Pec stands and points to the right with one straight arm, looks at the viewer, friendly. Same design, clothes and colours in all four; only the ear on the right side of the image has jam. Style: exactly the flat 2D ink style of the first reference image (Pec): thick dark plum outline (#251015) of even weight, flat colours, one hard cel shadow tone, no gradients, no texture, no 3D render. Plain flat light grey background (#cfcfd2), no ground line, no cast shadow, no text, no labels, no panels. Clear empty space between the figures, no figure touches another or the edge.",
+  "cost": "0.0419",
+  "created": "2026-12-23T22:46:44Z",
+  "sources": [
+    "art-src/brand/pec/round-b/pec-apose-front-v2.png"
+  ],
+  "content_hash": "cb1766594967312514ac7b9049a8296c20c84e15d3ed7b2057a3c2668c12ea05"
+}

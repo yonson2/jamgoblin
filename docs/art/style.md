@@ -1,5 +1,9 @@
 # Jam Goblin art style
 
+> **Changed (owner, 2026-12-24):** the app now uses flat 2D ink goblins, not the clay models. The official crew is in
+> [art-src/brand/crew](../../art-src/brand/crew/NOTES.md). The walls are rose by day and plum by night. The rest of this
+> file describes the clay studio, which stays in the app until step 8 of the [new screens plan](../designs/new_screens_plan.md).
+
 * **Date:** 2026-12-17
 * **Status:** chosen by the owner through the Pec mascot work. Step 6b did not run its 4-candidate test; this
   file records the choice that replaced it.

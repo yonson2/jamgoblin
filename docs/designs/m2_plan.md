@@ -76,9 +76,9 @@ The steps build a **thin slice first**: by the end of step 8, the Claude Code dr
 5.  **The game template, the process pack and the Bevy `EnginePack`** (files 14 to 18): "Make a new game", check, replay, screenshot, web export and the web preview. At the end of this step, a new game from the template passes its check and plays in the browser, with no agent.
 6.  **The `jg` tools and the tokens** (files 19 to 21): the director token, the session tokens, the `jamgoblin-mcp` shim and the tool handlers.
 7.  **The Claude Code driver and the producer chat** (files 22 to 25): transcript tests, then the live producer chat. The director can now talk to the producer, and the producer can create tasks and propose decisions.
-8.  **The scheduler** (files 26 to 29): one worker, the merge checks, the asks, the quota guard, pause and resume, quit pauses all runs, the project lock, the drain and the versioned service folders. **Thin-slice review point:** the owner makes a game with Claude Code from the app, up to the first playable web build.
+8.  **The scheduler** (files 26 to 29; the owner's review waits for the [new screens](new_screens_plan.md)): one worker, the merge checks, the asks, the quota guard, pause and resume, quit pauses all runs, the project lock, the drain and the versioned service folders. **Thin-slice review point:** the owner makes a game with Claude Code from the app, up to the first playable web build.
 9.  **The Codex driver** (files 30 and 31): the transcript tests, the Codex login inside Jam Goblin, and the same game made with Codex.
-10. **UI and acceptance** (files 32 to 34): the remaining screen changes, the shots, and the owner's acceptance run on macOS. Linux is tested in CI and by hand. Windows is tested by hand, with no sandbox.
+10. **UI and acceptance** (files 32 to 34; waits for the [new screens](new_screens_plan.md)): the remaining screen changes, the shots, and the owner's acceptance run on macOS. Linux is tested in CI and by hand. Windows is tested by hand, with no sandbox.
 
 **Step 1 to 3 checks.** The design marks four facts as "checked in M2". Each is checked in the step that needs it, and the answer is written into the design:
 - the Claude Code flags that keep the subscription login but turn off the user's settings, hooks and instruction files (step 7);

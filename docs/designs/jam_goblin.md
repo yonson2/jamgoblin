@@ -512,6 +512,8 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 
 ### The desktop app (GPUI + GPUI Kit)
 
+> **Changed (owner, 2026-12-23):** the 3D studio room and the seven screens below are replaced. The game itself is the studio: Play, Parts and Settings. See the [new screens plan](new_screens_plan.md). This section describes the app until that plan is done.
+
 *   **State.** One `ServiceClient` entity holds the socket. It turns protocol events into updates of GPUI entities: one `ProjectModel` per open project, and one `RunModel` per visible run. Views read these models and never touch files. Images and audio arrive through `ReadBlob`.
 *   **Screens (M1):**
     - **Studio:** an illustrated room with one animated character per department (producer, art, audio, story, code, qa). Each character plays the frame loop of its state (idle, working, waiting, done), chosen from real run events, next to a plain-text status line.
@@ -681,6 +683,12 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 *   **Pros**: The room needs no rig, so it is the low-risk use of Blender.
 *   **Cons**: The characters keep the drift problem, which is the main risk.
 *   **Reason for Rejection**: Rejected by author in favour of full Blender.
+
+#### Alternative AB: The animated 3D studio room as the main screen
+
+*   **Pros**: Built and working: six rigged characters at 60 frames per second.
+*   **Cons**: The director looks at a room, not at the game. The work and the game are in two different places. The clay look did not please the author.
+*   **Reason for Rejection**: Built in M1 and M2, then rejected by author on 2026-12-23. The game takes the place of the room, and flat ink goblins stand in it.
 
 ### Providers and models
 

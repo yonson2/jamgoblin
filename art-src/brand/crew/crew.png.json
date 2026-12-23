@@ -1,0 +1,16 @@
+{
+  "provider": "openrouter",
+  "model": "openai/gpt-image-2.6-sunburst",
+  "prompt": "Five goblin characters in one row, full body, each about the same height, each at work in a lively pose seen slightly from the side. Their designs come from the other reference images, in the same order, but redrawn in the ink style. 1) The artist with the orange beret and paint-stained smock, painting in the air with a very large paint brush held in both hands, tongue out. 2) The big round one with green hair, orange knit hoodie and headphones on the ears, eyes closed, one hand on a headphone, happily listening. 3) The tall thin blue-teal one with the teal bobble hat, round glasses and plum cardigan, swinging a wooden mallet down with both hands. 4) The old one with the bowler hat, white ear tufts, blue waistcoat and bow tie, bending forward and looking through a big magnifying glass. 5) The storyteller with the hair bun with a quill in it, ochre cape and teal scarf, writing on a long paper scroll with a quill. Style: exactly the flat 2D ink style of the first reference image (Pec): thick dark plum outline (#251015) of even weight, flat colours, one hard cel shadow tone, no gradients, no texture, no 3D render. Plain flat light grey background (#cfcfd2), no ground line, no cast shadow, no text, no labels, no panels. Clear empty space between the figures, no figure touches another or the edge.",
+  "cost": "0.1039",
+  "created": "2026-12-23T22:46:54Z",
+  "sources": [
+    "art-src/brand/pec/round-b/pec-apose-front-v2.png",
+    "art-src/studio/art/key.png",
+    "art-src/studio/audio/key.png",
+    "art-src/studio/code/key.png",
+    "art-src/studio/qa/key.png",
+    "art-src/studio/story/key.png"
+  ],
+  "content_hash": "50be35b8fa371805e5c6e043c949a5d261fce90cca3a2c988266a4091a3e046e"
+}
