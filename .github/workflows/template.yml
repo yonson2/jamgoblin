@@ -9,6 +9,7 @@ on:
       - templates/**
       - crates/jg-engine-bevy/**
       - crates/jg-sandbox/**
+      - crates/jg-stage/**
       - crates/jg-service/src/builds.rs
       - crates/jg-service/src/new_game.rs
       - crates/jg-service/src/toolchain.rs
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     steps:
@@ -33,13 +34,15 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y
           g++ pkg-config libx11-dev libasound2-dev libudev-dev libxkbcommon-x11-0
-          libwayland-dev libxkbcommon-dev bubblewrap
-      # As in ci.yml. The screenshot needs a GPU, and these machines have none.
+          libwayland-dev libxkbcommon-dev bubblewrap mesa-vulkan-drivers
+      # As in ci.yml. The screenshot opens a window, and these machines have no screen. The stage
+      # has no window: lavapipe draws its pictures in software.
       - name: Allow bubblewrap, skip the screenshot
         if: runner.os == 'Linux'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           echo "JG_NO_GPU=1" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json" >> "$GITHUB_ENV"
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2

@@ -53,11 +53,11 @@ impl Engine {
             return Err(fail(output.report()));
         }
 
-        let manifest = fs::read_to_string(self.root.join("game/Cargo.toml"))?;
-        let manifest: toml_edit::DocumentMut = manifest.parse()?;
-        let text = |item: &toml_edit::Item| item.as_str().map(str::to_owned);
-        let crate_name = text(&manifest["package"]["name"]).context("the game has no name")?;
-        let title = text(&manifest["package"]["metadata"]["app"]["name"]).unwrap_or_default();
+        let crate_name = self.crate_name()?;
+        let manifest = self.manifest()?;
+        let title = manifest["package"]["metadata"]["app"]["name"]
+            .as_str()
+            .unwrap_or_default();
 
         let made = self.temp.join("web");
         let _ = fs::remove_dir_all(&made);
@@ -93,7 +93,7 @@ impl Engine {
             .context("the game has no web/index.html")?;
         fs::write(
             made.join("index.html"),
-            page.replace("{{name}}", &escape(&title)),
+            page.replace("{{name}}", &escape(title)),
         )?;
         copy_folder(&self.root.join("game/assets"), &made.join("assets"))?;
 
@@ -137,7 +137,7 @@ fn escape(text: &str) -> String {
 
 /// Copies files and folders, and no links: a link could bring a file from outside the game into
 /// the export. Returns the bytes copied.
-fn copy_folder(from: &Path, to: &Path) -> Result<u64> {
+pub(crate) fn copy_folder(from: &Path, to: &Path) -> Result<u64> {
     fs::create_dir_all(to)?;
     let mut bytes = 0;
     let entries = fs::read_dir(from).with_context(|| format!("cannot read {}", from.display()))?;

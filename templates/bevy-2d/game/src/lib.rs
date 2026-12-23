@@ -8,6 +8,8 @@ mod haptics;
 mod input;
 #[cfg(target_os = "ios")]
 mod ios_scene;
+#[cfg(feature = "dev_tools")]
+mod live;
 mod platform;
 mod rng;
 mod save;
@@ -91,6 +93,11 @@ pub fn app() -> App {
             })
     } else if dev_tools::is_shot_run() {
         plugins.disable::<bevy::winit::WinitPlugin>()
+    } else if live::size().is_some() {
+        // With pipelined rendering, a step's picture would come one step later.
+        plugins
+            .disable::<bevy::winit::WinitPlugin>()
+            .disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>()
     } else {
         plugins
     };
@@ -125,7 +132,7 @@ pub fn app() -> App {
     #[cfg(target_os = "ios")]
     app.add_plugins(ios_scene::plugin);
     #[cfg(feature = "dev_tools")]
-    app.add_plugins(dev_tools::plugin);
+    app.add_plugins((dev_tools::plugin, live::plugin));
     app
 }
 

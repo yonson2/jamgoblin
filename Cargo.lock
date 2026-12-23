@@ -4165,6 +4165,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jg-stage"
+version = "0.1.0"
+dependencies = [
+ "jg-sandbox",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "jg-store"
 version = "0.1.0"
 dependencies = [

@@ -179,7 +179,10 @@ impl AppState {
                 self.connection = Connection::Reconnecting;
                 // A build stops with its service. A new connection sends the state again.
                 if let Some(project) = &self.project {
-                    project.update(cx, |project, _| project.web_build = None);
+                    project.update(cx, |project, _| {
+                        project.web_build = None;
+                        project.play_build = None;
+                    });
                 }
             }
             ClientEvent::Failed(failure) => {
@@ -222,6 +225,9 @@ impl AppState {
             }
             PushEvent::WebBuild { project, build } => {
                 self.update_project(&project, cx, |model| model.web_build = Some(build));
+            }
+            PushEvent::PlayBuild { project, build } => {
+                self.update_project(&project, cx, |model| model.play_build = Some(build));
             }
             PushEvent::RuntimeStatus { .. } | PushEvent::AgentTools { .. } => {
                 self.tools.apply(&push);

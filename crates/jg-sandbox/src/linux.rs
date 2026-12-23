@@ -18,7 +18,6 @@ const ISOLATION: &[&str] = &[
     "--unshare-pid",
     "--die-with-parent",
     "--new-session",
-    "--share-net",
     "--disable-userns",
 ];
 
@@ -56,6 +55,9 @@ pub fn bwrap_args(spec: &SandboxSpec) -> Vec<OsString> {
         }
     }
     args.extend(ISOLATION.iter().map(OsString::from));
+    if !spec.allow_network {
+        args.push("--unshare-net".into());
+    }
     args
 }
 

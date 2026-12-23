@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Once, PoisonError};
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use tokio::sync::{Notify, watch};
 
 use crate::projects::{LoadedProject, rejected};
-use crate::{Service, runs, worker};
+use crate::{Service, plays, runs, worker};
 
 /// The work on one open game.
 pub struct Work {
@@ -32,6 +33,8 @@ pub struct Work {
     changed: Notify,
     live: Mutex<Option<Live>>,
     started: Once,
+    /// The director waits for the program of `main`.
+    play: AtomicBool,
 }
 
 struct Live {
@@ -50,7 +53,13 @@ impl Work {
             changed: Notify::new(),
             live: Mutex::default(),
             started: Once::new(),
+            play: AtomicBool::new(false),
         }
+    }
+
+    pub fn ask_play(&self) {
+        self.play.store(true, Ordering::Release);
+        self.wake();
     }
 
     /// Something changed that can give the scheduler work.
@@ -169,6 +178,13 @@ async fn run(service: Arc<Service>, project: Arc<LoadedProject>) {
     let mut failed = false;
     loop {
         presence.mark_unchanged();
+        // Between two runs, because it needs their work folder.
+        if service.takes_work()
+            && service.toolchain.can_build()
+            && project.work.play.swap(false, Ordering::AcqRel)
+        {
+            plays::make(&service, &project).await;
+        }
         let job = if failed || !can_work(&service, &project) {
             Job::Nothing
         } else if let Some(until) = service.limited_until() {

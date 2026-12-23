@@ -8,8 +8,8 @@ use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
 use jg_protocol::paths::{Folders, MAX_SOCKET_PATH, pipe_name, service_socket, unix_socket_path};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent,
-    ReplyBody, ReplyResult, ServiceMessage, Tool, WebBuild,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PlayBuild,
+    PushEvent, ReplyBody, ReplyResult, ServiceMessage, Tool, WebBuild,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -143,6 +143,10 @@ async fn every_client_message_round_trips() {
                 project: p.clone(),
                 target: Target::Web,
             },
+        },
+        ClientMessage::Command {
+            id: 30,
+            body: CommandBody::Play { project: p.clone() },
         },
         ClientMessage::Command {
             id: 11,
@@ -314,6 +318,14 @@ async fn every_service_message_round_trips() {
             project: p.clone(),
             build: WebBuild::Failed {
                 reason: "error".into(),
+            },
+        }),
+        ServiceMessage::Push(PushEvent::PlayBuild {
+            project: p.clone(),
+            build: PlayBuild::Ready {
+                program: PathBuf::from("/plays/1/game"),
+                denied: vec![PathBuf::from("/home/.ssh")],
+                run: None,
             },
         }),
         ServiceMessage::Push(PushEvent::ReplayRestart { project: p }),

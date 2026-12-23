@@ -385,6 +385,7 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
             denied,
             marker: folder.join("run-marker"),
             allow_gpu: false,
+            allow_network: true,
         },
         temp: folder,
     };

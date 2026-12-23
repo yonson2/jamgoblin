@@ -2,7 +2,6 @@
 
 use std::fmt::Write as _;
 
-use jg_protocol::WebBuild;
 use jg_protocol::jg_domain::asset::{
     AssetEntry, Badge, BlockerReason, artwork_asset, export_blockers,
 };
@@ -19,6 +18,7 @@ use jg_protocol::jg_domain::snapshot::{
 use jg_protocol::jg_domain::task::{
     Column, Department, Task, TaskStatus, board_column, is_finished,
 };
+use jg_protocol::{PlayBuild, WebBuild};
 use time::UtcOffset;
 
 use crate::models::chat::ChatModel;
@@ -90,6 +90,7 @@ pub struct ProjectModel {
     pub chat: Option<ChatModel>,
     /// `None`: there is no build of the current `main`. `AppState::build_web` makes one.
     pub web_build: Option<WebBuild>,
+    pub play_build: Option<PlayBuild>,
 }
 
 impl ProjectModel {
@@ -104,6 +105,7 @@ impl ProjectModel {
             runs: Vec::new(),
             chat: None,
             web_build: None,
+            play_build: None,
         };
         model.apply_snapshot(snapshot);
         model

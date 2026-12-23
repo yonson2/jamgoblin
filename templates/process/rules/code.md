@@ -15,3 +15,6 @@
 - **code-6. You cannot commit.** The `.git` folder is read-only for you. Call `checkpoint` with a short
   message when a part works. Jam Goblin commits everything again when you finish.
 - **code-7. Player text is in one place.** Every text that a player reads is in `src/strings.rs`.
+- **code-8. Leave `src/live.rs` alone.** Jam Goblin plays the game through it. The same touches must
+  always give the same game: take time from the fixed step and chance from `GameRng`, never from the
+  clock of the computer.

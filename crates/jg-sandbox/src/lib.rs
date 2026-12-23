@@ -69,6 +69,8 @@ pub struct SandboxSpec {
     pub marker: PathBuf,
     /// Linux: `/dev/dri` for the game's screenshot. macOS always allows the GPU.
     pub allow_gpu: bool,
+    /// The game on the stage needs no network, so it gets none.
+    pub allow_network: bool,
 }
 
 /// Whether the run sandbox works on this computer.

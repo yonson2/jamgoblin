@@ -488,6 +488,18 @@ impl Git {
         Ok(())
     }
 
+    /// Commits the work that a crash left on a task branch.
+    pub fn save_task(&self) -> Result<()> {
+        let head = self.git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+        let head = head.unwrap_or_default();
+        let branch = head.trim().strip_prefix("task/");
+        if let Some((task, run)) = branch.and_then(|branch| branch.split_once('-')) {
+            let label = format!("Task {task}");
+            self.checkpoint(&work_message(&label, "Save the work", run))?;
+        }
+        Ok(())
+    }
+
     /// Gives these paths the content that they have on `main`, and commits that.
     pub fn restore(&self, paths: &[&str], message: &str) -> Result<()> {
         let source = format!("--source={MAIN}");

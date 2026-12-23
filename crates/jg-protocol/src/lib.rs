@@ -119,6 +119,12 @@ pub enum CommandBody {
         project: ProjectId,
         target: Target,
     },
+    /// Asks for the program of `main`, for the stage. The reply comes at once; the service pushes
+    /// `PlayBuild` to the project's subscribers, and again after each run that changes the game.
+    /// With no program yet, the build waits until no worker runs.
+    Play {
+        project: ProjectId,
+    },
     /// The agent tool of every new session. Rejected when it cannot work now. The service pushes
     /// `AgentTools`.
     UseAgent {
@@ -239,6 +245,11 @@ pub enum PushEvent {
         project: ProjectId,
         build: WebBuild,
     },
+    /// Sent after `Subscribe` when there is one, and on every change.
+    PlayBuild {
+        project: ProjectId,
+        build: PlayBuild,
+    },
     /// Replay mode: sent just before the replay starts again.
     ReplayRestart {
         project: ProjectId,
@@ -274,6 +285,26 @@ pub enum WebBuild {
     /// is the run that changed the game last, when a run did.
     Ready {
         folder: PathBuf,
+        run: Option<RunId>,
+    },
+    Failed {
+        reason: String,
+    },
+}
+
+/// The program of a project's `main` for the stage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlayBuild {
+    /// `line` is the last output line.
+    Building {
+        line: Option<String>,
+    },
+    /// The app runs `program` itself, in the run sandbox, where it cannot read the `denied` paths.
+    /// `run` is as in `WebBuild`.
+    Ready {
+        program: PathBuf,
+        denied: Vec<PathBuf>,
         run: Option<RunId>,
     },
     Failed {

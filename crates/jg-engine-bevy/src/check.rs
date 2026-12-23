@@ -13,6 +13,7 @@ pub enum Stage {
     Test,
     Replay,
     Screenshot,
+    Build,
     WebBuild,
 }
 
@@ -24,6 +25,7 @@ impl fmt::Display for Stage {
             Self::Test => "tests",
             Self::Replay => "replay",
             Self::Screenshot => "screenshot",
+            Self::Build => "build",
             Self::WebBuild => "web build",
         })
     }

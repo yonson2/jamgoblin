@@ -65,6 +65,9 @@ pub fn profile(spec: &SandboxSpec) -> (String, Vec<(String, PathBuf)>) {
             "(deny network-outbound (remote unix-socket (subpath (param \"{key}\"))))"
         );
     }
+    if !spec.allow_network {
+        text.push_str("(deny network*)\n");
+    }
     params.push(("MARKER".to_owned(), marker_path(&spec.marker)));
     text.push_str("(deny file-read* (literal (param \"MARKER\")))\n");
     text.push_str("(deny signal)\n(allow signal (target same-sandbox))\n");

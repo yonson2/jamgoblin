@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Draft
+* **Status:** Approved by the owner on 2026-12-24. Step 1 is done.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
@@ -42,6 +42,16 @@ A test on 2026-12-23 ran the template game with no window and showed it in a GPU
 | Two takes with the same touches | the same end state |
 | Pictures in the GPUI window | 30 each second, none late |
 | Touch to picture | 33 ms, also with two games side by side |
+
+**Step 1, 2026-12-24** (template game, 390 x 844, debug build, Low Power Mode, in the sandbox):
+
+| Question | Result |
+|---|---|
+| The same take, one time with every picture and one time with none | the same state and the same last picture |
+| One step with its picture | 2.5 ms |
+| 60 seconds of touches again, with no pictures | 2.5 to 3.7 s |
+| Size of a kept program | 151 MB |
+| Sound in the sandbox | macOS opens the sound device. Linux: not yet, the sandbox hides it. |
 
 **Not measured:** 60 pictures each second in the window (Low Power Mode is the probable cause of the 30), power use, Windows, Linux. Step 1 and step 3 measure them.
 
@@ -84,10 +94,10 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 
 ### The stage without a screen (step 1)
 
-1. **`templates/bevy-2d/game/src/live.rs` (create), `lib.rs`, `dev_tools.rs`, `audio.rs`, `save.rs` (modify).** `GAME_LIVE=<w>x<h>` starts the game with no window and with its own loop. Commands, one on each line: `d|m|u <x> <y>` (touch), `s` (one step with a picture), `f <n>` (n steps with no picture), `play` (go to the game itself), `sound on|off`, `hash`. The answer to `s` holds the step, the size, the things with their boxes, and the pixels. The save file is in the temporary folder. Only in `dev_tools`, never in a release build.
+1. **`templates/bevy-2d/game/src/live.rs` (create), `lib.rs`, `dev_tools.rs`, `audio.rs`, `save.rs` (modify).** `GAME_LIVE=<w>x<h>` starts the game with no window and with its own loop. Commands, one on each line: `d|m|u <x> <y>` (touch), `s` (one step with a picture), `f <n>` (n steps with no picture), `play` (go to the game itself), `sound on|off`, `pause`, `state`. The answer to `s` holds the step, the size, the things with their boxes, and the pixels. The save file is in the temporary folder. Only in `dev_tools`, never in a release build.
 2. **`crates/jg-stage` (create).** A library with no GPUI. It starts a game in the sandbox, sends steps and touches, reads pictures on a thread, records the take and plays a take. A test program in the crate speaks the same protocol with stored pictures. The UI tests and the fixtures use it, so they need no Rust toolchain and no GPU.
 3. **`crates/jg-sandbox` (modify).** `SandboxSpec` gets `allow_network`. The probe test gets a network probe.
-4. **`crates/jg-service/src/plays.rs` (create), `worker.rs`, `builds.rs` (modify).** Copies the program after the check and removes old ones. Builds the first program of a new game. Protocol: `Play { project, version }`, and the push `PlayBuild` with `Building`, `Ready { folder }` or `Failed { reason }`.
+4. **`crates/jg-service/src/plays.rs` (create), `worker.rs`, `builds.rs` (modify).** Copies the program after the check and removes old ones. Builds the first program of a new game. Protocol: `Play { project }` (step 6 adds the version), and the push `PlayBuild` with `Building`, `Ready { program, denied, run }` or `Failed { reason }`.
 5. **`.github/workflows/template.yml` (modify).** Plays the same take two times on macOS, Linux and Windows and compares the state.
 
 ### The look (step 2)
@@ -154,9 +164,9 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 - **Two games use memory at the same time.** Compare and a worker's build can run together on a 16 GB Mac. Step 6 measures it. If it is too much, compare plays one game after the other.
 - **The first minutes are empty.** The first build of a game takes minutes. The screen shows honest steps, not a fake progress bar.
 
-## Unresolved questions
+## Answered questions (owner, 2026-12-24)
 
-1. "Go back" also drops versions made after that one. OK?
-2. Save the last 5 playable versions on disk. OK?
-3. Draw on the picture (pencil): now or later? Plan: later, point first.
-4. Clay sources (53 MB): delete from the repo in step 8? They stay in git history.
+1. "Go back" also drops the versions made after that one: OK.
+2. The last 5 playable versions stay on the disk: OK.
+3. Drawing on the picture (the pencil) comes later, after pointing works.
+4. The clay sources (53 MB) go out of the repo in step 8. They stay in the git history.

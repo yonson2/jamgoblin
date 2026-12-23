@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 
-use jg_engine_bevy::{Engine, Failure, Stage, Tools};
+use jg_engine_bevy::{Engine, Failure, PROGRAM, Stage, Tools};
 
 fn folder(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set")))
@@ -48,6 +48,12 @@ async fn a_new_game_passes_its_check() {
             .unwrap();
         assert!(std::fs::metadata(&picture).unwrap().len() > 1000);
     }
+
+    // The program for `crates/jg-stage/tests/game.rs`.
+    let stage = work.join("stage");
+    let _ = std::fs::remove_dir_all(&stage);
+    engine.keep(&stage, &show).await.unwrap();
+    assert!(stage.join(PROGRAM).is_file());
 
     // The same seed plays another game: the check says so, and what to do.
     let enemies = root.join("game/src/demo/enemies.rs");

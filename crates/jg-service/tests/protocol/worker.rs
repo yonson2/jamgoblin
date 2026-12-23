@@ -15,6 +15,9 @@ const FAKE_TOOLS: &str = r#"
 cat > "$CARGO_HOME/bin/cargo" <<'END'
 #!/bin/sh
 case "$1" in
+  build)
+    echo "Compiling the game"
+    mkdir -p "$CARGO_TARGET_DIR/debug" && cat ./*.txt > "$CARGO_TARGET_DIR/debug/game" ;;
   test)
     if grep -q broken ./*.txt; then echo "it is broken"; exit 1; fi ;;
   run)
@@ -190,6 +193,29 @@ impl Studio {
         lines.into_iter().map(|line| line.event).collect()
     }
 
+    /// Asks for the program of `main` and waits for it.
+    async fn play(&mut self) -> (PathBuf, Option<RunId>) {
+        let project = self.project.clone();
+        let mut pushed = Vec::new();
+        let play = CommandBody::Play { project };
+        let reply = self.client.command_with(play, &mut pushed).await;
+        assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
+        let mut pushed = pushed.into_iter();
+        loop {
+            let push = match pushed.next() {
+                Some(push) => push,
+                None => self.client.push().await,
+            };
+            if let PushEvent::PlayBuild { build, .. } = push {
+                match build {
+                    PlayBuild::Ready { program, run, .. } => return (program, run),
+                    PlayBuild::Failed { reason } => panic!("{reason}"),
+                    PlayBuild::Building { .. } => {}
+                }
+            }
+        }
+    }
+
     fn git(&self, args: &[&str]) -> String {
         let output = Command::new("git")
             .args(args)
@@ -257,6 +283,39 @@ async fn a_task_becomes_a_new_version_of_the_game() {
             .starts_with("Finish 0001: Jump\n")
     );
     assert_eq!(studio.git(&["status", "--porcelain"]), "");
+
+    // The stage has the program of this version.
+    let (program, by) = studio.play().await;
+    assert_eq!(by, Some(run));
+    assert!(std::fs::read_to_string(&program).unwrap().contains("fixed"));
+    assert!(program.with_file_name("assets").is_dir());
+}
+
+#[tokio::test]
+async fn the_stage_gets_a_program_between_two_runs() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    // The game of the template, before any run.
+    let (first, by) = studio.play().await;
+    assert_eq!(by, None);
+
+    // A run stops with work in its folder. The program is still the one of `main`.
+    studio.add_task(1, "Wait");
+    let run = studio.until_state(1, RunState::Working).await.run;
+    let project = studio.project.clone();
+    let stop = CommandBody::StopRun {
+        project: project.clone(),
+        run: run.clone(),
+    };
+    studio.client.done(stop).await;
+    studio.until_state(1, RunState::Paused).await;
+    std::fs::remove_dir_all(first.parent().unwrap()).unwrap();
+    assert_eq!(studio.play().await.0, first);
+
+    let resume = CommandBody::ResumeRun { project, run };
+    studio.client.done(resume).await;
+    studio.until_done(1).await;
 }
 
 #[tokio::test]

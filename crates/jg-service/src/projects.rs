@@ -9,7 +9,9 @@ use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
 use jg_domain::common::{ProjectId, RelPath};
 use jg_domain::project::ProjectConfig;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, replay_start};
-use jg_protocol::{GAME_IN_USE, MAX_BLOB_CHUNK, PushEvent, ReplyBody, ReplyResult, WebBuild};
+use jg_protocol::{
+    GAME_IN_USE, MAX_BLOB_CHUNK, PlayBuild, PushEvent, ReplyBody, ReplyResult, WebBuild,
+};
 use jg_store::StoreError;
 use tokio::sync::broadcast;
 
@@ -40,6 +42,9 @@ pub struct LoadedProject {
     writes: Mutex<()>,
     pub web_folders: WebFolders,
     web_build: Mutex<Option<WebBuild>>,
+    /// One folder with the game's program for each version of the game's files on `main`.
+    pub plays: PathBuf,
+    play_build: Mutex<Option<PlayBuild>>,
     pub producer: Mutex<Producer>,
     pub work: Work,
     replay: Option<f64>,
@@ -151,6 +156,7 @@ impl LoadedProject {
         lock: Option<File>,
     ) -> Arc<Self> {
         let web_folders = WebFolders::new(data, &id);
+        let plays = data.join("plays").join(id.as_str());
         let work = Work::new(data, &id);
         let web_build = builds::last_web_build(&root, &web_folders);
         let (events, _) = broadcast::channel(CHANNEL_CAPACITY);
@@ -164,6 +170,8 @@ impl LoadedProject {
             writes: Mutex::default(),
             web_folders,
             web_build: Mutex::new(web_build),
+            plays,
+            play_build: Mutex::default(),
             producer: Mutex::default(),
             work,
             _lock: lock,
@@ -194,9 +202,14 @@ impl LoadedProject {
         self.replay.is_some()
     }
 
-    pub fn web_build(&self) -> Option<PushEvent> {
-        let build = self.lock_web_build().clone()?;
-        Some(self.web_build_push(build))
+    /// The builds that a new client must know.
+    pub fn builds(&self) -> Vec<PushEvent> {
+        let web = self.lock_web_build().clone();
+        let play = self.lock_play_build().clone();
+        web.map(|build| self.web_build_push(build))
+            .into_iter()
+            .chain(play.map(|build| self.play_build_push(build)))
+            .collect()
     }
 
     /// Marks the web build as running. False when it already runs.
@@ -225,6 +238,38 @@ impl LoadedProject {
 
     fn web_build_push(&self, build: WebBuild) -> PushEvent {
         PushEvent::WebBuild {
+            project: self.id.clone(),
+            build,
+        }
+    }
+
+    /// Marks the program as asked for. False when it is already.
+    pub fn ask_play_build(&self) -> bool {
+        let mut current = self.lock_play_build();
+        if matches!(*current, Some(PlayBuild::Building { .. })) {
+            return false;
+        }
+        *current = Some(PlayBuild::Building { line: None });
+        true
+    }
+
+    pub fn set_play_build(&self, build: PlayBuild) {
+        *self.lock_play_build() = Some(build.clone());
+        self.push_play_build(build);
+    }
+
+    pub fn push_play_build(&self, build: PlayBuild) {
+        let _ = self.events.send(self.play_build_push(build));
+    }
+
+    fn lock_play_build(&self) -> std::sync::MutexGuard<'_, Option<PlayBuild>> {
+        self.play_build
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn play_build_push(&self, build: PlayBuild) -> PushEvent {
+        PushEvent::PlayBuild {
             project: self.id.clone(),
             build,
         }

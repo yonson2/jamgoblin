@@ -19,6 +19,7 @@ use tokio::task::JoinHandle;
 use crate::Service;
 use crate::agents;
 use crate::builds;
+use crate::plays;
 use crate::producer;
 use crate::projects::{LoadedProject, rejected};
 use crate::scheduler;
@@ -179,6 +180,10 @@ impl Session {
                 Ok(_) => rejected("Jam Goblin can only build for the web for now"),
                 Err(rejected) => rejected,
             },
+            CommandBody::Play { project } => match self.project(&project) {
+                Ok(loaded) => plays::play(&self.service, &loaded).await,
+                Err(rejected) => rejected,
+            },
             CommandBody::Subscribe { project } => match self.project(&project) {
                 Ok(loaded) => self.subscribe(loaded).await,
                 Err(rejected) => rejected,
@@ -297,10 +302,10 @@ impl Session {
         {
             return rejected("the connection is closed");
         }
-        if let Some(build) = project.web_build()
-            && self.out.send(ServiceMessage::Push(build)).await.is_err()
-        {
-            return rejected("the connection is closed");
+        for build in project.builds() {
+            if self.out.send(ServiceMessage::Push(build)).await.is_err() {
+                return rejected("the connection is closed");
+            }
         }
         project.start_replay();
         let forwarder = tokio::spawn(forward(Arc::clone(&project), events, self.out.clone()));
@@ -324,10 +329,10 @@ async fn forward(
                     project = project.id.as_str(),
                     "client lagged; sending a snapshot"
                 );
-                if let Some(build) = project.web_build()
-                    && out.send(ServiceMessage::Push(build)).await.is_err()
-                {
-                    return;
+                for build in project.builds() {
+                    if out.send(ServiceMessage::Push(build)).await.is_err() {
+                        return;
+                    }
                 }
                 project.reload_now().await;
                 project.client_snapshot()

@@ -3,6 +3,7 @@
 //! systems are code that an agent wrote.
 
 mod check;
+mod keep;
 mod run;
 mod scaffold;
 mod shot;
@@ -10,9 +11,11 @@ mod web;
 
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use jg_sandbox::SandboxSpec;
 
 pub use check::Stage;
+pub use keep::PROGRAM;
 pub use scaffold::{app_id, scaffold};
 
 /// The Bevy version of the template.
@@ -86,6 +89,16 @@ impl<E: Into<anyhow::Error>> From<E> for Failure {
 pub type Progress<'a> = &'a (dyn Fn(&str) + Send + Sync);
 
 impl Engine {
+    fn manifest(&self) -> anyhow::Result<toml_edit::DocumentMut> {
+        Ok(std::fs::read_to_string(self.root.join("game/Cargo.toml"))?.parse()?)
+    }
+
+    fn crate_name(&self) -> anyhow::Result<String> {
+        let manifest = self.manifest()?;
+        let name = manifest["package"]["name"].as_str();
+        Ok(name.context("the game has no name")?.to_owned())
+    }
+
     /// The commands can write only the build folder, the temporary folder and the cargo cache. The
     /// game itself is not in the list, so a check never changes what it checks.
     fn sandbox(&self, allow_gpu: bool) -> SandboxSpec {
@@ -100,6 +113,7 @@ impl Engine {
             denied: self.denied.clone(),
             marker: self.temp.join("run-marker"),
             allow_gpu,
+            allow_network: true,
         }
     }
 }

@@ -46,6 +46,7 @@ fn rig() -> (Rig, [UnixListener; 2]) {
         ],
         marker: root.join("markers/run-1"),
         allow_gpu: false,
+        allow_network: true,
     };
     (
         Rig {
@@ -140,6 +141,22 @@ async fn every_probe_fails_and_the_controls_pass() {
             .count(),
         1
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_run_without_network_reaches_no_server() {
+    if !sandbox_works().await {
+        return;
+    }
+    let (mut rig, _socket) = rig();
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let connect = format!(
+        "perl -MIO::Socket::INET -e 'IO::Socket::INET->new(\"127.0.0.1:{port}\") or exit 1'"
+    );
+    assert!(rig.passes(&connect).await, "the control");
+    rig.spec.allow_network = false;
+    assert!(!rig.passes(&connect).await, "this probe passed: network");
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -1,7 +1,7 @@
 //! The save file: the settings and the best score, as JSON in the app's data folder. It
 //! loads when the app starts (no file or a bad one: the defaults) and is written at each
-//! change, through a temporary file, so a kill mid-write keeps the old one. A shot run
-//! (`dev_tools`) neither reads nor writes it, so a seed plays the same run. In a browser
+//! change, through a temporary file, so a kill mid-write keeps the old one. A shot run and
+//! live mode (`dev_tools`) neither read nor write it, so a seed plays the same run. In a browser
 //! the save is in the page's local storage, under the same name.
 
 use std::path::{Path, PathBuf};
@@ -45,10 +45,10 @@ impl Default for Settings {
 #[derive(Resource)]
 struct SaveFile(Option<PathBuf>);
 
-/// A file in the app's data folder; none in a shot run, which leaves the disk alone.
+/// A file in the app's data folder; none in a shot run and in live mode, which leave the disk alone.
 pub fn data_file(name: &str) -> Option<PathBuf> {
     #[cfg(feature = "dev_tools")]
-    if crate::dev_tools::is_shot_run() {
+    if crate::dev_tools::is_shot_run() || crate::live::size().is_some() {
         return None;
     }
     Some(data_dir()?.join(name))

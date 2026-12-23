@@ -11,6 +11,7 @@ members = [
     "crates/jg-sandbox",
     "crates/jg-service",
     "crates/jg-shots",
+    "crates/jg-stage",
     "crates/jg-store",
 ]
 

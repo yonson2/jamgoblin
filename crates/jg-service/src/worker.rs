@@ -24,7 +24,7 @@ use crate::projects::LoadedProject;
 use crate::recorder::Recorder;
 use crate::runs::{self, Next, Past};
 use crate::tools::{Request, Run, WorkFolder, ask_question, find, set_status};
-use crate::{Service, builds, producer};
+use crate::{Service, builds, plays, producer};
 
 /// The role, its rules and the engine's notes, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -132,6 +132,17 @@ fn department(department: Department) -> String {
     let word = department.as_str();
     let (first, rest) = word.split_at(1);
     format!("{}{rest}", first.to_uppercase())
+}
+
+/// The engine in the work folder of the workers.
+pub fn engine(service: &Service, project: &LoadedProject, temp: PathBuf) -> Engine {
+    Engine {
+        tools: service.toolchain.tools(),
+        root: project.work.folder.clone(),
+        build: project.work.build.clone(),
+        temp,
+        denied: service.secret_paths.clone(),
+    }
 }
 
 impl Worker<'_> {
@@ -363,7 +374,7 @@ impl Worker<'_> {
             };
             if changed {
                 let temp = tempfile::tempdir()?;
-                let engine = self.engine(temp.path().to_path_buf());
+                let engine = engine(self.service, self.project, temp.path().to_path_buf());
                 let checked = tokio::select! {
                     checked = engine.check(&|_| {}) => checked,
                     stop = self.stopped() => return self.pause(stop),
@@ -417,16 +428,6 @@ impl Worker<'_> {
         .await
     }
 
-    fn engine(&self, temp: PathBuf) -> Engine {
-        Engine {
-            tools: self.service.toolchain.tools(),
-            root: self.project.work.folder.clone(),
-            build: self.project.work.build.clone(),
-            temp,
-            denied: self.service.secret_paths.clone(),
-        }
-    }
-
     /// A failed check goes back to the same session once.
     fn checked(&mut self, problem: String) -> Result<bool> {
         self.past.failures += 1;
@@ -437,19 +438,22 @@ impl Worker<'_> {
         Ok(true)
     }
 
-    /// The work is in the game: closes the task, takes the picture and starts the web build.
+    /// The work is in the game: closes the task, keeps the program, takes the picture and starts the web
+    /// build.
     async fn finish(&self, changed: bool, main: tokio::sync::MutexGuard<'_, ()>) -> Result<()> {
         let task = self.task;
         let message = format!("Finish {}: {}", self.task, self.title);
-        self.blocking(move |project| {
+        let finished = self.blocking(move |project| {
             set_status(project, task, TaskStatus::Done).map_err(anyhow::Error::msg)?;
             project.tidy_rights()?;
-            Repo::open(&project.root)?.commit_records(&message)?;
-            Ok(())
-        })
-        .await?;
+            let repo = Repo::open(&project.root)?;
+            repo.commit_records(&message)?;
+            repo.game_tree()
+        });
+        let tree = finished.await?;
         drop(main);
         if changed {
+            plays::keep(self.service, self.project, &tree).await;
             builds::start_web_build(self.service, self.project);
             // Without a new picture the studio shows the last one.
             if let Err(error) = self.take_picture().await {
@@ -463,7 +467,7 @@ impl Worker<'_> {
         let temp = tempfile::tempdir()?;
         let folder = temp.path().canonicalize()?;
         let picture = folder.join("preview.png");
-        let engine = self.engine(folder);
+        let engine = engine(self.service, self.project, folder);
         let shot = engine.screenshot(PREVIEW_SCENE, PREVIEW_SIZE, &picture, &|_| {});
         tokio::select! {
             shot = shot => shot.map_err(|failure| match failure {
@@ -678,6 +682,7 @@ impl Worker<'_> {
                 denied,
                 marker: temp.join("run-marker"),
                 allow_gpu: true,
+                allow_network: true,
             },
             temp,
         })

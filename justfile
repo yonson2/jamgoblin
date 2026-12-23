@@ -42,7 +42,8 @@ shots-accept run-id:
     cp -R shots/macos shots-baseline/macos
     rm -f shots-baseline/macos/changed.txt
 
-# The template, end to end: install the real toolchain in <work>/home, make a game, build it for the web, then run the engine check, replay and screenshot (JG_NO_GPU=1 skips it). Needs the network and about 10 GB.
+# The template, end to end: install the real toolchain in <work>/home, make a game, build it for the web, then run the engine check, replay and screenshot (JG_NO_GPU=1 skips it), and play a take two times on the stage. Needs the network and about 10 GB.
 template work:
     JG_TEMPLATE_WORK="{{ work }}" cargo test -p jg-service --test protocol -- --ignored --nocapture a_new_game_builds_with_a_real_toolchain
     JG_TEMPLATE_WORK="{{ work }}" JG_TOOLCHAIN="{{ work }}/home/data/toolchain" cargo test -p jg-engine-bevy --test template -- --ignored --nocapture
+    JG_GAME="{{ work }}/stage/game{{ if os() == "windows" { ".exe" } else { "" } }}" cargo test -p jg-stage --test game -- --ignored --nocapture

@@ -1,0 +1,24 @@
+[package]
+name = "jg-stage"
+description = "The stage: runs a game in steps, gets its pictures, and records and plays takes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "jg-fake-game"
+path = "src/bin/fake_game.rs"
+
+[dependencies]
+jg-sandbox.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -137,7 +137,8 @@ async fn web_build(service: &Service, project: &Arc<LoadedProject>) -> Result<Pa
     };
     let bytes = engine.export_web(&out, &progress).await?;
     tracing::info!(project = project.id.as_str(), bytes, "web build done");
-    remove_older(&folders.exports, &out);
+    // A browser can still play the one before it.
+    remove_older(&folders.exports, &out, 2);
     Ok(out)
 }
 
@@ -154,9 +155,9 @@ fn check_out_main(project: &LoadedProject) -> anyhow::Result<String> {
     Ok(tree)
 }
 
-/// Keeps the new export and the one before it: a browser can still play that one.
-fn remove_older(exports: &Path, newest: &Path) {
-    let Ok(entries) = fs::read_dir(exports) else {
+/// Keeps the newest version and the ones before it, `count` in all.
+pub fn remove_older(versions: &Path, newest: &Path, count: usize) {
+    let Ok(entries) = fs::read_dir(versions) else {
         return;
     };
     let mut older: Vec<_> = entries
@@ -166,7 +167,7 @@ fn remove_older(exports: &Path, newest: &Path) {
         .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
         .collect();
     older.sort();
-    older.pop();
+    older.truncate((older.len() + 1).saturating_sub(count));
     for (_, path) in older {
         let _ = fs::remove_dir_all(path);
     }
@@ -187,7 +188,9 @@ mod tests {
             let time = SystemTime::now() - Duration::from_secs(60 * age as u64);
             fs::File::open(&folder).unwrap().set_modified(time).unwrap();
         }
-        remove_older(home.path(), &home.path().join("c"));
+        remove_older(home.path(), &home.path().join("c"), 9);
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 3);
+        remove_older(home.path(), &home.path().join("c"), 2);
         let mut names: Vec<_> = fs::read_dir(home.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
