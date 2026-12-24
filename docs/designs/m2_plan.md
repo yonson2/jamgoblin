@@ -534,6 +534,8 @@ When one agent does the first side and another does the second, name the model f
     4. let the worker runs finish with Claude Code, then again with Codex in a second game;
     5. play the web build in the browser.
 
+    **Trial run by an agent (2026-12-24, macOS):** the real Claude Code made one game from one idea, through the service and with no hand on the code. The first playable version came 16 minutes after the idea, with the first Bevy build. Six tasks gave six versions, and all six checks passed at the first try. A note on a point in the game, a choice between two ways, and going back and forward also worked. The run found four faults, all fixed: here-documents in the agent's shell, names on the parts of a thing, an empty world in the browser (`just web-check` now looks at it in CI), and buttons that did not grow with the screen. Codex did not make a whole game yet: it needs the owner's login.
+
     M2 is done when the owner plays both web builds and approves the screens. The measures written down for later: the time from "Make a new game" to the first web build, the number of rescues by the owner, and the first-try check pass rate (design, Future Improvements).
 
 ## Answered questions (owner, 2026-12-21)

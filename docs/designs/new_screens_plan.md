@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Approved by the owner on 2026-12-24. All 8 steps are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
+* **Status:** Approved by the owner on 2026-12-24. All 8 steps are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the screens (review point 1). Review point 2 is open: the owner makes a game from one idea.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
