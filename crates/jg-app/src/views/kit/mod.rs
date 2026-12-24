@@ -1,0 +1,109 @@
+//! The look: small elements that know nothing about a game (`docs/art/style.md`, section 5).
+
+mod apron;
+mod button;
+mod crew;
+mod icon;
+mod jar;
+mod note;
+mod shelf;
+mod tag;
+
+use std::sync::Arc;
+
+use gpui_kit::{
+    BoxShadow, Corners, Div, Image, ImageFormat, ImageSource, Img, ObjectFit, ParentElement as _,
+    Pixels, Rgba, SharedString, Styled, StyledImage as _, div, img, point, px,
+};
+
+pub use apron::{Tool, apron, tool};
+pub use button::InkButton;
+pub use crew::{Pose, crew, crew_at_work, face};
+pub use icon::{Ink, icon};
+pub use jar::{Cloth, Fill, Pattern, game_jar, game_name, version_jar};
+pub use note::{note, old, say, say_more};
+pub use shelf::{shelf, wall_paper};
+pub use tag::{Voice, tag};
+
+use crate::theme::{Look, TITLE_FONT};
+
+/// A name or a title.
+pub fn title(text: impl Into<SharedString>, size: f32) -> Div {
+    div()
+        .font_family(TITLE_FONT)
+        .text_size(px(size))
+        .line_height(px(size * 1.12))
+        .child(text.into())
+}
+
+/// The hard shadow, straight down.
+fn drop_shadow(height: f32, colour: Rgba) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: colour.into(),
+        offset: point(px(0.), px(height)),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
+
+/// A line around an element, outside its border.
+fn ring(width: f32, colour: Rgba) -> BoxShadow {
+    BoxShadow {
+        color: colour.into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(width),
+        inset: false,
+    }
+}
+
+/// Paper with an ink edge.
+pub fn card(look: &Look) -> Div {
+    div()
+        .border_3()
+        .border_color(look.line)
+        .rounded(px(24.))
+        .bg(look.panel)
+        .text_color(look.text)
+        .shadow(drop_shadow(6., look.shade))
+}
+
+/// A picture that fills its frame. A frame does not cut its corners, so the picture has its own.
+/// It fills its nearest `relative` parent.
+pub fn framed(source: ImageSource, corners: Corners<Pixels>) -> Img {
+    img(source)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .object_fit(ObjectFit::Cover)
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_bl(corners.bottom_left)
+        .rounded_br(corners.bottom_right)
+}
+
+/// The dashed thread inside the edge of the apron.
+fn stitches(inset: f32, radius: f32, look: &Look) -> Div {
+    div()
+        .absolute()
+        .top(px(inset))
+        .bottom(px(inset))
+        .left(px(inset))
+        .right(px(inset))
+        .border_2()
+        .border_dashed()
+        .border_color(look.stitch)
+        .rounded(px(radius))
+}
+
+/// A drawing with its own colours.
+fn drawing(source: &str, width: f32, height: f32) -> Img {
+    let image = Image::from_bytes(ImageFormat::Svg, source.as_bytes().to_vec());
+    img(Arc::new(image)).flex_none().w(px(width)).h(px(height))
+}
+
+fn hex(colour: Rgba) -> String {
+    format!("#{:06x}", u32::from(colour) >> 8)
+}

@@ -5,6 +5,7 @@ use jg_domain::common::{RunId, TaskId};
 use jg_domain::event::{Outcome, Role, StateKind};
 use jg_domain::snapshot::{RunState, RunSummary};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
+use jg_protocol::PlayBuild;
 use time::macros::date;
 
 use super::*;

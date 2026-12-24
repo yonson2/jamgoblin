@@ -15,8 +15,8 @@ use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::toolchain::{Part, PartState, ToolchainStatus};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PlayBuild,
-    PushEvent, ReplyBody, ReplyResult, ServiceMessage, WebBuild,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent,
+    ReplyBody, ReplyResult, ServiceMessage, WebBuild,
 };
 use tempfile::TempDir;
 

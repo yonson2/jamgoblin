@@ -1,0 +1,343 @@
+//! Draws the look with no window, by day and by night. The pictures go to
+//! `target/tmp/look-<name>.png`, to look at them. This is a program without the test harness,
+//! because macOS gives its fonts only to the main thread. Windows cannot draw without a window.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::{
+    AppContext as _, Context, Corners, FontWeight, HeadlessAppContext, Image, ImageFormat,
+    IntoElement, ParentElement as _, Render, Styled as _, Window, div, px, rgb, size,
+};
+use jg_app::assets::AppAssets;
+use jg_app::theme::{self, Look};
+use jg_app::views::kit::{
+    Cloth, Fill, Ink, InkButton, Pattern, Pose, Tool, Voice, apron, card, crew, crew_at_work,
+    framed, game_jar, game_name, note, old, say, say_more, shelf, tag, title, tool, version_jar,
+    wall_paper,
+};
+use jg_protocol::jg_domain::task::Department;
+
+struct LookPage;
+
+impl Render for LookPage {
+    #[expect(clippy::too_many_lines, reason = "one of each element")]
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = Look::of(cx);
+        let night = || {
+            let source = br##"<svg xmlns="http://www.w3.org/2000/svg" width="868" height="300"><linearGradient id="g" x2="0" y2="1"><stop stop-color="#212f6b"/><stop offset="1" stop-color="#357a5a"/></linearGradient><rect width="868" height="300" fill="url(#g)"/></svg>"##;
+            Arc::new(Image::from_bytes(ImageFormat::Svg, source.to_vec()))
+        };
+        let stage = div()
+            .relative()
+            .w(px(868.))
+            .h(px(300.))
+            .border_3()
+            .border_color(look.line)
+            .rounded(px(24.))
+            .child(framed(night().into(), Corners::all(px(21.))))
+            .child(
+                crew_at_work(Department::Code, 150., true, Some(0))
+                    .absolute()
+                    .left(px(500.))
+                    .bottom(px(20.)),
+            )
+            .child(
+                tag("Code: longer glide", Voice::Goblin, Some(56.), &look)
+                    .absolute()
+                    .left(px(480.))
+                    .top(px(50.)),
+            )
+            .child(
+                tag("Knight", Voice::Director, Some(24.), &look)
+                    .absolute()
+                    .left(px(140.))
+                    .top(px(110.)),
+            )
+            .child(
+                tag("Before", Voice::Before, None, &look)
+                    .absolute()
+                    .left(px(280.))
+                    .top(px(110.)),
+            )
+            .child(
+                crew(Pose::PecAsk, 150., true)
+                    .absolute()
+                    .left(px(690.))
+                    .bottom(px(20.)),
+            );
+        let jars = [
+            (Fill::Full, Some(1), "First level", false),
+            (Fill::Full, Some(2), "Grumpy beetle", false),
+            (Fill::Full, Some(3), "Red cape", true),
+            (Fill::Part(0.45), None, "Longer glide", false),
+            (Fill::Empty, None, "Next: night music", false),
+        ];
+        let versions = div()
+            .relative()
+            .h(px(118.))
+            .child(shelf(18., false, &look).absolute().left_0().top(px(62.)))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(20.))
+                    .top_0()
+                    .flex()
+                    .gap(px(10.))
+                    .children(jars.map(|(fill, number, name, here)| {
+                        div()
+                            .w(px(128.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(20.))
+                            .text_size(px(13.))
+                            .text_color(if here { look.text } else { look.soft })
+                            .font_weight(if here {
+                                FontWeight::EXTRA_BOLD
+                            } else {
+                                FontWeight::SEMIBOLD
+                            })
+                            .child(version_jar(fill, number, here, 50., &look))
+                            .child(name)
+                    })),
+            );
+        let buttons = card(&look)
+            .p(px(20.))
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(InkButton::new("keep", "Keep it").icon(Ink::Check).jam())
+            .child(InkButton::new("back", "Go back").icon(Ink::Undo))
+            .child(InkButton::new("try", "Try it").icon(Ink::Play).mint())
+            .child(InkButton::new("pause", "Pause").round(Ink::Pause))
+            .child(InkButton::new("gear", "Settings").icon_only(Ink::Gear))
+            .child(InkButton::new("cancel", "Cancel").quiet())
+            .child(InkButton::new("off", "Not now").disabled(true))
+            .child(
+                InkButton::new("point", "Stop and point")
+                    .icon(Ink::Brush)
+                    .key("N")
+                    .big(),
+            );
+        let games = div()
+            .relative()
+            .h(px(262.))
+            .child(shelf(44., true, &look).absolute().left_0().bottom_0())
+            .child(
+                div()
+                    .absolute()
+                    .left(px(24.))
+                    .bottom(px(36.))
+                    .flex()
+                    .gap(px(24.))
+                    .child(
+                        game_jar(
+                            Some(Cloth {
+                                pattern: Pattern::Check,
+                                colour: rgb(0x006f_ae1d),
+                                second: rgb(0x00ff_ffff),
+                            }),
+                            Some(night().into()),
+                            180.,
+                            &look,
+                        )
+                        .child(
+                            game_name("Moss Knight", 18.)
+                                .absolute()
+                                .left(px(26.))
+                                .right(px(26.))
+                                .bottom(px(28.)),
+                        ),
+                    )
+                    .child(game_jar(
+                        Some(Cloth {
+                            pattern: Pattern::Dots,
+                            colour: rgb(0x00f2_743b),
+                            second: rgb(0x00ff_ffff),
+                        }),
+                        Some(night().into()),
+                        180.,
+                        &look,
+                    ))
+                    .child(game_jar(
+                        Some(Cloth {
+                            pattern: Pattern::Stripe,
+                            colour: rgb(0x004a_37b0),
+                            second: rgb(0x00ff_d9c9),
+                        }),
+                        Some(night().into()),
+                        180.,
+                        &look,
+                    ))
+                    .child(game_jar(None, None, 180., &look)),
+            );
+        let log = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .gap(px(14.))
+            .child(old("Version 2", "You kept the grumpy beetle", &look))
+            .child(say("The red cape is in. Hold jump to open it.", &look))
+            .child(note(
+                "The cape opens too late. Can he hold it open for longer?",
+                Some((night().into(), "0:14".to_owned())),
+                &look,
+            ))
+            .child(say(
+                "Yes. Code makes it now. You can play on, I call you when you can try it.",
+                &look,
+            ))
+            .child(say_more("Press Try it if you want to play it first."));
+        let pocket = div()
+            .h(px(92.))
+            .flex()
+            .flex_col()
+            .justify_between()
+            .text_color(look.soft)
+            .child("Tell Pec what to change")
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(InkButton::new("send", "Send").icon_only(Ink::Send)),
+            );
+        let none = |_: &gpui_kit::ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {};
+        let tools = [
+            tool("draw", "Draw on the picture", Tool::Pencil, false, none),
+            tool("point-at", "Point in the game", Tool::Brush, true, none),
+            tool("file", "Add a file", Tool::Wrench, false, none),
+        ];
+        div()
+            .relative()
+            .size_full()
+            .bg(look.wall)
+            .text_color(look.text)
+            .text_size(px(15.))
+            .line_height(px(21.))
+            .font_family(theme::FONT)
+            .font_weight(FontWeight::MEDIUM)
+            .child(wall_paper(&look))
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .gap(px(24.))
+                    .p(px(24.))
+                    .child(
+                        div()
+                            .w(px(868.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.))
+                            .child(title("What the goblins make", 38.))
+                            .child(stage)
+                            .child(versions)
+                            .child(buttons)
+                            .child(games),
+                    )
+                    .child(div().w(px(340.)).h(px(740.)).child(apron(
+                        "Notes with Pec",
+                        log,
+                        tools,
+                        pocket,
+                        &look,
+                    ))),
+            )
+    }
+}
+
+struct CrewPage;
+
+impl Render for CrewPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = Look::of(cx);
+        let row = |in_game: bool| {
+            div()
+                .flex()
+                .items_end()
+                .gap(px(8.))
+                .children(Pose::ALL.map(|pose| crew(pose, 150., in_game)))
+        };
+        div()
+            .size_full()
+            .bg(look.wall)
+            .p(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(row(false))
+            .child(div().bg(rgb(0x0035_488a)).child(row(true)))
+            .child(
+                div().flex().items_end().gap(px(8.)).children(
+                    [
+                        Department::Art,
+                        Department::Audio,
+                        Department::Code,
+                        Department::Story,
+                        Department::Qa,
+                    ]
+                    .into_iter()
+                    .flat_map(|department| {
+                        [None, Some(0), Some(400)]
+                            .map(|ms| crew_at_work(department, 120., false, ms))
+                    }),
+                ),
+            )
+    }
+}
+
+fn draw<V: Render + 'static>(
+    name: &str,
+    mode: ThemeMode,
+    (width, height): (f32, f32),
+    view: impl FnOnce() -> V,
+) {
+    let platform = gpui_kit::platform::current_platform(true);
+    let mut cx = HeadlessAppContext::with_platform(
+        platform.text_system(),
+        Arc::new(AppAssets),
+        gpui_kit::platform::current_headless_renderer,
+    );
+    cx.allow_parking();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        theme::init(cx);
+        Theme::change(mode, None, cx);
+    });
+    let window = cx
+        .open_window(size(px(width), px(height)), |_, cx| cx.new(|_| view()))
+        .unwrap();
+    // The pictures decode in the background.
+    for _ in 0..20 {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(100));
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let picture = cx.capture_screenshot(window.into()).unwrap();
+    let first = *picture.get_pixel(0, 0);
+    assert!(
+        picture.pixels().any(|pixel| *pixel != first),
+        "{name} is empty"
+    );
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("look-{name}.png"));
+    picture.save(&file).unwrap();
+}
+
+fn main() {
+    if cfg!(windows) {
+        return;
+    }
+    draw("day", ThemeMode::Light, (1280., 1030.), || LookPage);
+    draw("night", ThemeMode::Dark, (1280., 1030.), || LookPage);
+    draw("crew", ThemeMode::Light, (1400., 560.), || CrewPage);
+}

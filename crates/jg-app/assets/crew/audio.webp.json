@@ -1,0 +1,10 @@
+{
+  "provider": "local",
+  "model": "tools/art/crew.py",
+  "prompt": "Cut from crew.png",
+  "created": "2026-12-23T23:55:55Z",
+  "sources": [
+    "art-src/brand/crew/crew.png"
+  ],
+  "content_hash": "fa8f9c26499e1d4e4a6bb6ba358a6d7b46105cf47f40005fc40e3eb6b6d12c0b"
+}

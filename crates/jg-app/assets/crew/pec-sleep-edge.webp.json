@@ -1,0 +1,10 @@
+{
+  "provider": "local",
+  "model": "tools/art/crew.py",
+  "prompt": "Cut from pec-b.png",
+  "created": "2026-12-23T23:55:54Z",
+  "sources": [
+    "art-src/brand/crew/pec-b.png"
+  ],
+  "content_hash": "b5b47971abf9f265ceb783295be8718b8b38bd5c463818c45ffb7f1cceba08e5"
+}

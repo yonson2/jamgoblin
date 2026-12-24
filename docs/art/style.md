@@ -56,7 +56,7 @@ The full prompt is in the sidecar
 
 ## 2. Palette
 
-- The brand palette and its rules are in [palette.md](../brand/palette.md), with the tokens in
+- The brand palette and its rules are in [palette.md](../brand/palette.md), with the scales in
   [palette.json](../brand/palette.json).
 - In 3D, the material base colours are a little darker and more saturated than the 2D brand colours,
   because the light adds brightness.
@@ -147,49 +147,104 @@ Rules from the first style check (owner, 2026-12-18):
 
 ## 5. Theme tokens
 
-`theme.rs` reads this table. Font and corner radius are not chosen yet. Until they are, `theme.rs` uses the
-bundled Inter font and GPUI Kit's default radius.
+`theme.rs` reads these tables and `views/kit/` draws with them (owner, 2026-12-24). A test checks that each text has a
+contrast of 4.5 or more on each ground.
+
+- **Jam is the director:** the main button, their notes, their point in the game. One jam button on a screen.
+- **Mint is the goblins** and what they do.
+- **Ink is every edge:** 2.5 to 3 px, with a hard shadow of 4 to 6 px straight down. No blur, no gradient.
+- **Wall, panel, cloth, wood:** the wall is rose by day and plum by night. Panels are paper, the notes are Pec's
+  canvas apron, versions and games are jars on a wooden shelf.
+- **Fonts:** Bagel Fat One for names and titles. Figtree for all other text, medium weight. Both are OFL 1.1.
+- **Corners:** 15 px on a button, 24 px on a card.
+
+`jam-text` is jam that can be read as small text. Jam itself is for areas, with white text on it.
+
+```toml
+[look.day]
+wall = "#ffc4cd"
+wall-2 = "#ffb3bf"
+wall-3 = "#ffced5"
+panel = "#fff6ec"
+cloth = "#fde3c8"
+stitch = "#c99263"
+field = "#fffaf4"
+line = "#251015"
+shade = "#251015"
+text = "#251015"
+soft = "#6d4a50"
+jam = "#d21560"
+jam-text = "#a8014a"
+mint = "#55e4ba"
+twine = "#fbb36b"
+wood = "#f0a45c"
+wood-2 = "#c9783a"
+dash = "#251015"
+glass = "#ffffff66"
+
+[look.night]
+wall = "#32161e"
+wall-2 = "#3d1c26"
+wall-3 = "#38191f"
+panel = "#43232c"
+cloth = "#4d2a33"
+stitch = "#96626a"
+field = "#2b1219"
+line = "#14060a"
+shade = "#14060a"
+text = "#fff1e2"
+soft = "#dcb9b2"
+jam = "#d21560"
+jam-text = "#ff799a"
+mint = "#55e4ba"
+twine = "#fbb36b"
+wood = "#8f5230"
+wood-2 = "#63351d"
+dash = "#b98a86"
+glass = "#ffdcdc17"
+```
+
+GPUI Kit's own elements (text fields, switches, scroll bars) and the old screens use these:
 
 ```toml
 [theme.light]
-bg = "#fef5ed"
-surface = "#ffffff"
-surface-2 = "#f6ebe0"
-border = "#efcfb2"
-control-edge = "#b98455"
+bg = "#ffc4cd"
+surface = "#fff6ec"
+surface-2 = "#ffb3bf"
+border = "#c99263"
+control-edge = "#251015"
 text = "#251015"
-text-muted = "#6d5358"
+text-muted = "#6d4a50"
 control-off = "#a58b80"
 control-knob = "#ffffff"
-primary = "#006b53"
+primary = "#005f4a"
 on-primary = "#ffffff"
 primary-soft = "#cef8e8"
-accent = "#d21560"
+accent = "#a8014a"
 on-accent = "#ffffff"
 highlight = "#d07a1e"
-focus = "#f6447d"
+focus = "#d21560"
 
 [theme.dark]
-bg = "#011e15"
-surface = "#013427"
-surface-2 = "#004f3c"
-border = "#006b53"
-control-edge = "#2b8f72"
-text = "#fef5ed"
-text-muted = "#ddbea1"
-control-off = "#628076"
-control-knob = "#fef5ed"
+bg = "#32161e"
+surface = "#43232c"
+surface-2 = "#4d2a33"
+border = "#96626a"
+control-edge = "#b98a86"
+text = "#fff1e2"
+text-muted = "#dcb9b2"
+control-off = "#7d565c"
+control-knob = "#fff1e2"
 primary = "#55e4ba"
-on-primary = "#011e15"
-primary-soft = "#004f3c"
+on-primary = "#251015"
+primary-soft = "#5a3540"
 accent = "#ff799a"
 on-accent = "#251015"
 highlight = "#fbb36b"
-focus = "#fea8b9"
+focus = "#ff799a"
 ```
 
 ## Open
 
-- Font and corner radius for the UI.
 - Status colours (success, warning, error). See palette.md.
 - A frame-time test of Cycles at 384 px, to set the sample count for sprite batches.

@@ -1629,7 +1629,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
         - `x`, `y`, `width` and `height`, the part of the 384-pixel sprite square that the pictures show;
         - `exits` for a loop, `path` (one position per frame) for a trip, and `anchor` for a loop at a workstation.
     - **Licence of the studio art:** set by open question Q14 before the first public release.
-    - **`fonts/`:** Inter (OFL-1.1) until step 6b chooses the style font. The CI macOS baseline depends on the bundled font, not on the fonts installed on the system.
+    - **`fonts/`:** Bagel Fat One and Figtree (OFL-1.1). The CI macOS baseline depends on the bundled font, not on the fonts installed on the system.
 
 #### 45. `./crates/jg-app/tests/ui.rs`, `./crates/jg-app/tests/audio.rs` and `./crates/jg-app/tests/studio_art.rs` (Create)
 

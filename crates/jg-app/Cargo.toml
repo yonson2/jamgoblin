@@ -36,5 +36,10 @@ gpui-kit = { workspace = true, features = ["test-support"] }
 jg-store.workspace = true
 tempfile.workspace = true
 
+# macOS and Linux only: see the file.
+[[test]]
+name = "look"
+harness = false
+
 [lints]
 workspace = true

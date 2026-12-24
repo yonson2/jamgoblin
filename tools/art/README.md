@@ -15,6 +15,7 @@ their dates are in `models.toml` and `docs/research/models.md`.
 | `blender/stage.py` | Solves, checks and renders the studio motion. Writes `out/motion/<c>/`. | No |
 | `install_sprites.py` | Packs the motion into clips for the app (or, with `room`, copies the room) and updates `manifest.toml`. | No |
 | `room_lights.py` | Draws the soft pictures for the candle light, the steam and the dust. | No |
+| `crew.py` | Cuts the ink goblins of `art-src/brand/crew/` into pictures for the app: plain, with a cream edge, and turned a little for the beat. | No |
 | `review.py` | Builds one HTML review page with Approve, Re-roll and a note for each item. | No |
 
 Key: `OPENROUTER_API_KEY`, from the environment or from `.env`. A tool never prints it.

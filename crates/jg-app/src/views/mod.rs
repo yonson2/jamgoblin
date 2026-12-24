@@ -5,6 +5,7 @@ pub mod chat;
 pub mod department;
 pub mod director;
 pub mod first_run;
+pub mod kit;
 pub mod nav;
 pub mod needs_you;
 pub mod parts;

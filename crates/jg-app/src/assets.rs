@@ -6,6 +6,11 @@ use rust_embed::Embed;
 #[folder = "assets/studio/"]
 pub struct Studio;
 
+/// The crew, cut by `tools/art/crew.py`.
+#[derive(Embed)]
+#[folder = "assets/crew/"]
+pub struct Crew;
+
 #[derive(Embed)]
 #[folder = "assets/fonts/"]
 pub struct Fonts;

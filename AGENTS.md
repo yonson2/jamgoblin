@@ -47,6 +47,7 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just shots-compare [fixture]` | As `shots`, then writes `shots/<os>/changed.txt`: screens new or changed against `shots-baseline/macos/` (more than 0.1% of pixels off by more than 8). CI macOS only |
 | `just shots-accept <run-id>` | Downloads the `shots-macos` artifact of a CI run and copies it over `shots-baseline/macos/`. Only after the owner approves the screens |
 | `just template <work>` | Installs the real toolchain in `<work>/home`, makes a game, builds it for the web, then runs the engine check, replay and screenshot (`JG_NO_GPU=1` skips the screenshot), and plays one take two times on the stage. Minutes, the network and about 10 GB. CI: `template.yml` |
+| `cargo test -p jg-app --test look` | Draws the small elements (`crates/jg-app/src/views/kit/`) and the crew with no window, by day and night, to `target/tmp/look-*.png`. Not on Windows |
 | `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |
 | `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |
 | `just fixtures-check` | `cargo test -p jg-store --test fixtures` |

@@ -1,28 +1,97 @@
 //! The Jam Goblin theme on top of GPUI Kit's theme system, in light and dark.
-//! The colours come from the theme-token table in `docs/art/style.md`, read at build time.
+//! The colours come from the tables in `docs/art/style.md`, read at build time.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui_kit::App;
 use gpui_kit::component::theme::{Theme, ThemeConfig};
-use serde::Deserialize as _;
+use gpui_kit::{App, Global, Rgba};
+use serde::Deserialize;
 
 use crate::assets::Fonts;
 
 const STYLE: &str = include_str!("../../../docs/art/style.md");
-pub const FONT: &str = "Inter";
+pub const FONT: &str = "Figtree";
+/// Names and titles.
+pub const TITLE_FONT: &str = "Bagel Fat One";
 
-/// The TOML block under "## 5. Theme tokens".
+/// The colours of `views/kit`, by day or by night. `docs/art/style.md` says what each one is for.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct Look {
+    pub wall: Rgba,
+    #[serde(rename = "wall-2")]
+    pub wall_2: Rgba,
+    #[serde(rename = "wall-3")]
+    pub wall_3: Rgba,
+    pub panel: Rgba,
+    pub cloth: Rgba,
+    pub stitch: Rgba,
+    pub field: Rgba,
+    pub line: Rgba,
+    pub shade: Rgba,
+    pub text: Rgba,
+    pub soft: Rgba,
+    pub jam: Rgba,
+    pub jam_text: Rgba,
+    pub mint: Rgba,
+    pub twine: Rgba,
+    pub wood: Rgba,
+    #[serde(rename = "wood-2")]
+    pub wood_2: Rgba,
+    pub dash: Rgba,
+    pub glass: Rgba,
+}
+
+/// Dark plum, the same by day and by night: the outline of the drawings, and text on mint.
+pub const INK: Rgba = colour(0x25_10_15);
+/// The edge of what comes from the studio and stands in a game.
+pub const CREAM: Rgba = colour(0xff_f6_ec);
+
+const fn colour(hex: u32) -> Rgba {
+    let [_, r, g, b] = hex.to_be_bytes();
+    Rgba {
+        r: r as f32 / 255.,
+        g: g as f32 / 255.,
+        b: b as f32 / 255.,
+        a: 1.,
+    }
+}
+
+struct Looks {
+    day: Look,
+    night: Look,
+}
+
+impl Global for Looks {}
+
+impl Look {
+    pub fn of(cx: &App) -> Self {
+        let looks = cx.global::<Looks>();
+        if Theme::global(cx).mode.is_dark() {
+            looks.night
+        } else {
+            looks.day
+        }
+    }
+}
+
+fn look(mode: &str, tables: &toml::Table) -> Look {
+    let tokens = tables["look"][mode].clone();
+    Look::deserialize(tokens).unwrap_or_else(|error| panic!("style.md, look.{mode}: {error}"))
+}
+
+/// The TOML blocks under "## 5. Theme tokens".
 fn tokens() -> toml::Table {
-    let section = &STYLE[STYLE
+    let start = STYLE
         .find("## 5. Theme tokens")
-        .expect("style.md has the theme tokens")..];
-    let start = section.find("```toml\n").expect("a toml block") + "```toml\n".len();
-    let end = start + section[start..].find("```").expect("the end of the block");
-    section[start..end]
-        .parse()
-        .expect("the theme tokens are valid TOML")
+        .expect("style.md has the theme tokens");
+    let blocks: String = STYLE[start..]
+        .split("```toml\n")
+        .skip(1)
+        .filter_map(|block| block.split("```").next())
+        .collect();
+    blocks.parse().expect("the theme tokens are valid TOML")
 }
 
 /// Theme-token name to GPUI Kit colour names.
@@ -145,7 +214,7 @@ fn config(mode: &str, tokens: &toml::Table) -> ThemeConfig {
     ThemeConfig::deserialize(toml::Value::Table(config)).expect("a valid theme config")
 }
 
-/// Registers the bundled font and both themes, then follows the system appearance.
+/// Registers the bundled fonts and both themes, then follows the system appearance.
 ///
 /// # Panics
 ///
@@ -157,9 +226,13 @@ pub fn init(cx: &mut App) {
         .map(|file| Cow::Owned(file.data.into_owned()))
         .collect();
     if let Err(error) = cx.text_system().add_fonts(fonts) {
-        eprintln!("jamgoblin: cannot load the bundled font: {error}");
+        eprintln!("jamgoblin: cannot load the bundled fonts: {error}");
     }
     let table = tokens();
+    cx.set_global(Looks {
+        day: look("day", &table),
+        night: look("night", &table),
+    });
     let theme_tokens = table["theme"].as_table().expect("a [theme] table");
     let light = config(
         "light",
@@ -175,9 +248,66 @@ pub fn init(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
+    use gpui_kit::Rgba;
+
+    use super::{INK, look, tokens};
+
+    fn contrast(a: Rgba, b: Rgba) -> f32 {
+        let light = |colour: Rgba| {
+            let part = |c: f32| {
+                if c <= 0.040_45 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * part(colour.r) + 0.7152 * part(colour.g) + 0.0722 * part(colour.b) + 0.05
+        };
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn every_text_can_be_read() {
+        let table = tokens();
+        let white = Rgba::try_from("#ffffff").unwrap();
+        for mode in ["day", "night"] {
+            let look = look(mode, &table);
+            let grounds = [
+                look.wall,
+                look.wall_2,
+                look.wall_3,
+                look.panel,
+                look.cloth,
+                look.field,
+            ];
+            let on_grounds = [look.text, look.soft, look.jam_text]
+                .into_iter()
+                .flat_map(|text| grounds.map(|ground| (text, ground)));
+            let on_colours = [(white, look.jam), (INK, look.mint), (INK, look.twine)];
+            for (text, ground) in on_grounds.chain(on_colours) {
+                let contrast = contrast(text, ground);
+                assert!(
+                    contrast >= 4.495,
+                    "{mode}: {text:?} on {ground:?}: {contrast}"
+                );
+            }
+        }
+        for mode in ["light", "dark"] {
+            let token =
+                |name: &str| Rgba::try_from(table["theme"][mode][name].as_str().unwrap()).unwrap();
+            for text in ["text", "text-muted", "primary", "accent"] {
+                for ground in ["bg", "surface"] {
+                    let contrast = contrast(token(text), token(ground));
+                    assert!(contrast >= 4.495, "{mode}: {text} on {ground}: {contrast}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn style_md_gives_both_themes() {
-        let table = super::tokens();
+        let table = tokens();
         for mode in ["light", "dark"] {
             let tokens = table["theme"][mode].as_table().unwrap();
             super::config(mode, tokens);
