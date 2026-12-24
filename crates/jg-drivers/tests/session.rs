@@ -189,6 +189,21 @@ async fn codex_gets_its_messages_in_order() {
     assert_eq!(std::fs::read_to_string(home.join("AGENTS.md")).unwrap(), "");
 }
 
+/// The agent's shell is the user's: zsh on macOS.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn zsh_can_make_a_here_document() {
+    let script = "/bin/zsh -c 'cat > \"$TMPDIR/here\" <<END\nhello\nEND'";
+    let Some(rig) = rig(script).await else {
+        return;
+    };
+    let mut session = Session::start(&rig.spec).unwrap();
+    last(&mut session).await;
+    session.end().await;
+    let here = std::fs::read_to_string(rig.temp.path().join("here")).unwrap();
+    assert_eq!(here, "hello\n");
+}
+
 /// Each line tries one thing that a run must not do, and writes `held` or `broken`.
 const PROBES: &str = r#"
 try() { name=$1; shift; if "$@" 2>/dev/null; then echo "$name broken"; else echo "$name held"; fi; }

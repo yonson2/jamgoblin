@@ -11,13 +11,13 @@
 //! - `play`: loads the game and goes to a new run. The run starts with the next step.
 //! - `sound on`, `sound off`: whether the player hears the game. It starts silent.
 //! - `pause`: the sounds wait for the next step.
-//! - `state`: the answer is the state's hash and its summary (`demo::state_hash`).
+//! - `state`: the answer is the state's hash and its summary (`crate::state_hash`).
 //!
 //! The answers go to stdout, and the log goes to stderr. The numbers are `u32`, little endian.
 //! - A picture: `JGF1`, the step, the width, the height, the number of the run (0 before the
 //!   first one), the run's own step (0 outside a run), the length of the things, the things,
-//!   then the pixels in rows of BGRA. A thing is a line `<name><TAB><x> <y> <w> <h>`: a sprite
-//!   with a `Name`, and its box in the picture.
+//!   then the pixels in rows of BGRA. A thing is a line `<name><TAB><x> <y> <w> <h>`: an entity
+//!   with a `Name`, and the box around its sprites in the picture (see [`thing_of`]).
 //! - A state: `JGS1`, the length of the text, the text.
 
 use std::{
@@ -185,7 +185,17 @@ fn touch(world: &mut World, phase: TouchPhase, at: Vec2, last: &mut Vec2) {
     }
 }
 
-/// The sprites with a name, in the order of the world, with their boxes in the picture.
+/// The entity that names a sprite: the sprite itself, or its nearest parent with a `Name`.
+/// So the parts of a thing need no names.
+pub(crate) fn thing_of(world: &World, sprite: Entity) -> Option<Entity> {
+    let mut entity = sprite;
+    while world.get::<Name>(entity).is_none() {
+        entity = world.get::<ChildOf>(entity)?.parent();
+    }
+    Some(entity)
+}
+
+/// The things with a sprite, in the order of the world, with their boxes in the picture.
 fn things(world: &mut World) -> String {
     let size = world.resource::<Live>().size.as_vec2();
     let fit = world.resource::<Canvas>().fit;
@@ -196,15 +206,15 @@ fn things(world: &mut World) -> String {
         return String::new();
     };
     let mut sprites = world.query_filtered::<(
-        &Name,
+        Entity,
         &GlobalTransform,
         &Sprite,
         Option<&Anchor>,
         &ViewVisibility,
     ), Without<RenderLayers>>();
     let images = world.resource::<Assets<Image>>();
-    let mut lines = String::new();
-    for (name, at, sprite, anchor, seen) in sprites.iter(world) {
+    let mut things: Vec<(Entity, Rect)> = Vec::new();
+    for (entity, at, sprite, anchor, seen) in sprites.iter(world) {
         let own = || {
             let rect = sprite.rect.map(|rect| rect.size());
             rect.or_else(|| Some(images.get(&sprite.image)?.size_f32()))
@@ -216,14 +226,27 @@ fn things(world: &mut World) -> String {
         let side = own * scale.xy().abs() * pixel;
         let anchor = anchor.copied().unwrap_or_default().as_vec();
         let center = (translation.xy() - origin) * pixel - anchor * side;
-        let left = border.x + center.x - side.x / 2.;
-        let top = size.y - border.y - center.y - side.y / 2.;
+        let center = Vec2::new(border.x + center.x, size.y - border.y - center.y);
+        let part = Rect::from_center_size(center, side);
+        let Some(thing) = thing_of(world, entity) else {
+            continue;
+        };
+        match things.iter_mut().find(|(other, _)| *other == thing) {
+            Some((_, whole)) => *whole = whole.union(part),
+            None => things.push((thing, part)),
+        }
+    }
+    let mut lines = String::new();
+    for (thing, at) in things {
+        let name = world.get::<Name>(thing).map_or("", Name::as_str);
         let _ = writeln!(
             lines,
-            "{}\t{left:.0} {top:.0} {:.0} {:.0}",
-            name.as_str().replace(['\t', '\n'], " "),
-            side.x,
-            side.y
+            "{}\t{:.0} {:.0} {:.0} {:.0}",
+            name.replace(['\t', '\n'], " "),
+            at.min.x,
+            at.min.y,
+            at.width(),
+            at.height()
         );
     }
     lines
@@ -388,7 +411,7 @@ fn play_live(mut app: App) -> AppExit {
                 pause_sounds(app.world_mut(), true);
             }
             "state" => {
-                let (hash, summary) = crate::demo::state_hash(app.world_mut());
+                let (hash, summary) = crate::state_hash(app.world_mut());
                 let text = format!("{hash:016x} {summary}");
                 if answer(b"JGS1", &[], &text, &[]).is_err() {
                     break;
@@ -411,4 +434,22 @@ fn answer(mark: &[u8; 4], numbers: &[u32], text: &str, pixels: &[u8]) -> io::Res
     out.write_all(&head)?;
     out.write_all(pixels)?;
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_belongs_to_its_nearest_parent_with_a_name() {
+        let mut world = World::new();
+        let snail = world.spawn(Name::new("Snail")).id();
+        let body = world.spawn(ChildOf(snail)).id();
+        let eye = world.spawn(ChildOf(body)).id();
+        let hat = world.spawn((Name::new("Hat"), ChildOf(body))).id();
+        let stray = world.spawn_empty().id();
+        assert_eq!(thing_of(&world, eye), Some(snail));
+        assert_eq!(thing_of(&world, hat), Some(hat));
+        assert_eq!(thing_of(&world, stray), None);
+    }
 }

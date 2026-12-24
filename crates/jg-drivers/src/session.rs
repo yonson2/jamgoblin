@@ -77,6 +77,8 @@ impl Session {
         }
         command
             .env("TMPDIR", &spec.temp)
+            // zsh writes here-documents to `/tmp/zsh*`, which the sandbox closes.
+            .env("TMPPREFIX", spec.temp.join("zsh"))
             .env("TEMP", &spec.temp)
             .env("TMP", &spec.temp)
             .envs(start.env)

@@ -20,6 +20,9 @@ mod theme;
 
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*, window::WindowResolution};
 
+// `dev_tools.rs` and `live.rs` read the state of the game here.
+#[cfg(feature = "dev_tools")]
+use demo::state_hash;
 use screens::Pause;
 
 /// A phone in portrait, in logical pixels: the desktop window stands in for one.

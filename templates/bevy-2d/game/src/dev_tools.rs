@@ -55,6 +55,7 @@ use crate::{
     canvas::{Canvas, ScreenCamera, Style, WorldCamera, ZOOM},
     haptics::Haptic,
     input::Gesture,
+    live::thing_of,
     platform::SafeArea,
     rng::GameRng,
     screens::{Pause, Screen},
@@ -589,7 +590,7 @@ fn drive_replay(world: &mut World) {
         world.write_message(event);
     }
     if step == REPLAY_STEPS + 1 {
-        let (hash, summary) = crate::demo::state_hash(world);
+        let (hash, summary) = crate::state_hash(world);
         info!("GAME_STATE step {REPLAY_STEPS}: {hash:016x} ({summary})");
         world.write_message(AppExit::Success);
     }
@@ -597,8 +598,9 @@ fn drive_replay(world: &mut World) {
 
 /// The director points at things in the game by their names (`live.rs`).
 fn nameless_sprite(world: &mut World) -> Option<String> {
-    let mut sprites = world.query_filtered::<&Sprite, (Without<Name>, Without<RenderLayers>)>();
-    let sprite = sprites.iter(world).next()?;
+    let mut sprites = world.query_filtered::<(Entity, &Sprite), Without<RenderLayers>>();
+    let mut sprites = sprites.iter(world);
+    let (_, sprite) = sprites.find(|(entity, _)| thing_of(world, *entity).is_none())?;
     Some(match sprite.image.path() {
         Some(path) => path.to_string(),
         None => format!("{:?}", sprite.image),

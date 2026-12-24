@@ -17,7 +17,9 @@
 - **code-7. Player text is in one place.** Every text that a player reads is in `src/strings.rs`.
 - **code-8. Each thing has a name.** Give each thing that the player sees a `Name` (`#Knight` in
   `bsn!`), in the director's words: "Bramble hopper", not "enemy_2". The director points at things in
-  the game, and Jam Goblin tells you the name. The replay fails when a sprite in the world has no name.
+  the game, and Jam Goblin tells you the name. Name the whole thing, not its parts: a part with no name
+  belongs to its nearest parent with one, and Jam Goblin puts one box around them all. Do not name the
+  parent of a whole level. The replay fails when a sprite in the world has no name above it either.
 - **code-9. Leave `src/live.rs` alone.** Jam Goblin plays the game through it. The same touches must
   always give the same game: take time from the fixed step and chance from `GameRng`, never from the
   clock of the computer.
