@@ -247,6 +247,7 @@ impl Recorder {
         self.write(Event::Message {
             role: AGENT.to_owned(),
             text,
+            note: None,
         })
     }
 
@@ -384,6 +385,7 @@ mod tests {
         let message = |text: &str| Event::Message {
             role: AGENT.into(),
             text: text.into(),
+            note: None,
         };
         assert_eq!(written[0], (1, started()));
         assert_eq!(written[1], (2, message("Hello, director.")));
@@ -420,6 +422,7 @@ mod tests {
         let whole = Event::Message {
             role: AGENT.into(),
             text: "Hello".into(),
+            note: None,
         };
         rig.recorder.record(whole.clone()).unwrap();
         rig.recorder.end_turn().unwrap();

@@ -17,7 +17,7 @@ use jg_protocol::jg_domain::card::CardLine;
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
-use jg_protocol::{CommandBody, GAME_IN_USE, PushEvent, ReplyBody, WebBuild};
+use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PushEvent, ReplyBody, WebBuild};
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
@@ -520,7 +520,24 @@ impl AppState {
     /// Sends the director's message to the producer. The message and the answer arrive in the chat.
     /// A refusal shows as the notice.
     pub fn send_chat(&self, text: String, cx: &mut Context<Self>) {
-        self.submit(|project| CommandBody::SendChat { project, text }, cx);
+        self.send_note(text, None, cx);
+    }
+
+    /// The message with what the director points at.
+    pub fn send_note(&self, text: String, note: Option<Box<NewNote>>, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::SendChat {
+            project,
+            text,
+            note,
+        };
+        self.submit(body, cx);
+    }
+
+    /// The producer can hear the director.
+    pub fn can_send(&self) -> bool {
+        self.connection == Connection::Connected
+            && self.project.is_some()
+            && !self.tools.none_found()
     }
 
     /// Makes the director's choice: `choice` is the label of an option. The new snapshot shows it,

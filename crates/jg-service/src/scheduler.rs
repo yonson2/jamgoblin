@@ -417,6 +417,8 @@ mod tests {
                 milestone: "M".into(),
                 depends_on: depends_on.to_vec(),
                 reviews: Vec::new(),
+                thing: None,
+                note: None,
                 created: date!(2026 - 12 - 22),
                 updated: date!(2026 - 12 - 22),
                 body: String::new(),

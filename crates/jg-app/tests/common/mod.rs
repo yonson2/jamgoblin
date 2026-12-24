@@ -42,6 +42,7 @@ pub fn with_chat(mut project: ProjectModel, said: &[(&str, &str)]) -> ProjectMod
         .map(|(role, text)| ChatMessage {
             role: (*role).to_owned(),
             text: (*text).to_owned(),
+            note: None,
         })
         .collect();
     project.chat = Some(chat);

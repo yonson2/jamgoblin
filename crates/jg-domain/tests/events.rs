@@ -87,7 +87,8 @@ fn text_delta_is_live_only() {
     assert!(is_live_only(&Event::TextDelta { text: "Hel".into() }));
     assert!(!is_live_only(&Event::Message {
         role: "agent".into(),
-        text: "Hello".into()
+        text: "Hello".into(),
+        note: None,
     }));
 }
 

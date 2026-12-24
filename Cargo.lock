@@ -4040,6 +4040,7 @@ dependencies = [
  "rodio",
  "rust-embed",
  "serde",
+ "serde_json",
  "tempfile",
  "time",
  "tokio",

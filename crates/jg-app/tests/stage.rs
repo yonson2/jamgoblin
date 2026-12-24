@@ -127,6 +127,48 @@ fn the_director_plays_jumps_back_and_plays_on(cx: &mut TestAppContext) {
         assert_eq!(stage.picture().unwrap().size(0).width.0, 780);
     });
 
+    // The game stands still, and the director points: at the square, near it, far from it, by name.
+    stage.update(cx, |stage, cx| {
+        stage.point_at((0, 0), cx);
+        assert_eq!(
+            stage.pointing(),
+            None,
+            "not before the director stops the game"
+        );
+        stage.stop_and_point(cx);
+        let square = stage.things()[0].clone();
+        let (x, y) = (square.x.unsigned_abs(), square.y.unsigned_abs());
+        for (at, found) in [
+            ((x + 5, y + 5), true),
+            ((x + 70, y), true),
+            ((x + 300, y + 300), false),
+        ] {
+            stage.point_at(at, cx);
+            let pointing = stage.pointing().unwrap();
+            assert_eq!(pointing.at, Some(at));
+            assert_eq!(pointing.thing.is_some(), found, "{at:?} from {square:?}");
+        }
+        stage.point_at_name("Square", cx);
+        let shot = stage.shot().unwrap();
+        assert_eq!((shot.point.x, shot.point.y), (x + 10, y + 10));
+        assert_eq!((shot.point.step, shot.take.unwrap().steps), (21, 21));
+        // Another moment has the thing somewhere else.
+        stage.hold(30, cx);
+        assert!(stage.shot().is_none());
+        stage.let_go(cx);
+    });
+    wait(cx, &stage, "step 30", |stage| {
+        *stage.status() == Status::Paused
+    });
+    cx.update(|cx| assert!(stage.read(cx).pointing().is_some(), "still pointing"));
+    stage.update(cx, |stage, cx| {
+        stage.hold(21, cx);
+        stage.let_go(cx);
+    });
+    wait(cx, &stage, "step 21 again", |stage| {
+        *stage.status() == Status::Paused
+    });
+
     // The old touches play again until the director touches the game.
     stage.update(cx, StageModel::play);
     now = Instant::now();

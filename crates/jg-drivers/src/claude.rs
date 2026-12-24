@@ -260,6 +260,7 @@ impl Reader {
                 "text" => Some(Event::Message {
                     role: "agent".to_owned(),
                     text: text(&block["text"]),
+                    note: None,
                 }),
                 "tool_use" => {
                     let name = text(&block["name"]);
@@ -427,7 +428,7 @@ mod tests {
             "{result:?}"
         );
         assert!(
-            matches!(message, Event::Message { role, text } if role == "agent" && *text == pieces),
+            matches!(message, Event::Message { role, text, .. } if role == "agent" && *text == pieces),
             "{message:?}"
         );
         assert_ne!(pieces, "");

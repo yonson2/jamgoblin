@@ -158,7 +158,7 @@ pub fn tool_line(tool: &str, summary: &str) -> String {
 
 fn said(line: &EventLine) -> Option<Said> {
     match &line.event {
-        Event::Message { role, text } => Some(Said::Message {
+        Event::Message { role, text, .. } => Some(Said::Message {
             role: role.clone(),
             text: text.clone(),
         }),

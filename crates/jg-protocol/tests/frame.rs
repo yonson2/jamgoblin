@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, TaskId};
 use jg_domain::event::{AskAnswer, Event, EventLine};
+use jg_domain::note::Point;
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_protocol::frame::{FrameError, MAX_FRAME, read_frame, write_frame};
 use jg_protocol::paths::{Folders, MAX_SOCKET_PATH, pipe_name, service_socket, unix_socket_path};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PlayBuild,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, NewNote, PROTOCOL_VERSION, PlayBuild,
     PushEvent, ReplyBody, ReplyResult, ServiceMessage, Tool, WebBuild,
 };
 use serde::Serialize;
@@ -122,6 +123,18 @@ async fn every_client_message_round_trips() {
             body: CommandBody::SendChat {
                 project: p.clone(),
                 text: "Hi".into(),
+                note: Some(Box::new(NewNote {
+                    point: Point {
+                        thing: Some("Knight".into()),
+                        x: 1,
+                        y: 2,
+                        size: (390, 844),
+                        step: 60,
+                        version: None,
+                    },
+                    picture: vec![0, 255],
+                    take: "{}".into(),
+                })),
             },
         },
         ClientMessage::Command {

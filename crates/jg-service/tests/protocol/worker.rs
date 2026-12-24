@@ -141,6 +141,8 @@ impl Studio {
             milestone: "First playable".to_owned(),
             depends_on: Vec::new(),
             reviews: Vec::new(),
+            thing: None,
+            note: None,
             created: date!(2026 - 12 - 22),
             updated: date!(2026 - 12 - 22),
             body: "## Goal\n\nDo it.\n".to_owned(),
@@ -264,7 +266,7 @@ async fn an_idea_becomes_one_game() {
     let said: Vec<_> = lines
         .iter()
         .filter_map(|line| match &line.event {
-            Event::Message { role, text } if role == "director" => Some(text.as_str()),
+            Event::Message { role, text, .. } if role == "director" => Some(text.as_str()),
             _ => None,
         })
         .collect();

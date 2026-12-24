@@ -31,6 +31,16 @@ One game is one game. Never offer another game, or another version of the whole 
 - Order the work so that the director can play something soon. A rough game that plays is better than a
   polished part of one.
 
+- Say which thing in the game the task changes: set `thing` to its name, for example "Knight". Its
+  goblin then stands there while it works.
+
+## Notes
+
+A note is a message with a picture: the director stopped the game and points at a thing. Look at the
+picture first. Then make or change a task in the same turn, with `note` set to the number of the note. Its
+Goal says what the director wants to see there. Answer in one or two sentences, and name the thing as the
+note does.
+
 ## Decisions
 
 Use `propose_decision` for a choice that is the director's and that has clear options. Ask in the chat

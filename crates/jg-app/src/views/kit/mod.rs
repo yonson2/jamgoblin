@@ -104,6 +104,40 @@ fn drawing(source: &str, width: f32, height: f32) -> Img {
     img(Arc::new(image)).flex_none().w(px(width)).h(px(height))
 }
 
+/// A ring that a hand drew around something.
+pub fn ring_drawing(width: f32, height: f32, look: &Look) -> Img {
+    // Room for the thick line.
+    let at = |x: f32, y: f32| {
+        let (x, y) = (7. + x * (width - 14.), 7. + y * (height - 14.));
+        format!("{x:.1} {y:.1}")
+    };
+    let path = format!(
+        "M{}C{} {} {}S{} {}S{} {}S{} {}",
+        // The end crosses the start, as with a pencil.
+        at(0.2, 0.28),
+        at(0.3, 0.1),
+        at(0.5, 0.),
+        at(0.68, 0.06),
+        at(1.04, 0.4),
+        at(0.94, 0.68),
+        at(0.6, 1.04),
+        at(0.34, 0.95),
+        at(-0.08, 0.3),
+        at(0.34, 0.02),
+    );
+    let line = |colour: &str, thick: f32| {
+        format!(
+            r#"<path d="{path}" stroke="{colour}" stroke-width="{thick}" stroke-linecap="round"/>"#
+        )
+    };
+    let source = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" fill="none">{}{}</svg>"#,
+        line(&hex(crate::theme::CREAM), 8.5),
+        line(&hex(look.jam), 4.5),
+    );
+    drawing(&source, width, height)
+}
+
 fn hex(colour: Rgba) -> String {
     format!("#{:06x}", u32::from(colour) >> 8)
 }

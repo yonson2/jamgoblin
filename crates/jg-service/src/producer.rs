@@ -12,9 +12,10 @@ use jg_domain::card::{CardLine, GAME_CARD, write_card};
 use jg_domain::common::{DecisionId, Entry, ItemRef, RelPath};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
+use jg_domain::note::{Note, picture_path};
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
 use jg_drivers::{Session, SessionSpec, Tools};
-use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
+use jg_protocol::{NewNote, PushEvent, ReplyBody, ReplyResult};
 use jg_sandbox::SandboxSpec;
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
@@ -23,7 +24,7 @@ use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, agents, runs, scheduler, worker};
+use crate::{Service, agents, notes, runs, scheduler, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -58,8 +59,19 @@ struct Turn {
     recorder: Recorder,
 }
 
-fn director_says(text: &str) -> String {
-    format!("# The director says\n\n{text}\n")
+fn director_says(text: &str, note: Option<&Note>) -> String {
+    let mut said = format!("# The director says\n\n{text}\n");
+    if let Some(note) = note {
+        let _ = write!(
+            said,
+            "\nThis is a note. The director stopped the game and points at {}. Read the picture \
+             that they saw: `{}`. A task for it has `note` = \"{}\".\n",
+            notes::about(note),
+            picture_path(&note.id).as_str(),
+            note.id
+        );
+    }
+    said
 }
 
 pub fn is_working(project: &LoadedProject) -> bool {
@@ -79,7 +91,7 @@ pub async fn start_idea(service: &Arc<Service>, idea: &str) -> ReplyResult {
         ReplyResult::Ok(ReplyBody::Created { project, .. }) => service.projects.get(project),
         _ => None,
     };
-    match project.map(|project| send_chat(service, &project, idea)) {
+    match project.map(|project| send_chat(service, &project, idea, None)) {
         None | Some(ReplyResult::Ok(_)) => made,
         Some(refused) => refused,
     }
@@ -136,7 +148,7 @@ pub async fn make_game(
         scheduler::start(service, &project);
         // The game is made, also when the producer cannot answer now.
         if has_agent(service)
-            && let Err(error) = say(service, &project, MAKE_IT)
+            && let Err(error) = say(service, &project, MAKE_IT, None)
         {
             tracing::warn!(?error, "the producer did not hear about a new game");
         }
@@ -145,7 +157,12 @@ pub async fn make_game(
 }
 
 /// Records what the director says, and starts the producer's turn.
-pub fn send_chat(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) -> ReplyResult {
+pub fn send_chat(
+    service: &Arc<Service>,
+    project: &Arc<LoadedProject>,
+    text: &str,
+    note: Option<NewNote>,
+) -> ReplyResult {
     let text = text.trim();
     if project.is_replayed() {
         return rejected("a replayed project is read-only");
@@ -153,10 +170,16 @@ pub fn send_chat(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &st
     if text.is_empty() {
         return rejected("the message is empty");
     }
+    if let Some(refused) = note.as_ref().and_then(notes::refuse) {
+        return rejected(refused);
+    }
     if !has_agent(service) {
         return rejected(NO_AGENT);
     }
-    match say(service, project, text) {
+    let note = note
+        .map(|note| notes::save(&project.root, note))
+        .transpose();
+    match note.and_then(|note| say(service, project, text, note.as_ref())) {
         Ok(()) => ReplyResult::Ok(ReplyBody::Done),
         Err(error) => ReplyResult::Error {
             message: format!("{error:#}"),
@@ -204,7 +227,7 @@ pub async fn decide(
     };
     // The choice is made, also when the producer cannot answer now.
     if has_agent(service)
-        && let Err(error) = say(service, project, &said)
+        && let Err(error) = say(service, project, &said, None)
     {
         tracing::warn!(?error, "the producer did not hear a decision");
     }
@@ -215,14 +238,20 @@ fn has_agent(service: &Service) -> bool {
     service.agents.current().is_some()
 }
 
-fn say(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) -> Result<()> {
+fn say(
+    service: &Arc<Service>,
+    project: &Arc<LoadedProject>,
+    text: &str,
+    note: Option<&Note>,
+) -> Result<()> {
     project.work.allow();
     turn(service, project, |turn| {
         turn.recorder.record(Event::Message {
             role: DIRECTOR.to_owned(),
             text: text.to_owned(),
+            note: note.cloned(),
         })?;
-        turn.said.push(director_says(text));
+        turn.said.push(director_says(text, note));
         Ok(())
     })
 }
@@ -301,7 +330,9 @@ fn left_over(service: &Service, project: &LoadedProject) -> Result<Option<Turn>>
     for run in cut {
         let (recorder, lines) = runs::reopen(service, project, run)?;
         said.extend(lines.iter().filter_map(|line| match &line.event {
-            Event::Message { role, text } if role == DIRECTOR => Some(director_says(text)),
+            Event::Message { role, text, note } if role == DIRECTOR => {
+                Some(director_says(text, note.as_ref()))
+            }
             _ => None,
         }));
         let next = Turn {
@@ -633,7 +664,13 @@ fn write_chat(text: &mut String, root: &Path, snapshot: &ProjectSnapshot) -> Res
         };
         let lines = jg_store::read_lines(&path, 0, u32::MAX)?;
         messages.extend(lines.into_iter().rev().filter_map(|line| match line.event {
-            Event::Message { role, text } if role == DIRECTOR => Some(format!("Director: {text}")),
+            Event::Message { role, text, note } if role == DIRECTOR => Some(match note {
+                Some(note) => {
+                    let about = notes::about(&note);
+                    format!("Director, note \"{}\", about {about}: {text}", note.id)
+                }
+                None => format!("Director: {text}"),
+            }),
             Event::Message { text, .. } => Some(format!("You: {text}")),
             _ => None,
         }));

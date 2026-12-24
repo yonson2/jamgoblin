@@ -11,6 +11,7 @@ pub use jg_domain;
 use jg_domain::card::CardLine;
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, RunId, TaskId};
 use jg_domain::event::{AskAnswer, EventLine};
+use jg_domain::note::Point;
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
 use jg_domain::task::Department;
@@ -84,6 +85,7 @@ pub enum CommandBody {
     SendChat {
         project: ProjectId,
         text: String,
+        note: Option<Box<NewNote>>,
     },
     Approve {
         project: ProjectId,
@@ -308,6 +310,17 @@ pub struct Glance {
     pub works_on: Option<(Department, String)>,
     /// How many things wait for the director.
     pub waits: u32,
+}
+
+/// The director stops the game and points at a thing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewNote {
+    pub point: Point,
+    /// What the director sees, as a PNG picture.
+    #[serde(with = "base64_bytes")]
+    pub picture: Vec<u8>,
+    /// The take that leads there, as JSON. Only the stage reads it.
+    pub take: String,
 }
 
 /// The web build of a project's `main`.

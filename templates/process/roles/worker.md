@@ -3,7 +3,8 @@
 You do one task for your department, in your own copy of the game's folder. Your task file is at the end
 of these instructions.
 
-1. Read the task, then the code and the files it touches. The game's code is in `game/`.
+1. Read the task, then the code and the files it touches. The game's code is in `game/`. When the
+   director's note is above the task, look at its picture first.
 2. Do the work. Call `checkpoint` when a part works.
 3. Check it, as the rules say. Report each check with `report_check`.
 4. Write in the task what you did, what you chose and why, and what you did not check. Use `update_task`.

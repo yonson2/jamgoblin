@@ -38,7 +38,7 @@ pub fn controls(state: &Entity<AppState>, cx: &App) -> Controls {
         .and_then(|project| project.read(cx).web_build.clone());
     Controls {
         play: Some(play),
-        send: (connected && !app.tools.none_found()).then_some(send),
+        send: app.can_send().then_some(send),
         decide: connected.then_some(decide),
         answer: connected.then_some(answer),
         stop: connected.then_some(stop),

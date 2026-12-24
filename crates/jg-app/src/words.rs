@@ -324,6 +324,16 @@ pub const SMALL_PHONE: &str = "Small phone";
 pub const LARGE_PHONE: &str = "Large phone";
 pub const MOUSE_IS_FINGER: &str = "The mouse is your finger.";
 pub const TRY_IT: &str = "Try it";
+pub const STOP_AND_POINT: &str = "Stop and point";
+pub const POINT_KEY: &str = "N";
+pub const PLAY_ON: &str = "Play on";
+pub const POINT_AT: &str = "Point at anything";
+pub const POINT_AT_TEXT: &str = "Click it in the game, or take its name here.";
+/// The name of a place with no thing.
+pub const HERE: &str = "Here";
+pub const WHAT_HERE: &str = "What do you want?";
+pub const CANCEL: &str = "Cancel";
+pub const SEND_TO_PEC: &str = "Send to Pec";
 pub const THE_BAR: &str = "Go back in this game";
 pub const GOBLINS_BUILD: &str = "The goblins build your game";
 pub const GOBLINS_BUILD_TEXT: &str = "The first time takes some minutes.";

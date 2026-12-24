@@ -319,7 +319,8 @@ my-game/
 │   ├── runs/               # ignored by the main branch; committed to jamgoblin/runs
 │   │   └── 2026-12-16T10-42-07Z-r7f3.jsonl
 │   ├── chat/               # ignored by the main branch; committed to jamgoblin/runs
-│   │   └── 2026-12-16.jsonl  # producer chat, same event format
+│   │   ├── 2026-12-16.jsonl  # producer chat, same event format
+│   │   └── notes/<id>/     # picture.png and take.json of a director's note; stays on this computer
 │   └── preview.png         # ignored; the latest game screenshot from a passed check
 ├── game/                   # the Bevy game crate (Cargo.toml, src/, assets/, mobile/)
 ├── art-src/               # generated and source images and models; one sidecar .json per file

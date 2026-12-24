@@ -287,6 +287,7 @@ mod tests {
         Event::Message {
             role: "agent".into(),
             text: "Fixed".into(),
+            note: None,
         }
     }
 

@@ -10,6 +10,7 @@ use crate::common::{
 };
 use crate::decision::{Decision, DecisionStatus};
 use crate::frontmatter;
+use crate::note::NoteId;
 use crate::review::ReviewPoint;
 
 word_enum!(TaskStatus {
@@ -48,6 +49,10 @@ pub struct Task {
     pub milestone: String,
     pub depends_on: Vec<ItemRef>,
     pub reviews: Vec<ReviewPoint>,
+    /// The name of the thing in the game that the task changes. Its goblin stands there.
+    pub thing: Option<String>,
+    /// The director's note that the task answers.
+    pub note: Option<NoteId>,
     pub created: Date,
     pub updated: Date,
     pub body: String,
@@ -65,6 +70,8 @@ struct RawTask {
     depends_on: Vec<ItemRef>,
     #[serde(default)]
     reviews: Vec<ReviewPoint>,
+    thing: Option<String>,
+    note: Option<NoteId>,
     created: toml::value::Datetime,
     updated: toml::value::Datetime,
 }
@@ -79,6 +86,8 @@ pub fn parse_task(path: &RelPath, text: &str) -> Result<Task, CheckFailure> {
         milestone: raw.milestone,
         depends_on: raw.depends_on,
         reviews: raw.reviews,
+        thing: raw.thing,
+        note: raw.note,
         created: date_from_toml(&raw.created).map_err(|e| field_error(path, "created", e))?,
         updated: date_from_toml(&raw.updated).map_err(|e| field_error(path, "updated", e))?,
         body,
@@ -94,6 +103,8 @@ pub fn write_task(task: &Task) -> String {
         .str("milestone", &task.milestone)
         .list("depends_on", &task.depends_on)
         .list("reviews", &task.reviews)
+        .opt_str("thing", task.thing.as_deref())
+        .opt_str("note", task.note.as_ref().map(NoteId::as_str))
         .raw("created", format_date(task.created))
         .raw("updated", format_date(task.updated))
         .finish();

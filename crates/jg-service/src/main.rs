@@ -7,6 +7,7 @@ mod git;
 mod lifecycle;
 mod merge;
 mod new_game;
+mod notes;
 mod plays;
 mod producer;
 mod projects;

@@ -9,10 +9,9 @@ use gpui_kit::{Context, RenderImage, Task};
 use image::{Frame, RgbaImage};
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::common::RunId;
-use jg_stage::{End, Event, Game, Launch, Phase, Picture, Take};
+use jg_protocol::jg_domain::note::{Point, STEPS};
+use jg_stage::{End, Event, Game, Launch, Phase, Picture, Take, Thing};
 
-/// The steps of a game in one second.
-pub const STEPS: u32 = 60;
 /// The picture of an upright game, two pixels for each point of a phone. The size never follows the
 /// window: a take needs the size it was made with.
 const PHONE: (u32, u32) = (780, 1688);
@@ -27,6 +26,8 @@ const BAR_GAP: u32 = 6;
 const BAR_MAX: usize = 300;
 /// A picture of the bar has one of this many pixels, in each direction.
 const BAR_SCALE: u32 = 6;
+/// The director points at the nearest thing that is at most this many pixels away.
+const NEAR: i32 = 60;
 
 /// A program of the game, from `PlayBuild::Ready`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +69,21 @@ pub enum Status {
     Stopped(Problem, String),
 }
 
+/// The game stands still, and the director points at something in the picture.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pointing {
+    /// The place, in pixels of the picture. `None` until the director clicks.
+    pub at: Option<(u32, u32)>,
+    pub thing: Option<Thing>,
+}
+
+/// What a note needs from the stage.
+pub struct Shot {
+    pub point: Point,
+    pub picture: Arc<RenderImage>,
+    pub take: Option<Take>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoBuild,
@@ -89,6 +105,9 @@ pub struct StageModel {
     /// Pauses the game when nobody sees it.
     watch: Task<()>,
     picture: Option<Arc<RenderImage>>,
+    /// The things in the last picture.
+    things: Vec<Thing>,
+    pointing: Option<Pointing>,
     /// What to do with the first picture: play on, or stand still.
     plays_on: bool,
     /// A picture is on its way.
@@ -127,6 +146,8 @@ impl StageModel {
             events: Task::ready(()),
             watch: Task::ready(()),
             picture: None,
+            things: Vec::new(),
+            pointing: None,
             plays_on: true,
             waits: false,
             from: now,
@@ -175,6 +196,99 @@ impl StageModel {
     /// The finger on the picture, in its pixels.
     pub fn finger(&self) -> Option<(u32, u32)> {
         self.finger
+    }
+
+    pub fn pointing(&self) -> Option<&Pointing> {
+        self.pointing.as_ref()
+    }
+
+    /// The things in the picture, each name one time, the largest one of each.
+    pub fn things(&self) -> Vec<&Thing> {
+        let (width, height) = self.size();
+        let mut things: Vec<&Thing> = Vec::new();
+        for thing in self.things.iter().filter(|thing| {
+            thing.x < side(width)
+                && thing.y < side(height)
+                && thing.x + thing.width > 0
+                && thing.y + thing.height > 0
+        }) {
+            match things.iter_mut().find(|other| other.name == thing.name) {
+                Some(other) if area(other) < area(thing) => *other = thing,
+                Some(_) => {}
+                None => things.push(thing),
+            }
+        }
+        things
+    }
+
+    /// Stops the game, so that the director can point at something in it.
+    pub fn stop_and_point(&mut self, cx: &mut Context<Self>) {
+        self.pause(cx);
+        if self.status == Status::Paused && self.held.is_none() && self.pointing.is_none() {
+            self.pointing = Some(Pointing::default());
+            cx.notify();
+        }
+    }
+
+    pub fn stop_pointing(&mut self, cx: &mut Context<Self>) {
+        self.pointing = None;
+        cx.notify();
+    }
+
+    /// The director points at a pixel, so at the smallest thing there, or at the nearest one.
+    pub fn point_at(&mut self, (x, y): (u32, u32), cx: &mut Context<Self>) {
+        if self.pointing.is_none() || self.status != Status::Paused {
+            return;
+        }
+        let far = |thing: &Thing| {
+            let out = |at: i32, from: i32, length: i32| (from - at).max(at - from - length).max(0);
+            let across = out(side(x), thing.x, thing.width);
+            across.max(out(side(y), thing.y, thing.height))
+        };
+        let nearest = self.things.iter().filter(|thing| far(thing) <= NEAR);
+        let nearest = nearest.min_by_key(|thing| (far(thing), area(thing)));
+        self.pointing = Some(Pointing {
+            at: Some((x, y)),
+            thing: nearest.cloned(),
+        });
+        cx.notify();
+    }
+
+    /// The director takes a thing by its name.
+    pub fn point_at_name(&mut self, name: &str, cx: &mut Context<Self>) {
+        let (width, height) = self.size();
+        let found = self.things().into_iter().find(|thing| thing.name == name);
+        let Some(thing) = found.cloned() else { return };
+        if let Some(pointing) = &mut self.pointing {
+            let middle = |from: i32, length: i32, all: u32| {
+                u32::try_from(from + length / 2).unwrap_or(0).min(all - 1)
+            };
+            pointing.at = Some((
+                middle(thing.x, thing.width, width),
+                middle(thing.y, thing.height, height),
+            ));
+            pointing.thing = Some(thing);
+            cx.notify();
+        }
+    }
+
+    /// The place that the director points at, with the picture and the way to it.
+    pub fn shot(&self) -> Option<Shot> {
+        let pointing = self.pointing.as_ref()?;
+        let (x, y) = pointing.at?;
+        let take = self.game.as_ref().and_then(Game::take);
+        Some(Shot {
+            point: Point {
+                thing: pointing.thing.as_ref().map(|thing| thing.name.clone()),
+                x,
+                y,
+                size: self.size(),
+                step: self.step,
+                version: self.version.as_ref()?.run.clone(),
+            },
+            picture: self.picture.clone()?,
+            take: take.map(|take| take.until(self.step)),
+        })
     }
 
     pub fn is_small(&self) -> bool {
@@ -256,6 +370,8 @@ impl StageModel {
         self.fresh = false;
         self.lifts = None;
         self.held = None;
+        self.pointing = None;
+        self.things.clear();
     }
 
     /// Starts a program, at its title or at a step of a take.
@@ -371,6 +487,7 @@ impl StageModel {
         }
         let (width, height) = picture.size;
         if let Some(image) = image(width, height, picture.pixels) {
+            self.things = picture.things;
             self.picture = Some(image);
         }
     }
@@ -401,6 +518,7 @@ impl StageModel {
         }
         self.status = Status::Playing;
         self.held = None;
+        self.pointing = None;
         self.from = Instant::now();
         self.ticked = self.from;
         self.asked = 0;
@@ -498,6 +616,10 @@ impl StageModel {
             return;
         }
         self.pause(cx);
+        if let Some(pointing) = &mut self.pointing {
+            // The thing is somewhere else at another step.
+            *pointing = Pointing::default();
+        }
         self.held = Some(step.clamp(1, self.length));
         cx.notify();
     }
@@ -522,8 +644,19 @@ impl StageModel {
         if let Some(near) = self.near(step).cloned() {
             self.picture = Some(near);
         }
+        let pointing = self.pointing.take();
         self.start(version, Some((take, step)), cx);
+        self.pointing = pointing;
     }
+}
+
+/// A pixel, for the boxes of the things: they can start outside the picture.
+fn side(pixels: u32) -> i32 {
+    i32::try_from(pixels).unwrap_or(i32::MAX)
+}
+
+fn area(thing: &Thing) -> i64 {
+    i64::from(thing.width) * i64::from(thing.height)
 }
 
 #[expect(

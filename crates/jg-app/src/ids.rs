@@ -156,8 +156,18 @@ pub const STAGE_SMALL: &str = "stage-small";
 pub const STAGE_WEB: &str = "stage-web";
 pub const STAGE_MESSAGE: &str = "stage-message";
 pub const TRY_IT: &str = "try-it";
+pub const STOP_AND_POINT: &str = "stop-and-point";
+pub const POINT_MARK: &str = "point-mark";
+pub const NOTE_INPUT: &str = "note-input";
+pub const NOTE_CANCEL: &str = "note-cancel";
+pub const NOTE_SEND: &str = "note-send";
 pub const PEC_WORKS: &str = "pec-works";
 pub const SHOW_ME: &str = "show-me";
+
+/// One name of a thing in the game, counted from 0.
+pub fn thing(index: usize) -> String {
+    format!("thing-{index}")
+}
 
 pub fn version(index: usize) -> String {
     format!("version-{index}")

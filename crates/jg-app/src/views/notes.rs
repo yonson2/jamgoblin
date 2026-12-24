@@ -1,16 +1,20 @@
 //! The notes with Pec, on the apron: what was said, what waits for the director, and the pocket to
 //! write in.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    IntoElement, ParentElement as _, Render, RenderImage, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, div, px,
 };
 use jg_protocol::jg_domain::common::ProjectId;
 use jg_protocol::jg_domain::event::AskAnswer;
+use jg_protocol::jg_domain::note::{Note, NoteId, picture_path, time_text};
 use jg_protocol::jg_domain::snapshot::RunSummary;
 
 use crate::ids;
@@ -21,6 +25,7 @@ use crate::views::Screen;
 use crate::views::director::{Bindings, Controls};
 use crate::views::kit::{Ink, InkButton, apron, note, say, say_more};
 use crate::views::needs_you::ask_words;
+use crate::views::point::strip;
 use crate::words;
 
 /// The lines of the pocket. More text makes it grow.
@@ -33,6 +38,8 @@ pub struct NotesView {
     state: Entity<AppState>,
     input: Entity<TextareaState>,
     scroll: ScrollHandle,
+    /// The pictures of the director's notes. `None` until one is there.
+    pictures: HashMap<NoteId, Option<Arc<RenderImage>>>,
     /// The items at the last render.
     shown: usize,
     /// The view goes to the start of the newest item, until the director scrolls.
@@ -66,6 +73,7 @@ impl NotesView {
             state,
             input,
             scroll: ScrollHandle::new(),
+            pictures: HashMap::new(),
             shown: 0,
             follows: true,
         }
@@ -85,6 +93,34 @@ impl NotesView {
         }
     }
 
+    /// Reads the picture of each new note.
+    fn load_pictures(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(project) = &state.project else {
+            return;
+        };
+        let project = project.read(cx);
+        let messages = project.chat.iter().flat_map(|chat| &chat.messages);
+        let new: Vec<Note> = messages
+            .filter_map(|said| said.note.clone())
+            .filter(|note| !self.pictures.contains_key(&note.id))
+            .collect();
+        for note in new {
+            let bytes = state.source.read_blob(&project.id, &picture_path(&note.id));
+            self.pictures.insert(note.id.clone(), None);
+            cx.spawn(async move |this, cx| {
+                let Ok(bytes) = bytes.await else { return };
+                let picture = cx.background_spawn(async move { strip(&bytes, &note.point) });
+                let picture = picture.await;
+                let _ = this.update(cx, |view, cx| {
+                    view.pictures.insert(note.id, picture);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+    }
+
     /// What was said, then what Pec does now, then what waits for the director.
     fn items(&self, project: &ProjectModel, controls: &Controls, cx: &App) -> Vec<Div> {
         let look = Look::of(cx);
@@ -96,7 +132,11 @@ impl NotesView {
             for (index, said) in chat.messages.iter().enumerate() {
                 let words = spoken(&ids::message(index), &said.role, &said.text, false);
                 items.push(if said.role == "director" {
-                    div().flex().flex_col().child(note(words, None, &look))
+                    let picture = said.note.as_ref().and_then(|note| {
+                        let picture = self.pictures.get(&note.id)?.clone()?;
+                        Some((picture.into(), time_text(note.point.step)))
+                    });
+                    div().flex().flex_col().child(note(words, picture, &look))
                 } else if said.role == before {
                     say_more(words)
                 } else {
@@ -240,6 +280,7 @@ fn ask(run: &RunSummary, controls: &Controls, look: &Look) -> AnyElement {
 
 impl Render for NotesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.load_pictures(cx);
         let look = Look::of(cx);
         let Some(project) = self.state.read(cx).project.clone() else {
             return div();

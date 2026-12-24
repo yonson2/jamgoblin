@@ -10,13 +10,14 @@ use interprocess::local_socket::{GenericFilePath, Name};
 use jg_domain::card::{CardLine, GAME_CARD};
 use jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_domain::event::{Event, parse_line};
+use jg_domain::note::{Point, picture_path};
 use jg_domain::project::Target;
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot};
 use jg_protocol::frame::{read_frame, write_frame};
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 use jg_protocol::toolchain::{Part, PartState, ToolchainStatus};
 use jg_protocol::{
-    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, PROTOCOL_VERSION, PushEvent,
+    BUILD, ClientMessage, CommandBody, Login, MAX_BLOB_CHUNK, NewNote, PROTOCOL_VERSION, PushEvent,
     ReplyBody, ReplyResult, ServiceMessage, WebBuild,
 };
 use tempfile::TempDir;
@@ -478,6 +479,7 @@ async fn bad_requests_are_rejected() {
     let silence = CommandBody::SendChat {
         project: project.clone(),
         text: " \n".to_owned(),
+        note: None,
     };
     for command in [no_option, silence] {
         let reply = client.command(command).await;
@@ -1100,6 +1102,7 @@ async fn chat_turn(
     let first = Event::Message {
         role: "director".to_owned(),
         text: said.to_owned(),
+        note: None,
     };
     assert_eq!(events[0].1, first);
     events
@@ -1119,6 +1122,7 @@ async fn the_producer_answers_in_the_chat_and_hears_decisions() {
     let chat = CommandBody::SendChat {
         project: project.clone(),
         text: "  Hello, Pec ".to_owned(),
+        note: None,
     };
     let events = chat_turn(&mut client, chat, "Hello, Pec").await;
     let kinds: Vec<_> = events
@@ -1171,6 +1175,52 @@ async fn the_producer_answers_in_the_chat_and_hears_decisions() {
 }
 
 #[tokio::test]
+async fn a_note_goes_to_the_producer_with_its_picture() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join("game");
+    copy_folder(&fixture("decision-waiting"), &root);
+    let project = client.open(&root).await;
+    client.subscribe(&project).await;
+    let png = b"\x89PNG\r\n\x1a\n and pixels".to_vec();
+    let point = Point {
+        thing: Some("Knight".to_owned()),
+        x: 120,
+        y: 400,
+        size: (780, 1688),
+        step: 840,
+        version: None,
+    };
+    let chat = |picture: Vec<u8>| CommandBody::SendChat {
+        project: project.clone(),
+        text: "The cape opens too late".to_owned(),
+        note: Some(Box::new(NewNote {
+            point: point.clone(),
+            picture,
+            take: "{}".to_owned(),
+        })),
+    };
+    assert!(is_rejected(&client.command(chat(b"GIF89a".to_vec())).await));
+
+    let sent = client.command(chat(png.clone())).await;
+    assert_eq!(sent, ReplyResult::Ok(ReplyBody::Done));
+    let note = loop {
+        if let PushEvent::RunEvent { line, .. } = client.push().await
+            && let Event::Message { role, note, .. } = line.event
+        {
+            assert_eq!(role, "director");
+            break note.unwrap();
+        }
+    };
+    assert_eq!(note.point, point);
+    assert_eq!(
+        std::fs::read(root.join(picture_path(&note.id).as_str())).unwrap(),
+        png
+    );
+}
+
+#[tokio::test]
 async fn codex_works_after_its_login() {
     let service = start_with(|command| {
         command.env("JAMGOBLIN_CLAUDE_PATH", "none");
@@ -1191,6 +1241,7 @@ async fn codex_works_after_its_login() {
     let chat = CommandBody::SendChat {
         project,
         text: "Hello, Pec".to_owned(),
+        note: None,
     };
     let events = chat_turn(&mut client, chat, "Hello, Pec").await;
     assert!(
@@ -1248,6 +1299,7 @@ async fn without_an_agent_tool_the_director_can_still_decide() {
     let chat = CommandBody::SendChat {
         project: project.clone(),
         text: "Hello".to_owned(),
+        note: None,
     };
     let reply = client.command(chat).await;
     assert!(

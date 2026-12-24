@@ -2,7 +2,7 @@
 //! into the game. Everything that decides how it goes on is in its run log.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result};
 use jg_domain::card::write_card;
 use jg_domain::common::{Entry, RunId, TaskId};
 use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
+use jg_domain::note::picture_path;
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
 use jg_drivers::{Session, SessionSpec, Tools};
@@ -25,7 +26,7 @@ use crate::projects::LoadedProject;
 use crate::recorder::Recorder;
 use crate::runs::{self, Next, Past};
 use crate::tools::{Request, Run, WorkFolder, ask_question, find, set_status};
-use crate::{Service, builds, plays, producer};
+use crate::{Service, builds, notes, plays, producer};
 
 /// The role, its rules and the engine's notes, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -660,7 +661,7 @@ impl Worker<'_> {
             role: Role::Worker,
             task: Some(self.task),
             folder: work.folder.clone(),
-            instructions: instructions(task, snapshot),
+            instructions: instructions(&project.root, task, snapshot),
             prompt: self.prompt(next, snapshot),
             model: None,
             effort: None,
@@ -719,7 +720,7 @@ fn open(project: &LoadedProject) -> Result<(Repo, Git)> {
 }
 
 /// The role, the rules, what the director decided, and the task.
-fn instructions(task: &Task, snapshot: &ProjectSnapshot) -> String {
+pub fn instructions(root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> String {
     let pack: toml::Table = PACK.parse().unwrap_or_default();
     let makes = pack["departments"][task.department.as_str()].as_str();
     let decided: String = snapshot
@@ -737,9 +738,19 @@ fn instructions(task: &Task, snapshot: &ProjectSnapshot) -> String {
     let game = card.map_or(String::new(), |card| {
         format!("# The game\n\n{}\n", write_card(card))
     });
+    let note = task.note.as_ref();
+    let note = note.and_then(|id| notes::find(root, snapshot, id));
+    let note = note.map_or(String::new(), |(text, note)| {
+        format!(
+            "# The director's note\n\n{text}\n\nThe director points at {}. Read the picture that \
+             they saw: `{}`.\n\n",
+            notes::about(&note),
+            root.join(picture_path(&note.id).as_str()).display()
+        )
+    });
     format!(
         "{}\n{game}# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
-         # Your task\n\n{}",
+         {note}# Your task\n\n{}",
         INSTRUCTIONS.join("\n"),
         department(task.department),
         makes.unwrap_or_default(),
@@ -801,11 +812,13 @@ mod tests {
             milestone: "First playable".into(),
             depends_on: Vec::new(),
             reviews: Vec::new(),
+            thing: None,
+            note: None,
             created: today,
             updated: today,
             body: "Jump on moss.\n".into(),
         };
-        let text = instructions(&task, &snapshot);
+        let text = instructions(&root, &task, &snapshot);
         assert!(text.starts_with("# You are a worker"));
         assert!(text.contains("\nCode: Writes the game in Rust"), "{text}");
         assert!(text.contains(": Make this game. A knight of moss.\n"));

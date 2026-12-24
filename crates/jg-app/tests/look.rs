@@ -31,6 +31,7 @@ use jg_app::views::root::RootView;
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath};
 use jg_protocol::jg_domain::event::EventLine;
+use jg_protocol::jg_domain::note::{Note, NoteId, Point, picture_path};
 use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::task::Department;
 
@@ -377,6 +378,59 @@ fn app(
     view
 }
 
+/// A chat where the director points at a thing, in a folder with the picture of the note.
+fn with_note(project: ProjectModel) -> (ProjectModel, PathBuf) {
+    let point = Point {
+        thing: Some("Knight".to_owned()),
+        x: 300,
+        y: 1200,
+        size: (780, 1688),
+        step: 14 * 60,
+        version: None,
+    };
+    let id: NoteId = "n-1".parse().unwrap();
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("note");
+    let file = root.join(picture_path(&id).as_str());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let knight = |x: u32, y: u32| x.abs_diff(point.x) < 40 && y.abs_diff(point.y) < 60;
+    image::RgbImage::from_fn(780, 1688, |x, y| {
+        let down = u8::try_from(y / 14).unwrap();
+        if knight(x, y) {
+            image::Rgb([200, 230, 120])
+        } else {
+            image::Rgb([30, 20 + down, 60 + down / 2])
+        }
+    })
+    .save(file)
+    .unwrap();
+    let said = [
+        ("agent", "The red cape is in. Hold jump to open it."),
+        (
+            "director",
+            "The cape opens too late. Can he hold it open for longer?",
+        ),
+        (
+            "agent",
+            "Longer glide: a code goblin makes it now. You can try it in some minutes.",
+        ),
+    ];
+    let mut project = common::with_chat(project, &said);
+    if let Some(chat) = &mut project.chat {
+        chat.messages[1].note = Some(Note { id, point });
+    }
+    (project, root)
+}
+
+/// Each task changes the thing with this name.
+fn with_thing(mut project: ProjectModel, thing: &str) -> ProjectModel {
+    for task in &mut project.snapshot.tasks {
+        if let Ok(task) = &mut task.parsed {
+            task.thing = Some(thing.to_owned());
+        }
+    }
+    project
+}
+
 fn game() -> Option<PlayBuild> {
     std::env::var_os("JG_GAME").map(|program| PlayBuild::Ready {
         program: program.into(),
@@ -509,13 +563,50 @@ fn main() {
         let idea = common::with_chat(idea, &[("director", common::IDEA)]);
         app(Some((common::with_card(idea), root)), Screen::NewGame, cx)
     });
+    draw("note", day, large, &[], |cx| {
+        let (game, root) = with_note(project("studio-busy").0);
+        app(Some((game, root)), Screen::Play, cx)
+    });
     if game().is_some() {
-        let clicks = ["stage-start", "stage-touches", "stage"];
-        draw("game-day", day, large, &clicks, |cx| {
-            play_screen("studio-busy", game(), cx)
-        });
-        draw("game-night", night, small, &clicks, |cx| {
-            play_screen("studio-busy", game(), cx)
-        });
+        with_a_game();
     }
+}
+
+/// The pictures with the game of `JG_GAME`.
+fn with_a_game() {
+    let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
+    let (large, small) = ((1280., 800.), (1000., 640.));
+    let stops = ["stage-start", "stage", "stop-and-point"];
+    draw("game-stop", day, small, &stops, |cx| {
+        play_screen("studio-busy", game(), cx)
+    });
+    let points = [stops.as_slice(), &["thing-0"]].concat();
+    draw("game-point-day", day, large, &points, |cx| {
+        play_screen("studio-busy", game(), cx)
+    });
+    draw("game-point-night", night, small, &points, |cx| {
+        play_screen("studio-busy", game(), cx)
+    });
+    draw(
+        "game-thing",
+        day,
+        large,
+        &["stage-start", "stage", "stage-play"],
+        |cx| {
+            let (mut project, root) = project("studio-busy");
+            project.play_build = game();
+            app(
+                Some((with_thing(project, "Player"), root)),
+                Screen::Play,
+                cx,
+            )
+        },
+    );
+    let clicks = ["stage-start", "stage-touches", "stage"];
+    draw("game-day", day, large, &clicks, |cx| {
+        play_screen("studio-busy", game(), cx)
+    });
+    draw("game-night", night, small, &clicks, |cx| {
+        play_screen("studio-busy", game(), cx)
+    });
 }

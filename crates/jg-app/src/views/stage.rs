@@ -8,27 +8,30 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Bounds, Context, Corners, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat,
-    ImageSource, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Rgba, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window,
-    canvas, div, px, relative, rgb,
+    AnyElement, App, AppContext as _, Bounds, Context, Corners, Div, Entity, FocusHandle,
+    FontWeight, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
+    Pixels, Point, Render, RenderImage, Rgba, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
 };
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
+use jg_protocol::jg_domain::note::{STEPS, time_text};
 use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Department;
 use jg_stage::Phase;
 
 use crate::ids;
 use crate::models::project::{ProjectModel, short_title};
-use crate::models::stage::{Problem, STEPS, StageModel, Status};
+use crate::models::stage::{Problem, StageModel, Status};
 use crate::models::{AppState, Connection};
 use crate::theme::{CREAM, INK, Look};
+use crate::views::Screen;
 use crate::views::first_minutes;
 use crate::views::kit::{
     Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, game_look, tag, title,
 };
+use crate::views::point::{self, PointView};
 use crate::words;
 
 /// The body of the phone, the same by day and by night.
@@ -42,6 +45,8 @@ const ROUND: f32 = 0.15;
 const RADIUS: f32 = 34.;
 const SIDE: f32 = 214.;
 const GOBLIN: f32 = 150.;
+/// A goblin beside its thing, in the picture.
+const SMALL_GOBLIN: f32 = 84.;
 /// How often a goblin moves while no game plays.
 const BEAT: Duration = Duration::from_millis(310);
 const FINGER: f32 = 44.;
@@ -49,6 +54,7 @@ const FINGER: f32 = 44.;
 pub struct StageView {
     state: Entity<AppState>,
     model: Entity<StageModel>,
+    point: Entity<PointView>,
     /// The game's last picture from a check, for the time before the first start.
     preview: Option<Arc<Image>>,
     preview_revision: Option<String>,
@@ -63,12 +69,24 @@ pub struct StageView {
 }
 
 impl StageView {
-    pub fn new(state: Entity<AppState>, model: Entity<StageModel>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        state: Entity<AppState>,
+        model: Entity<StageModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let point = cx.new(|cx| PointView::new(state.clone(), model.clone(), window, cx));
+        cx.observe_keystrokes(|view, event, window, cx| {
+            let writes = event.context_stack.iter().any(|at| at.contains("Input"));
+            view.on_shortcut(&event.keystroke, writes, window, cx);
+        })
+        .detach();
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&state, |view, _, cx| view.on_state(cx)).detach();
         let mut view = Self {
             state,
             model,
+            point,
             preview: None,
             preview_revision: None,
             drawn: None,
@@ -96,6 +114,16 @@ impl StageView {
             model.on_build(build.as_ref(), cx);
         });
         cx.notify();
+    }
+
+    /// The window keeps each picture in the memory of the graphics card until it is dropped.
+    fn drop_old_picture(&mut self, window: &mut Window, cx: &App) {
+        let picture = self.model.read(cx).picture().cloned();
+        if self.drawn.as_ref().map(|old| old.id) != picture.as_ref().map(|new| new.id)
+            && let Some(old) = std::mem::replace(&mut self.drawn, picture)
+        {
+            let _ = window.drop_image(old);
+        }
     }
 
     fn load_preview(&mut self, cx: &mut Context<Self>) {
@@ -156,6 +184,27 @@ impl StageView {
         .detach();
     }
 
+    /// `writes` is true while the keys go into a text.
+    fn on_shortcut(
+        &self,
+        keys: &Keystroke,
+        writes: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let here = self.state.read(cx).screen == Screen::Play;
+        if !here || keys.modifiers.modified() {
+            return;
+        }
+        match keys.key.as_str() {
+            "n" if !writes => self.model.update(cx, StageModel::stop_and_point),
+            "escape" if self.model.read(cx).pointing().is_some() => {
+                self.point.update(cx, |point, cx| point.cancel(window, cx));
+            }
+            _ => {}
+        }
+    }
+
     fn on_press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let at = on_picture(
             self.screen.get(),
@@ -163,7 +212,9 @@ impl StageView {
             self.model.read(cx).size(),
         );
         self.model.update(cx, |model, cx| {
-            if *model.status() == Status::Paused {
+            if model.pointing().is_some() {
+                model.point_at(at, cx);
+            } else if *model.status() == Status::Paused {
                 model.play(cx);
             } else {
                 model.touch(Phase::Down, Some(at));
@@ -220,7 +271,13 @@ impl StageView {
     }
 
     /// `first` is the place of a game that has no version yet, so there is nothing to play.
-    fn phone(&self, name: String, first: Option<ImageSource>, cx: &mut Context<Self>) -> Div {
+    fn phone(
+        &self,
+        name: String,
+        first: Option<ImageSource>,
+        goblin: Option<Div>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let model = self.model.read(cx);
         let (width, height) = model.size();
         let shown = f32::from(self.screen.get().size.width);
@@ -245,6 +302,10 @@ impl StageView {
                 (Some(picture), _) => screen.child(framed(picture.clone().into(), corners)),
                 (None, Some(preview)) => screen.child(framed(preview, corners)),
                 (None, None) => screen,
+            })
+            .when(model.pointing().is_some(), |screen| {
+                let veil = div().absolute().size_full().rounded(px(radius));
+                screen.child(veil.bg(Rgba { a: 0.38, ..INK }))
             })
             .when(live, |screen| {
                 screen
@@ -282,6 +343,9 @@ impl StageView {
                         }),
                 )
             });
+        let mark = model
+            .pointing()
+            .and_then(|pointing| point::mark(pointing, (width, height), shown, &Look::of(cx)));
         let body = |inset: f32, colour: u32, width: f32| {
             div()
                 .absolute()
@@ -301,69 +365,75 @@ impl StageView {
             .child(screen)
             .child(body(EDGE, PHONE, BODY + 1.))
             .child(body(0., PHONE_EDGE, EDGE))
+            // A name can be wider than the phone.
+            .child(
+                div()
+                    .absolute()
+                    .inset(px(BODY + EDGE))
+                    .children(goblin)
+                    .children(mark),
+            )
     }
 
     fn side(&self, look: &Look, cx: &mut Context<Self>) -> Div {
         let model = self.model.read(cx);
         let small = model.is_small();
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .justify_end()
-            .items_center()
-            .child(
-                div()
-                    .max_w(px(SIDE))
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(
-                        InkButton::new(ids::STAGE_AGAIN, words::FROM_THE_START)
-                            .icon(Ink::Loop)
-                            .disabled(model.version().is_none())
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.model.update(cx, StageModel::from_the_start);
-                            })),
-                    )
-                    .child(
-                        InkButton::new(
-                            ids::STAGE_TOUCHES,
-                            if self.shows_touches {
-                                words::HIDE_TOUCHES
-                            } else {
-                                words::SHOW_TOUCHES
-                            },
-                        )
-                        .icon(Ink::Eye)
+        let side = div().flex_1().min_w_0().flex().justify_end().items_center();
+        if model.pointing().is_some() {
+            return side.child(point::names(&self.model, look, cx));
+        }
+        side.child(
+            div()
+                .max_w(px(SIDE))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(12.))
+                .child(
+                    InkButton::new(ids::STAGE_AGAIN, words::FROM_THE_START)
+                        .icon(Ink::Loop)
+                        .disabled(model.version().is_none())
                         .on_click(cx.listener(|view, _, _, cx| {
-                            view.shows_touches = !view.shows_touches;
-                            cx.notify();
+                            view.model.update(cx, StageModel::from_the_start);
                         })),
+                )
+                .child(
+                    InkButton::new(
+                        ids::STAGE_TOUCHES,
+                        if self.shows_touches {
+                            words::HIDE_TOUCHES
+                        } else {
+                            words::SHOW_TOUCHES
+                        },
                     )
-                    .child(
-                        InkButton::new(
-                            ids::STAGE_SMALL,
-                            if small {
-                                words::LARGE_PHONE
-                            } else {
-                                words::SMALL_PHONE
-                            },
-                        )
-                        .icon(Ink::Full)
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.model
-                                .update(cx, |model, cx| model.set_small(!small, cx));
-                        })),
+                    .icon(Ink::Eye)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.shows_touches = !view.shows_touches;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    InkButton::new(
+                        ids::STAGE_SMALL,
+                        if small {
+                            words::LARGE_PHONE
+                        } else {
+                            words::SMALL_PHONE
+                        },
                     )
-                    .child(
-                        div()
-                            .mt(px(6.))
-                            .text_color(look.soft)
-                            .child(words::MOUSE_IS_FINGER),
-                    ),
-            )
+                    .icon(Ink::Full)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.model
+                            .update(cx, |model, cx| model.set_small(!small, cx));
+                    })),
+                )
+                .child(
+                    div()
+                        .mt(px(6.))
+                        .text_color(look.soft)
+                        .child(words::MOUSE_IS_FINGER),
+                ),
+        )
     }
 
     /// How far the run is. The director drags it to go back.
@@ -446,6 +516,8 @@ impl StageView {
         let off = *model.status() == Status::Off;
         let ready = plays || off || *model.status() == Status::Paused;
         let (step, length) = (model.step(), model.length());
+        let points = model.pointing().is_some();
+        let can_point = plays || *model.status() == Status::Paused;
         let time = |steps: u32| {
             div()
                 .flex_none()
@@ -491,6 +563,56 @@ impl StageView {
                         .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
                 )
             })
+            .child(if points {
+                InkButton::new(ids::STOP_AND_POINT, words::PLAY_ON)
+                    .icon(Ink::Play)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.model.update(cx, StageModel::play);
+                    }))
+            } else {
+                InkButton::new(ids::STOP_AND_POINT, words::STOP_AND_POINT)
+                    .key(words::POINT_KEY)
+                    .jam()
+                    .disabled(!can_point)
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.model.update(cx, StageModel::stop_and_point);
+                    }))
+            })
+    }
+
+    /// The goblin beside the thing that it changes. In play the thing moves and the director needs
+    /// to see it, so the goblin goes to it only while the game stands still.
+    fn at_thing(&self, work: &Work, ms: Option<u64>, look: &Look, cx: &App) -> Option<Div> {
+        let model = self.model.read(cx);
+        if *model.status() != Status::Paused || model.pointing().is_some() {
+            return None;
+        }
+        let name = work.thing.as_ref()?;
+        let thing = model.things().into_iter().find(|t| t.name == *name)?;
+        let (width, height) = model.size();
+        let along = |at: i32, all: u32| {
+            let at = u32::try_from(at).unwrap_or(0).min(all);
+            relative(ratio(at, all))
+        };
+        Some(
+            div()
+                .absolute()
+                .left(along(thing.x + thing.width, width))
+                .top(along(thing.y + thing.height, height))
+                .size(px(0.))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(2.))
+                        .bottom(px(-6.))
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap(px(10.))
+                        .child(tag(work.line.clone(), Voice::Goblin, Some(24.), look))
+                        .child(crew_at_work(work.who, SMALL_GOBLIN, true, ms)),
+                ),
+        )
     }
 
     /// What the stage says when there is no game to play.
@@ -581,8 +703,16 @@ fn play_build(state: &AppState, cx: &gpui_kit::App) -> Option<PlayBuild> {
     state.project.as_ref()?.read(cx).play_build.clone()
 }
 
-/// The goblin that changes the game now, and what it changes.
-fn at_work(project: &ProjectModel) -> Option<(Department, String)> {
+/// The goblin that changes the game now.
+struct Work {
+    who: Department,
+    /// Who it is and what it changes.
+    line: String,
+    /// The thing in the game that changes.
+    thing: Option<String>,
+}
+
+fn at_work(project: &ProjectModel) -> Option<Work> {
     let run = project
         .runs
         .iter()
@@ -591,7 +721,25 @@ fn at_work(project: &ProjectModel) -> Option<(Department, String)> {
     let task = project.tasks().find(|task| Some(task.id) == run.task)?;
     let what = short_title(run.department, &task.title);
     let who = super::department_name(run.department);
-    Some((run.department, format!("{who}: {what}")))
+    Some(Work {
+        who: run.department,
+        line: format!("{who}: {what}"),
+        thing: task.thing.clone(),
+    })
+}
+
+/// The goblin at the edge of the phone.
+fn at_edge(work: Work, ms: Option<u64>, look: &Look) -> Div {
+    div()
+        .absolute()
+        .left(px(-44.))
+        .bottom(px(30.))
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(14.))
+        .child(tag(work.line, Voice::Goblin, Some(40.), look).ml(px(20.)))
+        .child(crew_at_work(work.who, GOBLIN, true, ms))
 }
 
 /// Keeps where an element is, for the mouse.
@@ -630,11 +778,6 @@ fn ratio(part: u32, whole: u32) -> f32 {
     part as f32 / whole as f32
 }
 
-fn time_text(steps: u32) -> String {
-    let seconds = steps / STEPS;
-    format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
 fn finger(x: f32, y: f32) -> Div {
     div()
         .absolute()
@@ -656,12 +799,7 @@ impl Render for StageView {
             self.model.update(cx, |model, _| model.tick(Instant::now()));
             window.request_animation_frame();
         }
-        let picture = self.model.read(cx).picture().cloned();
-        if self.drawn.as_ref().map(|old| old.id) != picture.as_ref().map(|new| new.id)
-            && let Some(old) = std::mem::replace(&mut self.drawn, picture)
-        {
-            let _ = window.drop_image(old);
-        }
+        self.drop_old_picture(window, cx);
 
         let look = Look::of(cx);
         let state = self.state.read(cx);
@@ -694,7 +832,8 @@ impl Render for StageView {
             let (_, place) = game_look(&game.name, &game.colours);
             let row = first_minutes::coming(project, ms, &look);
             let project = self.state.read(cx).project.clone();
-            let phone = self.phone(name, Some(place), cx);
+            let phone = self.phone(name, Some(place), None, cx);
+            let work = work.map(|work| (work.who, work.line));
             let around = project.map(|project| {
                 let project = project.read(cx);
                 first_minutes::stage(phone, project, &self.state, work, ms, &look, cx)
@@ -708,18 +847,11 @@ impl Render for StageView {
                 .child(row);
         }
         let message = self.message(line, ms, &look, cx);
-        let goblin = work.filter(|_| message.is_none()).map(|(who, what)| {
-            div()
-                .absolute()
-                .left(px(-44.))
-                .bottom(px(30.))
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(14.))
-                .child(tag(what, Voice::Goblin, Some(40.), &look).ml(px(20.)))
-                .child(crew_at_work(who, GOBLIN, true, ms))
-        });
+        let in_game = work
+            .as_ref()
+            .and_then(|work| self.at_thing(work, ms, &look, cx));
+        let points = self.model.read(cx).pointing().is_some();
+        let work = work.filter(|_| message.is_none() && in_game.is_none() && !points);
         div()
             .size_full()
             .flex()
@@ -746,8 +878,17 @@ impl Render for StageView {
                     } else {
                         div().flex_1()
                     })
-                    .child(self.phone(name, None, cx))
-                    .child(div().relative().flex_1().min_w_0().children(goblin))
+                    .child(self.phone(name, None, in_game, cx))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .children(work.map(|work| at_edge(work, ms, &look)))
+                            .when(points, |side| side.child(self.point.clone())),
+                    )
                     .children(message),
             )
             .child(self.transport(newer, &look, cx))
@@ -769,12 +910,5 @@ mod tests {
         assert_eq!(at(100., 50.), (0, 0));
         assert_eq!(at(197.5, 261.), (390, 844));
         assert_eq!(at(0., 9999.), (0, 1687), "the nearest pixel");
-    }
-
-    #[test]
-    fn the_time_has_minutes_and_seconds() {
-        assert_eq!(time_text(0), "0:00");
-        assert_eq!(time_text(59 + 60 * 14), "0:14");
-        assert_eq!(time_text(60 * 61), "1:01");
     }
 }

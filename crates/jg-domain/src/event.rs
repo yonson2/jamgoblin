@@ -7,6 +7,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::EVENT_VERSION;
 use crate::check::CheckFailure;
 use crate::common::{Cost, DateTime, DecisionId, RelPath, RunId, TaskId};
+use crate::note::Note;
 
 word_enum!(Role {
     Worker = "worker",
@@ -64,6 +65,9 @@ pub enum Event {
     Message {
         role: String,
         text: String,
+        /// What the director points at in the game.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<Note>,
     },
     ToolCall {
         tool: String,

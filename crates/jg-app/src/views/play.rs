@@ -61,7 +61,7 @@ impl PlayView {
             }
         })
         .detach();
-        let game = cx.new(|cx| StageView::new(state.clone(), model.clone(), cx));
+        let game = cx.new(|cx| StageView::new(state.clone(), model.clone(), window, cx));
         let notes = cx
             .new(|cx| NotesView::new(state.clone(), project.clone(), bindings.clone(), window, cx));
         Self {

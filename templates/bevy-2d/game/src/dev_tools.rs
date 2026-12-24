@@ -36,7 +36,7 @@ use std::{
 use bevy::{
     app::ScheduleRunnerPlugin,
     asset::RenderAssetUsages,
-    camera::{ImageRenderTarget, RenderTarget},
+    camera::{ImageRenderTarget, RenderTarget, visibility::RenderLayers},
     ecs::schedule::{LogLevel, ScheduleBuildSettings},
     input::touch::{TouchInput, TouchPhase},
     prelude::*,
@@ -561,8 +561,13 @@ fn replay_script() -> Vec<(u32, TouchPhase, Vec2)> {
 
 /// Plays the replay's touches into the window events that the input layer reads, each in
 /// its fixed step, so every frame rate gives the same input to the same step. After
-/// `REPLAY_STEPS` it logs `GAME_STATE` and exits.
+/// `REPLAY_STEPS` it logs `GAME_STATE` and exits. A sprite with no name ends it before that.
 fn drive_replay(world: &mut World) {
+    if let Some(sprite) = nameless_sprite(world) {
+        error!("a sprite has no name: {sprite}. Give it a `Name`, for example `#Knight` in `bsn!`");
+        world.write_message(AppExit::error());
+        return;
+    }
     let mut replay = world.resource_mut::<Replay>();
     replay.step += 1;
     let step = replay.step;
@@ -588,6 +593,16 @@ fn drive_replay(world: &mut World) {
         info!("GAME_STATE step {REPLAY_STEPS}: {hash:016x} ({summary})");
         world.write_message(AppExit::Success);
     }
+}
+
+/// The director points at things in the game by their names (`live.rs`).
+fn nameless_sprite(world: &mut World) -> Option<String> {
+    let mut sprites = world.query_filtered::<&Sprite, (Without<Name>, Without<RenderLayers>)>();
+    let sprite = sprites.iter(world).next()?;
+    Some(match sprite.image.path() {
+        Some(path) => path.to_string(),
+        None => format!("{:?}", sprite.image),
+    })
 }
 
 fn log_gestures(mut gestures: MessageReader<Gesture>) {

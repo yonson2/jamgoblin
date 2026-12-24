@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 4 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
+* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 5 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
@@ -68,9 +68,9 @@ A test on 2026-12-23 ran the template game with no window and showed it in a GPU
 | Web build | It stays, for "Share" and for "Play in the browser". The stage does not wait for it. |
 | Versions | Work lands on `main` after its check, as today, so the next task can start. Each landing that changed the game writes `.jamgoblin/versions/<number>.toml`: name, task, run, game tree, and `new`, `kept` or `left`. |
 | Go back | The service puts the files in `game/` back to the chosen version, in a new commit on `main`. No history is lost, and the director can go forward again. While a worker runs, its branch merges the new `main` as today. |
-| Notes | A note holds the text, the thing, the point, the step, the version, the picture and the take. It is in `.jamgoblin/chat/notes/<id>/`, which is on the `jamgoblin/runs` branch and not on `main`. Pec and the worker read these files. |
+| Notes | A note holds the text, the thing, the point, the step, the version, the picture and the take. The message in the chat log holds the text, the thing, the point, the step and the version. `.jamgoblin/chat/notes/<id>/` holds `picture.png` and `take.json`. Only the log goes to the `jamgoblin/runs` branch: the pictures would make each clone large. Pec and the worker read the picture. |
 | Names of things | The template and the process pack ask for a readable `Name` on each thing that the player sees. The check fails when a visible sprite in the `replay` scene has none. |
-| Goblin in the game | A task has an optional `thing`. The goblin of its department stands at that thing. If the thing is not in the picture, the goblin stands at the edge of the stage. |
+| Goblin in the game | A task has an optional `thing`. The goblin of its department stands at that thing. While the game plays, or when the thing is not in the picture, the goblin stands at the edge of the phone: in play it would hide the game. |
 | One idea, one game | Pec never offers other games (owner, 2026-12-24). It says back the one game that it understood, and the director corrects it in words. Questions about a detail can have choices to try. Pec asks one at a time, and only when the idea does not answer it. |
 | Choices to try | One build holds all the choices. The app starts it with `GAME_CHOICE=<name>`. After the answer, a task removes the other choices from the code. |
 | Going back in a take | The app keeps a small picture of every sixth step for the bar. "Play on" from there starts a new game process and plays the touches again without pictures. |

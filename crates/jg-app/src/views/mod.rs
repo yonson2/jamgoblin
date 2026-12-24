@@ -13,6 +13,7 @@ pub mod new_game;
 pub mod notes;
 pub mod parts;
 pub mod play;
+pub mod point;
 pub mod rights;
 pub mod root;
 pub mod settings;

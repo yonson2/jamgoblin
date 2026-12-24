@@ -365,8 +365,11 @@ impl Codex {
                 if !done || text.is_empty() {
                     return Vec::new();
                 }
-                let role = "agent".to_owned();
-                return vec![Event::Message { role, text }];
+                return vec![Event::Message {
+                    role: "agent".to_owned(),
+                    text,
+                    note: None,
+                }];
             }
             "commandExecution" => {
                 // `command` has the shell around it.

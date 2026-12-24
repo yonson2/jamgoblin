@@ -9,6 +9,7 @@ pub mod check;
 pub mod decision;
 pub mod event;
 pub mod frontmatter;
+pub mod note;
 pub mod project;
 pub mod review;
 pub mod rules;

@@ -11,6 +11,7 @@ use jg_domain::decision::{
     Decision, DecisionKind, DecisionOption, DecisionStatus, parse_decision, write_decision,
 };
 use jg_domain::event::Role;
+use jg_domain::note::NoteId;
 use jg_domain::snapshot::ProjectSnapshot;
 use jg_domain::task::{Department, Task, TaskStatus, waits_for_itself, write_task};
 use jg_protocol::{ReplyBody, ReplyResult, Tool};
@@ -22,6 +23,7 @@ use tokio::sync::mpsc;
 
 use crate::git::{Repo, work_message};
 use crate::new_game::slug;
+use crate::notes;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Secrets;
 
@@ -111,6 +113,8 @@ fn of_role(role: Role) -> Vec<Tool> {
     let title = text("At most 80 characters");
     let body = text("Markdown with the sections Goal and Check");
     let milestone = text("For example \"First playable\"");
+    let thing = text("The name of the thing in the game that changes, for example \"Knight\"");
+    let note = text("The director's note that the task answers, for example \"n-0a1b2c3d4e5f\"");
 
     let create_task = tool(
         "create_task",
@@ -118,7 +122,7 @@ fn of_role(role: Role) -> Vec<Tool> {
         &["title", "department", "milestone", "body"],
         &json!({
             "title": title, "department": departments, "milestone": milestone, "body": body,
-            "depends_on": depends_on,
+            "depends_on": depends_on, "thing": thing, "note": note,
         }),
     );
     match role {
@@ -131,6 +135,7 @@ fn of_role(role: Role) -> Vec<Tool> {
                 &json!({
                     "task": task, "title": title, "department": departments,
                     "milestone": milestone, "body": body, "depends_on": depends_on,
+                    "thing": thing, "note": note,
                 }),
             ),
             tool(
@@ -174,7 +179,7 @@ fn of_role(role: Role) -> Vec<Tool> {
                 "Writes a note in your task: what you did, what you chose and why, what you did \
                  not check.",
                 &["note"],
-                &json!({ "note": text("Markdown") }),
+                &json!({ "note": text("Markdown"), "thing": thing }),
             ),
             tool(
                 "checkpoint",
@@ -259,6 +264,8 @@ struct CreateTask {
     body: String,
     #[serde(default)]
     depends_on: Vec<ItemRef>,
+    thing: Option<String>,
+    note: Option<NoteId>,
 }
 
 #[derive(Deserialize)]
@@ -270,6 +277,8 @@ struct ChangeTask {
     milestone: Option<String>,
     body: Option<String>,
     depends_on: Option<Vec<ItemRef>>,
+    thing: Option<String>,
+    note: Option<NoteId>,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +303,7 @@ struct ProposeDecision {
 #[serde(deny_unknown_fields)]
 struct Note {
     note: String,
+    thing: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -355,6 +365,7 @@ impl Run {
         let today = today();
         self.project.write_item(|snapshot| {
             exist(&args.depends_on, snapshot)?;
+            let pointed = self.pointed(args.note.as_ref(), snapshot)?;
             let id = TaskId(next_number(&snapshot.tasks));
             let task = Task {
                 id,
@@ -364,6 +375,8 @@ impl Run {
                 milestone,
                 depends_on: args.depends_on,
                 reviews: Vec::new(),
+                thing: args.thing.as_deref().and_then(notes::thing).or(pointed),
+                note: args.note,
                 created: today,
                 updated: today,
                 body: markdown(&args.body),
@@ -372,6 +385,18 @@ impl Run {
             let answer = format!("Made task {id}, \"{}\".", task.title);
             Ok((RelPath::new(path), write_task(&task), answer))
         })
+    }
+
+    /// The thing that the director points at in a note.
+    fn pointed(
+        &self,
+        note: Option<&NoteId>,
+        snapshot: &ProjectSnapshot,
+    ) -> Result<Option<String>, String> {
+        let Some(id) = note else { return Ok(None) };
+        let (_, note) = notes::find(&self.project.root, snapshot, id)
+            .ok_or_else(|| format!("there is no note \"{id}\""))?;
+        Ok(note.point.thing)
     }
 
     fn change_task(&self, args: Value) -> Answer {
@@ -395,6 +420,13 @@ impl Run {
             }
             if let Some(body) = &args.body {
                 task.body = markdown(body);
+            }
+            if let Some(note) = args.note {
+                task.thing = self.pointed(Some(&note), snapshot)?;
+                task.note = Some(note);
+            }
+            if let Some(thing) = &args.thing {
+                task.thing = notes::thing(thing);
             }
             if let Some(depends_on) = args.depends_on {
                 exist(&depends_on, snapshot)?;
@@ -471,8 +503,13 @@ impl Run {
 
     fn note(&self, args: Value) -> Answer {
         let args: Note = self.args(args)?;
-        self.log_in_task(&args.note)?;
-        Ok("Written in the task.".to_owned())
+        self.edit_task(self.task.ok_or("this run has no task")?, |task, _| {
+            log(&mut task.body, &args.note);
+            if let Some(thing) = &args.thing {
+                task.thing = notes::thing(thing);
+            }
+            Ok("Written in the task.".to_owned())
+        })
     }
 
     fn report_check(&self, args: Value) -> Answer {
@@ -828,6 +865,49 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn a_task_answers_a_note() {
+        let rig = rig(Role::Producer).await;
+        let run = &rig.run;
+        let root = &run.project.root;
+        let note = notes::save(root, notes::tests::new_note("Knight")).unwrap();
+        let said = jg_domain::event::EventLine {
+            v: 0,
+            ts: OffsetDateTime::now_utc(),
+            run: "c-1".parse().unwrap(),
+            seq: 1,
+            event: jg_domain::event::Event::Message {
+                role: "director".into(),
+                text: "The cape opens too late".into(),
+                note: Some(note.clone()),
+            },
+        };
+        let day = root.join(".jamgoblin/chat/2026-12-24.jsonl");
+        jg_store::append(&day, &said).unwrap();
+
+        let with = |note: &str| {
+            let mut args = json_task("The cape", &[]);
+            args["note"] = note.into();
+            args
+        };
+        ok(run, "create_task", with(note.id.as_str()));
+        let made = task(run, 1);
+        assert_eq!(made.thing.as_deref(), Some("Knight"));
+        assert_eq!(made.note, Some(note.id));
+        assert_eq!(
+            refused(run, "create_task", with("n-9")),
+            "there is no note \"n-9\""
+        );
+        ok(
+            run,
+            "update_task",
+            json!({ "task": "0001", "thing": "Cape\n" }),
+        );
+        assert_eq!(task(run, 1).thing.as_deref(), Some("Cape"));
+        let text = crate::worker::instructions(root, &task(run, 1), &run.project.full_snapshot());
+        assert!(text.contains("The cape opens too late\n\nThe director points at \"Knight\""));
+    }
+
+    #[tokio::test]
     async fn only_the_director_decides() {
         let rig = rig(Role::Producer).await;
         let run = &rig.run;
@@ -888,8 +968,9 @@ pub mod tests {
         ok(
             run,
             "update_task",
-            json!({ "note": "Used pixellab-0123456789\nfor the knight" }),
+            json!({ "note": "Used pixellab-0123456789\nfor the knight", "thing": "Knight" }),
         );
+        assert_eq!(task(run, 1).thing.as_deref(), Some("Knight"));
         let failed = json!({ "check": "cargo test", "passed": false, "output": "1 failed" });
         ok(run, "report_check", failed);
         refused(

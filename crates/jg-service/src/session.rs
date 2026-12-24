@@ -233,8 +233,14 @@ impl Session {
             }
             CommandBody::UseAgent { runtime } => agents::choose(&self.service, &runtime),
             CommandBody::LogIn { runtime } => agents::log_in(&self.service, &runtime),
-            CommandBody::SendChat { project, text } => match self.project(&project) {
-                Ok(loaded) => producer::send_chat(&self.service, &loaded, &text),
+            CommandBody::SendChat {
+                project,
+                text,
+                note,
+            } => match self.project(&project) {
+                Ok(loaded) => {
+                    producer::send_chat(&self.service, &loaded, &text, note.map(|note| *note))
+                }
                 Err(rejected) => rejected,
             },
             CommandBody::Decide {

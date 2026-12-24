@@ -64,4 +64,13 @@ async fn a_new_game_passes_its_check() {
     };
     assert_eq!(stage, Stage::Replay, "{output}");
     assert!(output.contains("the game changed"), "{output}");
+
+    // The director cannot point at a thing with no name.
+    assert!(code.contains("        #Enemy\n"));
+    std::fs::write(&enemies, code.replace("        #Enemy\n", "")).unwrap();
+    let Err(Failure::Game { stage, output }) = engine.check(&show).await else {
+        panic!("the check passed");
+    };
+    assert_eq!(stage, Stage::Replay, "{output}");
+    assert!(output.contains("a sprite has no name"), "{output}");
 }
