@@ -1,0 +1,756 @@
+//! The game on its stage: a phone that the director plays with the mouse, what the stage says when
+//! there is no game, and the bar to go back in the run.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, Bounds, Context, Corners, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Rgba, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window,
+    canvas, div, px, relative, rgb,
+};
+use jg_protocol::PlayBuild;
+use jg_protocol::jg_domain::event::Role as RunRole;
+use jg_protocol::jg_domain::snapshot::RunState;
+use jg_protocol::jg_domain::task::Department;
+use jg_stage::Phase;
+
+use crate::ids;
+use crate::models::project::{ProjectModel, short_title};
+use crate::models::stage::{Problem, STEPS, StageModel, Status};
+use crate::models::{AppState, Connection};
+use crate::theme::{CREAM, INK, Look};
+use crate::views::kit::{
+    Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, tag, title,
+};
+use crate::words;
+
+/// The body of the phone, the same by day and by night.
+const PHONE: u32 = 0x0014_060a;
+const PHONE_EDGE: u32 = 0x006d_3b46;
+/// The phone around the picture: its body and its edge.
+const BODY: f32 = 9.;
+const EDGE: f32 = 3.;
+/// The corners of the picture, as a part of its width, and in points before the first layout.
+const ROUND: f32 = 0.15;
+const RADIUS: f32 = 34.;
+const SIDE: f32 = 214.;
+const GOBLIN: f32 = 150.;
+/// How often a goblin moves while no game plays.
+const BEAT: Duration = Duration::from_millis(310);
+const FINGER: f32 = 44.;
+
+pub struct StageView {
+    state: Entity<AppState>,
+    model: Entity<StageModel>,
+    /// The game's last picture from a check, for the time before the first start.
+    preview: Option<Arc<Image>>,
+    preview_revision: Option<String>,
+    /// The picture of the last render. The window keeps it in the memory of the graphics card.
+    drawn: Option<Arc<RenderImage>>,
+    shows_touches: bool,
+    drags_bar: bool,
+    screen: Rc<Cell<Bounds<Pixels>>>,
+    bar: Rc<Cell<Bounds<Pixels>>>,
+    bar_focus: FocusHandle,
+    beat: Task<()>,
+}
+
+impl StageView {
+    pub fn new(state: Entity<AppState>, model: Entity<StageModel>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&state, |view, _, cx| view.on_state(cx)).detach();
+        let mut view = Self {
+            state,
+            model,
+            preview: None,
+            preview_revision: None,
+            drawn: None,
+            shows_touches: false,
+            drags_bar: false,
+            screen: Rc::default(),
+            bar: Rc::default(),
+            bar_focus: cx.focus_handle().tab_stop(true),
+            beat: Task::ready(()),
+        };
+        view.on_state(cx);
+        view
+    }
+
+    fn on_state(&mut self, cx: &mut Context<Self>) {
+        self.load_preview(cx);
+        let state = self.state.read(cx);
+        let lost = state.connection == Connection::Reconnecting;
+        let build = play_build(state, cx);
+        self.model.update(cx, |model, cx| {
+            // The build ended with its service.
+            if lost && *model.status() == Status::Building {
+                model.close(cx);
+            }
+            model.on_build(build.as_ref(), cx);
+        });
+        cx.notify();
+    }
+
+    fn load_preview(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(project) = &state.project else {
+            return;
+        };
+        let project = project.read(cx);
+        let Some((path, revision)) = project.studio_game_preview() else {
+            return;
+        };
+        if self.preview_revision.as_ref() == Some(&revision) {
+            return;
+        }
+        self.preview_revision = Some(revision.clone());
+        let bytes = state.source.read_blob(&project.id, &path);
+        cx.spawn(async move |this, cx| {
+            let Ok(bytes) = bytes.await else { return };
+            let _ = this.update(cx, |view, cx| {
+                if view.preview_revision == Some(revision) {
+                    view.preview = Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Starts the newest version. With no program, the service builds it first.
+    fn start(&mut self, cx: &mut Context<Self>) {
+        let build = play_build(self.state.read(cx), cx);
+        if self
+            .model
+            .update(cx, |model, cx| model.begin(build.as_ref(), cx))
+        {
+            return;
+        }
+        let answer = self.state.update(cx, |state, cx| {
+            if let Some(project) = &state.project {
+                // The old reason is not the answer to this start.
+                project.update(cx, |project, _| {
+                    project
+                        .play_build
+                        .take_if(|build| matches!(build, PlayBuild::Failed { .. }));
+                });
+            }
+            state.ask_play(cx)
+        });
+        cx.spawn(async move |this, cx| {
+            if let Err(reason) = answer.await {
+                let _ = this.update(cx, |view, cx| {
+                    view.model
+                        .update(cx, |model, cx| model.no_build(reason, cx));
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn on_press(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        let at = on_picture(
+            self.screen.get(),
+            event.position,
+            self.model.read(cx).size(),
+        );
+        self.model.update(cx, |model, cx| {
+            if *model.status() == Status::Paused {
+                model.play(cx);
+            } else {
+                model.touch(Phase::Down, Some(at));
+            }
+        });
+    }
+
+    fn on_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if event.pressed_button != Some(MouseButton::Left) {
+            // The button went up outside the window.
+            self.on_release(cx);
+        } else if self.drags_bar {
+            self.drag_bar(event.position, cx);
+        } else {
+            let at = on_picture(
+                self.screen.get(),
+                event.position,
+                self.model.read(cx).size(),
+            );
+            self.model
+                .update(cx, |model, _| model.touch(Phase::Move, Some(at)));
+        }
+    }
+
+    fn on_release(&mut self, cx: &mut Context<Self>) {
+        let drags_bar = std::mem::take(&mut self.drags_bar);
+        self.model.update(cx, |model, cx| {
+            model.touch(Phase::Up, None);
+            if drags_bar {
+                model.let_go(cx);
+            }
+        });
+    }
+
+    fn drag_bar(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let bar = self.bar.get();
+        let part = ((at.x - bar.origin.x) / bar.size.width).clamp(0., 1.);
+        self.model.update(cx, |model, cx| {
+            let step = f64::from(part) * f64::from(model.length());
+            model.hold(pixel(step, model.length()), cx);
+        });
+    }
+
+    /// The arrows go one second back or on. The game goes there when the key goes up.
+    fn on_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        self.model.update(cx, |model, cx| {
+            let step = match event.keystroke.key.as_str() {
+                "left" => model.step().saturating_sub(STEPS),
+                "right" => model.step() + STEPS,
+                _ => return,
+            };
+            model.hold(step, cx);
+        });
+    }
+
+    fn phone(&self, name: String, cx: &mut Context<Self>) -> Div {
+        let model = self.model.read(cx);
+        let (width, height) = model.size();
+        let shown = f32::from(self.screen.get().size.width);
+        let radius = if shown > 0. { shown * ROUND } else { RADIUS };
+        let corners = Corners::all(px(radius));
+        let status = model.status();
+        let live = matches!(status, Status::Starting | Status::Playing | Status::Paused);
+        let screen = div()
+            .id(ids::STAGE)
+            .role(Role::Image)
+            .test_support()
+            .aria_label(name)
+            .relative()
+            .h_full()
+            .aspect_ratio(ratio(width, height))
+            .rounded(px(radius))
+            .bg(INK)
+            .child(measure(&self.screen))
+            .map(|screen| match (model.picture(), &self.preview) {
+                (Some(picture), _) => screen.child(framed(picture.clone().into(), corners)),
+                (None, Some(preview)) => screen.child(framed(preview.clone().into(), corners)),
+                (None, None) => screen,
+            })
+            .when(live, |screen| {
+                screen
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|view, event, _, cx| view.on_press(event, cx)),
+                    )
+                    .when(self.shows_touches, |screen| {
+                        screen.children(
+                            model
+                                .finger()
+                                .map(|(x, y)| finger(ratio(x, width), ratio(y, height))),
+                        )
+                    })
+            })
+            .when(!live, |screen| {
+                screen.child(
+                    div()
+                        .absolute()
+                        .size_full()
+                        .rounded(px(radius))
+                        .bg(Rgba { a: 0.35, ..INK })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(*status == Status::Off, |veil| {
+                            veil.child(
+                                InkButton::new(ids::STAGE_START, words::PLAY)
+                                    .icon(Ink::Play)
+                                    .big()
+                                    .jam()
+                                    .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
+                            )
+                        }),
+                )
+            });
+        let body = |inset: f32, colour: u32, width: f32| {
+            div()
+                .absolute()
+                .top(px(inset))
+                .bottom(px(inset))
+                .left(px(inset))
+                .right(px(inset))
+                .rounded(px(radius + BODY + EDGE - inset))
+                .border(px(width))
+                .border_color(rgb(colour))
+        };
+        div()
+            .relative()
+            .flex_none()
+            .h_full()
+            .p(px(BODY + EDGE))
+            .child(screen)
+            .child(body(EDGE, PHONE, BODY + 1.))
+            .child(body(0., PHONE_EDGE, EDGE))
+    }
+
+    fn side(&self, look: &Look, cx: &mut Context<Self>) -> Div {
+        let model = self.model.read(cx);
+        let small = model.is_small();
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .justify_end()
+            .items_center()
+            .child(
+                div()
+                    .max_w(px(SIDE))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(
+                        InkButton::new(ids::STAGE_AGAIN, words::FROM_THE_START)
+                            .icon(Ink::Loop)
+                            .disabled(model.version().is_none())
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.model.update(cx, StageModel::from_the_start);
+                            })),
+                    )
+                    .child(
+                        InkButton::new(
+                            ids::STAGE_TOUCHES,
+                            if self.shows_touches {
+                                words::HIDE_TOUCHES
+                            } else {
+                                words::SHOW_TOUCHES
+                            },
+                        )
+                        .icon(Ink::Eye)
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.shows_touches = !view.shows_touches;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        InkButton::new(
+                            ids::STAGE_SMALL,
+                            if small {
+                                words::LARGE_PHONE
+                            } else {
+                                words::SMALL_PHONE
+                            },
+                        )
+                        .icon(Ink::Full)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.model
+                                .update(cx, |model, cx| model.set_small(!small, cx));
+                        })),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .text_color(look.soft)
+                            .child(words::MOUSE_IS_FINGER),
+                    ),
+            )
+    }
+
+    /// How far the run is. The director drags it to go back.
+    fn track(
+        &self,
+        step: u32,
+        length: u32,
+        look: &Look,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let here = ratio(step, length.max(1));
+        let focus = look.jam_text;
+        div()
+            .id(ids::STAGE_BAR)
+            .role(Role::Slider)
+            .test_support()
+            .aria_label(words::THE_BAR)
+            .aria_numeric_value(f64::from(step / STEPS))
+            .track_focus(&self.bar_focus)
+            .relative()
+            .flex_1()
+            .h(px(44.))
+            .flex()
+            .items_center()
+            .rounded(px(12.))
+            .border_2()
+            .border_color(gpui_kit::transparent_black())
+            .focus_visible(move |style| style.border_color(focus))
+            .on_key_down(cx.listener(|view, event, _, cx| view.on_key(event, cx)))
+            .on_key_up(cx.listener(|view, _, _, cx| view.model.update(cx, StageModel::let_go)))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(16.))
+                    .child(measure(&self.bar))
+                    .child(
+                        div()
+                            .size_full()
+                            .border(px(2.5))
+                            .border_color(look.line)
+                            .rounded(px(10.))
+                            .bg(look.panel)
+                            .when(length > 0, |track| {
+                                let fill = div().h_full().w(relative(here));
+                                track.child(fill.rounded_l(px(7.)).bg(look.mint))
+                            }),
+                    )
+                    // On top of the edge of the track.
+                    .when(length > 0, |track| {
+                        track.child(
+                            div()
+                                .absolute()
+                                .top(px(-4.))
+                                .left(relative(here))
+                                .ml(px(-12.))
+                                .size(px(24.))
+                                .rounded_full()
+                                .border(px(2.5))
+                                .border_color(look.line)
+                                .bg(look.panel),
+                        )
+                    }),
+            )
+            .when(length > 0, |track| {
+                track.cursor_pointer().on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, event: &MouseDownEvent, _, cx| {
+                        view.drags_bar = true;
+                        view.drag_bar(event.position, cx);
+                    }),
+                )
+            })
+    }
+
+    /// The bar under the phone.
+    fn transport(&self, newer: bool, look: &Look, cx: &mut Context<Self>) -> Div {
+        let model = self.model.read(cx);
+        let plays = *model.status() == Status::Playing;
+        let off = *model.status() == Status::Off;
+        let ready = plays || off || *model.status() == Status::Paused;
+        let (step, length) = (model.step(), model.length());
+        let time = |steps: u32| {
+            div()
+                .flex_none()
+                .min_w(px(38.))
+                .font_weight(FontWeight::BOLD)
+                .child(time_text(steps))
+        };
+        div()
+            .flex_none()
+            .h(px(50.))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .child(
+                InkButton::new(
+                    ids::STAGE_PLAY,
+                    if plays { words::PAUSE } else { words::PLAY },
+                )
+                .round(if plays { Ink::Pause } else { Ink::Play })
+                .disabled(!ready)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if off {
+                        view.start(cx);
+                        return;
+                    }
+                    view.model.update(cx, |model, cx| {
+                        if *model.status() == Status::Playing {
+                            model.pause(cx);
+                        } else {
+                            model.play(cx);
+                        }
+                    });
+                })),
+            )
+            .child(time(step))
+            .child(self.track(step, length, look, cx))
+            .child(time(length).text_color(look.soft))
+            .when(newer, |bar| {
+                bar.child(
+                    InkButton::new(ids::TRY_IT, words::TRY_IT)
+                        .icon(Ink::Play)
+                        .mint()
+                        .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
+                )
+            })
+    }
+
+    /// What the stage says when there is no game to play.
+    fn message(
+        &self,
+        line: Option<String>,
+        ms: Option<u64>,
+        look: &Look,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (goblin, heading, text, detail) = match self.model.read(cx).status() {
+            Status::Building => (
+                crew_at_work(Department::Code, GOBLIN, false, ms),
+                words::GOBLINS_BUILD,
+                Some(words::GOBLINS_BUILD_TEXT),
+                line.unwrap_or_default(),
+            ),
+            Status::Stopped(problem, log) => {
+                let (heading, text) = match problem {
+                    Problem::NoBuild => (words::GAME_NOT_BUILT, None),
+                    Problem::NotStarted => (words::GAME_NOT_STARTED, None),
+                    Problem::Crashed => (words::GAME_CRASHED, Some(words::GAME_SAFE)),
+                    Problem::Hung => (words::GAME_HUNG, Some(words::GAME_SAFE)),
+                };
+                (
+                    crew(Pose::PecStuck, GOBLIN, false),
+                    heading,
+                    text,
+                    log.clone(),
+                )
+            }
+            _ => return None,
+        };
+        let failed = *self.model.read(cx).status() != Status::Building;
+        let words: SharedString = format!("{heading}. {detail}").into();
+        Some(
+            div()
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    card(look)
+                        .id(ids::STAGE_MESSAGE)
+                        .role(Role::Group)
+                        .test_support()
+                        .aria_label(words)
+                        .w(px(400.))
+                        .max_w_full()
+                        .px(px(24.))
+                        .pt(px(18.))
+                        .pb(px(22.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(10.))
+                        .text_center()
+                        .child(goblin)
+                        .child(title(heading, 21.))
+                        .children(text)
+                        .when(!detail.is_empty(), |card| {
+                            card.child(
+                                div()
+                                    .w_full()
+                                    .text_size(px(13.))
+                                    .line_height(px(17.))
+                                    .text_color(look.soft)
+                                    .line_clamp(if failed { 4 } else { 1 })
+                                    .child(detail),
+                            )
+                        })
+                        .when(failed, |card| {
+                            card.child(
+                                InkButton::new(ids::STAGE_START, words::TRY_AGAIN)
+                                    .icon(Ink::Loop)
+                                    .jam()
+                                    .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
+                            )
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+fn play_build(state: &AppState, cx: &gpui_kit::App) -> Option<PlayBuild> {
+    state.project.as_ref()?.read(cx).play_build.clone()
+}
+
+/// The goblin that changes the game now, and what it changes.
+fn at_work(project: &ProjectModel) -> Option<(Department, String)> {
+    let run = project
+        .runs
+        .iter()
+        .map(|run| &run.summary)
+        .find(|run| run.role == RunRole::Worker && run.state == RunState::Working)?;
+    let task = project.tasks().find(|task| Some(task.id) == run.task)?;
+    let what = short_title(run.department, &task.title);
+    let who = super::department_name(run.department);
+    Some((run.department, format!("{who}: {what}")))
+}
+
+/// Keeps where an element is, for the mouse.
+fn measure(place: &Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement + use<> {
+    let place = place.clone();
+    canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| {})
+        .absolute()
+        .size_full()
+}
+
+/// The pixel of the picture under the mouse, or the nearest one.
+fn on_picture(screen: Bounds<Pixels>, at: Point<Pixels>, size: (u32, u32)) -> (u32, u32) {
+    let along = |at: Pixels, from: Pixels, length: Pixels, pixels: u32| {
+        pixel(
+            f64::from((at - from) / length) * f64::from(pixels),
+            pixels - 1,
+        )
+    };
+    (
+        along(at.x, screen.origin.x, screen.size.width, size.0),
+        along(at.y, screen.origin.y, screen.size.height, size.1),
+    )
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "from 0 to last"
+)]
+fn pixel(at: f64, last: u32) -> u32 {
+    at.clamp(0., f64::from(last)) as u32
+}
+
+#[expect(clippy::cast_precision_loss, reason = "a place on the screen")]
+fn ratio(part: u32, whole: u32) -> f32 {
+    part as f32 / whole as f32
+}
+
+fn time_text(steps: u32) -> String {
+    let seconds = steps / STEPS;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn finger(x: f32, y: f32) -> Div {
+    div()
+        .absolute()
+        .left(relative(x))
+        .top(relative(y))
+        .ml(px(-FINGER / 2.))
+        .mt(px(-FINGER / 2.))
+        .size(px(FINGER))
+        .rounded_full()
+        .border_3()
+        .border_color(CREAM)
+        .bg(Rgba { a: 0.35, ..CREAM })
+}
+
+impl Render for StageView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let plays = *self.model.read(cx).status() == Status::Playing;
+        if plays {
+            self.model.update(cx, |model, _| model.tick(Instant::now()));
+            window.request_animation_frame();
+        }
+        let picture = self.model.read(cx).picture().cloned();
+        if self.drawn.as_ref().map(|old| old.id) != picture.as_ref().map(|new| new.id)
+            && let Some(old) = std::mem::replace(&mut self.drawn, picture)
+        {
+            let _ = window.drop_image(old);
+        }
+
+        let look = Look::of(cx);
+        let state = self.state.read(cx);
+        let Some(project) = &state.project else {
+            return div();
+        };
+        let project = project.read(cx);
+        let name = project.title().to_owned();
+        let newer = self.model.read(cx).newer(project.play_build.as_ref());
+        let line = match &project.play_build {
+            Some(PlayBuild::Building { line }) => line.clone(),
+            _ => None,
+        };
+        let work = at_work(project);
+        let still = state.settings.reduce_motion || state.clock.is_pinned();
+        let ms = (!still).then(|| state.clock.ms());
+        let builds = *self.model.read(cx).status() == Status::Building;
+        self.beat = if !plays && !still && (work.is_some() || builds) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(BEAT).await;
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+        } else {
+            Task::ready(())
+        };
+
+        let message = self.message(line, ms, &look, cx);
+        let goblin = work.filter(|_| message.is_none()).map(|(who, what)| {
+            div()
+                .absolute()
+                .left(px(-44.))
+                .bottom(px(30.))
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(14.))
+                .child(tag(what, Voice::Goblin, Some(40.), &look).ml(px(20.)))
+                .child(crew_at_work(who, GOBLIN, true, ms))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .on_mouse_move(cx.listener(|view, event, _, cx| view.on_move(event, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| view.on_release(cx)),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|view, _, _, cx| view.on_release(cx)),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .gap(px(20.))
+                    .child(if message.is_none() {
+                        self.side(&look, cx)
+                    } else {
+                        div().flex_1()
+                    })
+                    .child(self.phone(name, cx))
+                    .child(div().relative().flex_1().min_w_0().children(goblin))
+                    .children(message),
+            )
+            .child(self.transport(newer, &look, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{point, size};
+
+    #[test]
+    fn the_mouse_finds_the_pixel_of_the_picture() {
+        let screen = Bounds {
+            origin: point(px(100.), px(50.)),
+            size: size(px(195.), px(422.)),
+        };
+        let at = |x, y| on_picture(screen, point(px(x), px(y)), (780, 1688));
+        assert_eq!(at(100., 50.), (0, 0));
+        assert_eq!(at(197.5, 261.), (390, 844));
+        assert_eq!(at(0., 9999.), (0, 1687), "the nearest pixel");
+    }
+
+    #[test]
+    fn the_time_has_minutes_and_seconds() {
+        assert_eq!(time_text(0), "0:00");
+        assert_eq!(time_text(59 + 60 * 14), "0:14");
+        assert_eq!(time_text(60 * 61), "1:01");
+    }
+}

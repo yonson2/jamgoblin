@@ -2,22 +2,36 @@
 //! `target/tmp/look-<name>.png`, to look at them. This is a program without the test harness,
 //! because macOS gives its fonts only to the main thread. Windows cannot draw without a window.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     AppContext as _, Context, Corners, FontWeight, HeadlessAppContext, Image, ImageFormat,
     IntoElement, ParentElement as _, Render, Styled as _, Window, div, px, rgb, size,
 };
+use jg_app::app_settings::AppSettings;
 use jg_app::assets::AppAssets;
+use jg_app::audio::{Audio, AudioMode};
+use jg_app::clock::AnimationClock;
+use jg_app::models::AppState;
+use jg_app::models::project::ProjectModel;
+use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::theme::{self, Look};
+use jg_app::views::Screen;
 use jg_app::views::kit::{
     Cloth, Fill, Ink, InkButton, Pattern, Pose, Tool, Voice, apron, card, crew, crew_at_work,
     framed, game_jar, game_name, note, old, say, say_more, shelf, tag, title, tool, version_jar,
     wall_paper,
 };
+use jg_app::views::root::RootView;
+use jg_protocol::PlayBuild;
+use jg_protocol::jg_domain::common::{ProjectId, RelPath};
+use jg_protocol::jg_domain::event::EventLine;
+use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::task::Department;
 
 struct LookPage;
@@ -291,11 +305,68 @@ impl Render for CrewPage {
     }
 }
 
+/// Serves the files of a fixture, as the service would.
+struct Files(PathBuf);
+
+impl DataSource for Files {
+    fn read_blob(&self, _: &ProjectId, path: &RelPath) -> LocalFuture<Result<Vec<u8>, String>> {
+        let bytes = std::fs::read(self.0.join(path.as_str())).map_err(|error| error.to_string());
+        Box::pin(async move { bytes })
+    }
+
+    fn read_log(
+        &self,
+        _: &ProjectId,
+        _: &LogRef,
+        _: u32,
+        _: u32,
+    ) -> LocalFuture<Result<Vec<EventLine>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// The app on the Play screen. With `JG_GAME`, a game plays there.
+fn play_screen(name: &str, build: Option<PlayBuild>, cx: &mut Context<RootView>) -> RootView {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures")
+        .join(name)
+        .canonicalize()
+        .unwrap();
+    let mut project = ProjectModel::from_snapshot(
+        ProjectId::from_canonical_path(&root.to_string_lossy()),
+        jg_store::load_project(&root).unwrap(),
+    );
+    project.play_build = build;
+    let state = cx.new(|cx| {
+        let source = Rc::new(Files(root));
+        let mut state = AppState::new(
+            AnimationClock::pinned(60_000),
+            AppSettings::default(),
+            source,
+        );
+        state.set_project(project, cx);
+        state.show(Screen::Play, cx);
+        state
+    });
+    let mut view = RootView::new(state, Audio::new(AudioMode::Disabled), cx);
+    view.bindings = Rc::new(jg_app::bindings::controls);
+    view
+}
+
+fn game() -> Option<PlayBuild> {
+    std::env::var_os("JG_GAME").map(|program| PlayBuild::Ready {
+        program: program.into(),
+        denied: Vec::new(),
+        run: None,
+    })
+}
+
 fn draw<V: Render + 'static>(
     name: &str,
     mode: ThemeMode,
     (width, height): (f32, f32),
-    view: impl FnOnce() -> V,
+    clicks: &[&'static str],
+    view: impl FnOnce(&mut Context<V>) -> V,
 ) {
     let platform = gpui_kit::platform::current_platform(true);
     let mut cx = HeadlessAppContext::with_platform(
@@ -310,18 +381,29 @@ fn draw<V: Render + 'static>(
         Theme::change(mode, None, cx);
     });
     let window = cx
-        .open_window(size(px(width), px(height)), |_, cx| cx.new(|_| view()))
-        .unwrap();
-    // The pictures decode in the background.
-    for _ in 0..20 {
-        cx.run_until_parked();
-        cx.advance_clock(Duration::from_millis(100));
-        cx.update_window(window.into(), |_, window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
+        .open_window(size(px(width), px(height)), |window, cx| {
+            let view = cx.new(view);
+            cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
         })
         .unwrap();
-        std::thread::sleep(Duration::from_millis(20));
+    // The pictures decode in the background, and a game needs real time.
+    let frames = |cx: &mut HeadlessAppContext, count: u32| {
+        for _ in 0..count {
+            cx.run_until_parked();
+            cx.advance_clock(Duration::from_millis(16));
+            cx.update_window(window.into(), |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    };
+    frames(&mut cx, 25);
+    for id in clicks {
+        cx.update_window(window.into(), |_, window, cx| window.click(*id, cx))
+            .unwrap();
+        frames(&mut cx, 150);
     }
     let picture = cx.capture_screenshot(window.into()).unwrap();
     let first = *picture.get_pixel(0, 0);
@@ -337,7 +419,27 @@ fn main() {
     if cfg!(windows) {
         return;
     }
-    draw("day", ThemeMode::Light, (1280., 1030.), || LookPage);
-    draw("night", ThemeMode::Dark, (1280., 1030.), || LookPage);
-    draw("crew", ThemeMode::Light, (1400., 560.), || CrewPage);
+    let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
+    draw("day", day, (1280., 1030.), &[], |_| LookPage);
+    draw("night", night, (1280., 1030.), &[], |_| LookPage);
+    draw("crew", day, (1400., 560.), &[], |_| CrewPage);
+    let (large, small) = ((1280., 800.), (1000., 640.));
+    draw("play-day", day, large, &[], |cx| {
+        play_screen("studio-busy", None, cx)
+    });
+    draw("play-ask", night, small, &[], |cx| {
+        play_screen("ask-waiting", None, cx)
+    });
+    draw("play-builds", day, small, &["stage-start"], |cx| {
+        play_screen("studio-busy", None, cx)
+    });
+    if game().is_some() {
+        let clicks = ["stage-start", "stage-touches", "stage"];
+        draw("game-day", day, large, &clicks, |cx| {
+            play_screen("studio-busy", game(), cx)
+        });
+        draw("game-night", night, small, &clicks, |cx| {
+            play_screen("studio-busy", game(), cx)
+        });
+    }
 }

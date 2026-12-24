@@ -118,6 +118,8 @@ struct Client {
     next_id: u64,
     /// The startup toolchain check pushes at any time. Most tests skip its pushes.
     toolchain_pushes: bool,
+    /// For one message.
+    wait: Duration,
 }
 
 impl Client {
@@ -134,6 +136,7 @@ impl Client {
             stream: Stream::connect(name(&service.socket)).await.unwrap(),
             next_id: 0,
             toolchain_pushes: false,
+            wait: WAIT,
         };
         client
             .send(&ClientMessage::Hello {
@@ -166,7 +169,7 @@ impl Client {
 
     async fn try_recv(&mut self) -> Option<ServiceMessage> {
         loop {
-            let message = tokio::time::timeout(WAIT, read_frame(&mut &self.stream))
+            let message = tokio::time::timeout(self.wait, read_frame(&mut &self.stream))
                 .await
                 .expect("no message from the service")
                 .unwrap();
@@ -1241,6 +1244,8 @@ async fn a_new_game_builds_with_a_real_toolchain() {
     let service = start_in(work.join("home"), |_| {}).await;
     let mut client = Client::ready(&service).await;
     client.toolchain_pushes = true;
+    // Windows checks each new file, so a new game takes long there.
+    client.wait = Duration::from_mins(2);
 
     let reply = client
         .command(CommandBody::InstallToolchain {

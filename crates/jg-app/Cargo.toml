@@ -23,6 +23,7 @@ image.workspace = true
 interprocess.workspace = true
 jg-clip.workspace = true
 jg-protocol.workspace = true
+jg-stage.workspace = true
 percent-encoding.workspace = true
 rodio.workspace = true
 rust-embed.workspace = true
@@ -33,8 +34,14 @@ toml.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+jg-sandbox.workspace = true
 jg-store.workspace = true
 tempfile.workspace = true
+
+# The game of `tests/stage.rs`. `cargo test` builds examples.
+[[example]]
+name = "jg-fake-game"
+path = "../jg-stage/src/bin/fake_game.rs"
 
 # macOS and Linux only: see the file.
 [[test]]

@@ -3,6 +3,7 @@
 pub mod chat;
 pub mod project;
 pub mod run;
+pub mod stage;
 pub mod toolchain;
 pub mod tools;
 
@@ -333,6 +334,12 @@ impl AppState {
             },
             cx,
         )
+    }
+
+    /// Asks for the program of the game, for the stage. It arrives in `ProjectModel::play_build`.
+    /// An error is the service's reason.
+    pub fn ask_play(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        self.project_command(|project| CommandBody::Play { project }, cx)
     }
 
     /// Opens the ready web build in the browser. Does nothing when no build is ready.

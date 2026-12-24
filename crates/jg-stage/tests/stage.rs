@@ -76,8 +76,9 @@ async fn play(player: &mut Player) -> (Picture, Take) {
     assert_eq!(player.step().await.run_step, 0);
     assert_eq!(player.game.take(), None);
     player.game.touch(Phase::Down, 1, 1);
+    player.step().await;
     player.game.touch(Phase::Up, 1, 1);
-    for _ in 0..10 {
+    for _ in 0..9 {
         player.step().await;
     }
     player.game.touch(Phase::Down, 30, 40);

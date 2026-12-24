@@ -18,10 +18,11 @@ use jg_app::models::project::{
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::views::Screen;
 use jg_app::views::director::{Bindings, Controls, WebBuild};
+use jg_app::views::play::{Jar, jars};
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
-use jg_protocol::jg_domain::event::{EventLine, parse_line};
-use jg_protocol::jg_domain::snapshot::{LogRef, replay_start};
+use jg_protocol::jg_domain::event::{EventLine, Role, parse_line};
+use jg_protocol::jg_domain::snapshot::{LogRef, RunState, replay_start};
 use jg_protocol::jg_domain::task::Department;
 use jg_protocol::toolchain::{
     InstallStep, Part, PartState, PartStatus, StepState, ToolchainStatus,
@@ -1332,4 +1333,91 @@ fn merge_requests_and_retry_failures_use_their_own_run(cx: &mut TestAppContext) 
     cx.update_window(window, |_, w, cx| w.click("retry-open-r-art", cx))
         .unwrap();
     assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
+}
+
+// The Play screen.
+
+#[gpui_kit::test]
+fn play_fills_the_window_and_the_notes_answer(cx: &mut TestAppContext) {
+    let (_, state) = open(cx, "ask-waiting");
+    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (messages, answers) = (sent.clone(), sent.clone());
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let (messages, answers) = (messages.clone(), answers.clone());
+            Controls {
+                send: Some(Rc::new(move |text, _| messages.borrow_mut().push(text))),
+                answer: Some(Rc::new(move |(run, ask, answer), _| {
+                    answers.borrow_mut().push(format!("{run} {ask} {answer:?}"));
+                })),
+                ..Controls::default()
+            }
+        }),
+    );
+    cx.update_window(window, |_, w, cx| {
+        w.click(SharedString::from(ids::nav("play")), cx);
+        w.render_frame(cx);
+        assert!(w.try_find(SharedString::from(ids::nav("chat"))).is_none());
+        w.click("request-r-cod-allow", cx);
+        w.click(ids::CHAT_INPUT, cx);
+        w.input("Add a moon", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    assert_eq!(*sent.borrow(), ["r-cod a1 AllowOnce", "Add a moon"]);
+    cx.update_window(window, |_, w, cx| w.click("play-studio", cx))
+        .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Studio);
+}
+
+#[gpui_kit::test]
+fn play_says_why_no_game_starts(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "decision-waiting");
+    show(cx, window, &state, Screen::Play);
+    cx.update_window(window, |_, w, cx| w.click(ids::STAGE_START, cx))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(
+            w.find(ids::STAGE_MESSAGE).label(),
+            Some("The goblins could not build the game. the service is not connected")
+        );
+        w.click(ids::SHOW_ME, cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::NeedsYou);
+}
+
+#[test]
+fn the_jars_are_the_versions() {
+    let busy = project("studio-busy");
+    let names = |jars: Vec<Jar>| -> Vec<(String, Option<u32>, bool)> {
+        jars.into_iter()
+            .map(|jar| (jar.name, jar.number, jar.in_play))
+            .collect()
+    };
+    let first = ("First version".to_owned(), Some(1), true);
+    let working = |name: &str| (name.to_owned(), None, false);
+    assert_eq!(
+        names(jars(&busy, Some(None)))[..2],
+        [first, working("Knight sprite")]
+    );
+
+    let mut done = project("studio-busy");
+    let runs: Vec<RunId> = done
+        .runs
+        .iter()
+        .filter(|run| run.summary.role == Role::Worker)
+        .map(|run| run.summary.run.clone())
+        .collect();
+    for run in &runs {
+        done.run_mut(run).unwrap().summary.state = RunState::Done;
+    }
+    let shelf = names(jars(&done, Some(runs.last())));
+    let last = u32::try_from(runs.len()).unwrap() + 1;
+    assert_eq!(shelf.iter().filter(|jar| jar.2).count(), 1);
+    assert_eq!(shelf[3].1, Some(last), "the shelf shows the last four");
 }

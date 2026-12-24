@@ -17,6 +17,7 @@ pub fn apron(
     pocket: impl IntoElement,
     look: &Look,
 ) -> Div {
+    let tools: Vec<Button> = tools.into_iter().collect();
     div()
         .relative()
         .size_full()
@@ -47,7 +48,7 @@ pub fn apron(
             div()
                 .relative()
                 .flex_none()
-                .mt(px(44.))
+                .mt(px(if tools.is_empty() { 0. } else { 44. }))
                 .mx(px(18.))
                 .mb(px(18.))
                 .child(

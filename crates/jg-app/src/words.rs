@@ -325,6 +325,32 @@ pub const CHECK_FAILED_AGAIN: &str = "Check failed after retry";
 pub const OPEN_RUN: &str = "Open department";
 pub const ANSWER_UNAVAILABLE: &str = "Replies are unavailable in this version.";
 
+// The Play screen.
+pub const PARTS: &str = "Parts";
+pub const FROM_THE_START: &str = "From the start";
+pub const SHOW_TOUCHES: &str = "Show touches";
+pub const HIDE_TOUCHES: &str = "Hide touches";
+pub const SMALL_PHONE: &str = "Small phone";
+pub const LARGE_PHONE: &str = "Large phone";
+pub const MOUSE_IS_FINGER: &str = "The mouse is your finger.";
+pub const TRY_IT: &str = "Try it";
+pub const THE_BAR: &str = "Go back in this game";
+pub const GOBLINS_BUILD: &str = "The goblins build your game";
+pub const GOBLINS_BUILD_TEXT: &str = "The first time takes some minutes.";
+pub const GAME_NOT_BUILT: &str = "The goblins could not build the game";
+pub const GAME_NOT_STARTED: &str = "The game does not start";
+pub const GAME_CRASHED: &str = "The game stopped";
+pub const GAME_HUNG: &str = "The game does not answer";
+pub const GAME_SAFE: &str = "Your game is safe. Start it again, or tell Pec what you did.";
+pub const FIRST_VERSION: &str = "First version";
+pub const NEXT_VERSION: &str = "Next";
+pub const THEN_VERSION: &str = "Then";
+pub const NOTES_WITH_PEC: &str = "Notes with Pec";
+pub const TELL_PEC: &str = "Tell Pec what to change";
+pub const PEC_WORKS: &str = "Pec works on an answer…";
+pub const SHOW_ME: &str = "Show me";
+pub const TRY_AGAIN: &str = "Try again";
+
 #[cfg(test)]
 mod tests {
     const BANNED: &[&str] = &["issue", "gate", "ledger", "commit"];

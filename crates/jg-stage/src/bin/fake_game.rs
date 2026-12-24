@@ -97,6 +97,8 @@ fn main() {
         match words[0] {
             "d" if game.run_step == 0 => game.starts = true,
             "d" | "m" => (game.x, game.y) = (number(1).unwrap_or(0), number(2).unwrap_or(0)),
+            // As in a real game, a touch that no step sees does nothing.
+            "u" => game.starts = false,
             "play" => game.starts = true,
             "f" => (0..number(1).unwrap_or(0)).for_each(|_| game.advance()),
             "s" => {

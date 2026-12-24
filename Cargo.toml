@@ -37,6 +37,7 @@ jg-drivers = { path = "crates/jg-drivers" }
 jg-engine-bevy = { path = "crates/jg-engine-bevy" }
 jg-protocol = { path = "crates/jg-protocol" }
 jg-sandbox = { path = "crates/jg-sandbox" }
+jg-stage = { path = "crates/jg-stage" }
 jg-store = { path = "crates/jg-store" }
 libc = "0.2"
 notify = "9.0"

@@ -2,12 +2,13 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Window, div,
 };
 
-use crate::audio::Audio;
+use crate::audio::{Audio, AudioStatus};
 use crate::models::project::ProjectModel;
 use crate::models::{AppState, Connection, ErrorScreen};
 use crate::studio::StudioView;
@@ -19,6 +20,7 @@ use crate::views::director::{Bindings, Controls};
 use crate::views::first_run::FirstRunView;
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
+use crate::views::play::PlayView;
 use crate::views::rights::RightsView;
 use crate::views::settings::SettingsView;
 use crate::views::tasks::TasksView;
@@ -28,6 +30,8 @@ pub struct RootView {
     pub state: Entity<AppState>,
     pub audio: Audio,
     pub bindings: Bindings,
+    /// It stays while its project is open, so the game waits for the director.
+    play: Option<Entity<PlayView>>,
     studio: Option<Entity<StudioView>>,
     chat: Option<Entity<ChatView>>,
     tasks: Option<Entity<TasksView>>,
@@ -41,6 +45,7 @@ impl RootView {
             state,
             audio,
             bindings: std::rc::Rc::new(|_, _| Controls::default()),
+            play: None,
             studio: None,
             chat: None,
             tasks: None,
@@ -48,14 +53,26 @@ impl RootView {
         }
     }
 
-    fn screen(
+    /// Lets go of what `screen` does not show.
+    fn leave(
         &mut self,
         screen: Screen,
         project: &Entity<ProjectModel>,
-        controls: Controls,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) {
+        if self
+            .play
+            .as_ref()
+            .is_some_and(|play| play.read(cx).project != project.read(cx).id)
+        {
+            self.play = None;
+        }
+        if screen != Screen::Play
+            && let Some(play) = &self.play
+        {
+            play.clone().update(cx, |play, cx| play.pause(cx));
+        }
         if screen != Screen::Studio {
             // The studio decodes its frames only while it is shown.
             self.studio = None;
@@ -76,7 +93,36 @@ impl RootView {
             assets.update(cx, |assets, _| assets.release(window));
             self.audio.stop();
         }
+    }
+
+    fn screen(
+        &mut self,
+        screen: Screen,
+        project: &Entity<ProjectModel>,
+        controls: Controls,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.leave(screen, project, window, cx);
         match screen {
+            Screen::Play => {
+                let state = self.state.clone();
+                self.play
+                    .get_or_insert_with(|| {
+                        cx.new(|cx| {
+                            PlayView::new(
+                                state,
+                                project.read(cx).id.clone(),
+                                self.bindings.clone(),
+                                self.audio.status() == AudioStatus::Ready,
+                                window,
+                                cx,
+                            )
+                        })
+                    })
+                    .clone()
+                    .into_any_element()
+            }
             Screen::Studio => {
                 let state = self.state.clone();
                 self.studio
@@ -213,11 +259,13 @@ impl Render for RootView {
             main = main.child(banner(notice, &theme));
         }
         let content = self.screen(screen, &project, controls, window, cx);
-        root.child(Nav {
-            state: self.state.clone(),
-            current: screen,
-            needs_you,
-            title: title.into(),
+        root.when(screen != Screen::Play, |root| {
+            root.child(Nav {
+                state: self.state.clone(),
+                current: screen,
+                needs_you,
+                title: title.into(),
+            })
         })
         .child(main.child(div().flex_1().min_h_0().child(content)))
     }

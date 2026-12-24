@@ -1,0 +1,179 @@
+//! `StageModel` with the fake game of `jg-stage`, in the run sandbox where this computer has one.
+//! There is no window and no sound.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use jg_app::models::stage::{Problem, StageModel, Status};
+use jg_protocol::PlayBuild;
+use jg_stage::Phase;
+
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+
+fn fake_game() -> PathBuf {
+    let name = format!("examples/jg-fake-game{}", std::env::consts::EXE_SUFFIX);
+    Path::new(env!("CARGO_BIN_EXE_jamgoblin")).with_file_name(name)
+}
+
+fn ready(program: PathBuf) -> PlayBuild {
+    PlayBuild::Ready {
+        program,
+        denied: Vec::new(),
+        run: None,
+    }
+}
+
+/// The game runs on real threads, so the test waits for real time.
+fn wait(
+    cx: &mut TestAppContext,
+    stage: &Entity<StageModel>,
+    what: &str,
+    done: impl Fn(&StageModel) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        cx.run_until_parked();
+        if cx.update(|cx| done(stage.read(cx))) {
+            return;
+        }
+        let status = cx.update(|cx| stage.read(cx).status().clone());
+        let stopped = matches!(status, Status::Stopped(..));
+        let in_time = start.elapsed() < Duration::from_secs(20);
+        assert!(!stopped && in_time, "{what}: {status:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Plays frames until the run has this many steps.
+fn play_to(cx: &mut TestAppContext, stage: &Entity<StageModel>, now: &mut Instant, step: u32) {
+    while cx.update(|cx| stage.read(cx).step()) < step {
+        *now += FRAME;
+        let before = cx.update(|cx| stage.read(cx).picture().map(|picture| picture.id));
+        stage.update(cx, |stage, _| stage.tick(*now));
+        wait(cx, stage, "a picture", |stage| {
+            stage.picture().map(|picture| picture.id) != before
+        });
+    }
+}
+
+/// False where the sandbox does not work: then no game can start.
+fn can_play() -> bool {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let status = runtime.block_on(jg_sandbox::check());
+    let works = matches!(
+        status,
+        jg_sandbox::Status::Ready | jg_sandbox::Status::NotSandboxed
+    );
+    assert!(
+        works || std::env::var_os("JG_SANDBOX_REQUIRED").is_none(),
+        "{status:?}"
+    );
+    works
+}
+
+#[gpui_kit::test]
+fn the_director_plays_jumps_back_and_plays_on(cx: &mut TestAppContext) {
+    if !can_play() {
+        return;
+    }
+    cx.executor().allow_parking();
+    let build = ready(fake_game());
+    let stage = cx.new(|_| StageModel::new(false));
+    assert!(stage.update(cx, |stage, cx| stage.begin(Some(&build), cx)));
+    wait(cx, &stage, "the title", |stage| {
+        *stage.status() == Status::Playing
+    });
+    cx.update(|cx| {
+        let stage = stage.read(cx);
+        assert_eq!((stage.step(), stage.length()), (0, 0), "no run yet");
+        assert!(!stage.newer(Some(&build)));
+        assert!(stage.newer(Some(&ready(PathBuf::from("/other/game")))));
+    });
+
+    // A touch on the title starts a run. A finger that did not go down does nothing.
+    let mut now = Instant::now();
+    stage.update(cx, |stage, _| {
+        stage.touch(Phase::Move, Some((9, 9)));
+        assert_eq!(stage.finger(), None);
+        stage.touch(Phase::Down, Some((100, 200)));
+        stage.touch(Phase::Up, None);
+    });
+    play_to(cx, &stage, &mut now, 60);
+
+    stage.update(cx, StageModel::pause);
+    let old = cx.update(|cx| stage.read(cx).picture().unwrap().id);
+    stage.update(cx, |stage, _| stage.tick(now + FRAME * 9));
+    cx.run_until_parked();
+    cx.update(|cx| assert_eq!(stage.read(cx).picture().unwrap().id, old, "it stands still"));
+
+    // The bar shows a small picture at once, and the game goes there when the director lets go.
+    stage.update(cx, |stage, cx| stage.hold(21, cx));
+    cx.update(|cx| {
+        let stage = stage.read(cx);
+        assert_eq!((stage.step(), stage.length()), (21, 60));
+        assert_eq!(stage.picture().unwrap().size(0).width.0, 130);
+    });
+    stage.update(cx, StageModel::let_go);
+    wait(cx, &stage, "step 21", |stage| {
+        *stage.status() == Status::Paused
+    });
+    cx.update(|cx| {
+        let stage = stage.read(cx);
+        assert_eq!((stage.step(), stage.length()), (21, 60));
+        assert_eq!(stage.picture().unwrap().size(0).width.0, 780);
+    });
+
+    // The old touches play again until the director touches the game.
+    stage.update(cx, StageModel::play);
+    now = Instant::now();
+    play_to(cx, &stage, &mut now, 30);
+    cx.update(|cx| assert_eq!(stage.read(cx).length(), 60));
+    stage.update(cx, |stage, _| {
+        stage.touch(Phase::Down, Some((300, 300)));
+    });
+    cx.update(|cx| assert_eq!(stage.read(cx).length(), stage.read(cx).step()));
+
+    // Nobody draws the window, so the game waits.
+    std::thread::sleep(Duration::from_millis(600));
+    cx.executor().advance_clock(Duration::from_millis(600));
+    wait(cx, &stage, "a pause", |stage| {
+        *stage.status() == Status::Paused
+    });
+}
+
+#[gpui_kit::test]
+fn the_stage_says_why_there_is_no_game(cx: &mut TestAppContext) {
+    if !can_play() {
+        return;
+    }
+    cx.executor().allow_parking();
+    let stage = cx.new(|_| StageModel::new(false));
+    assert!(!stage.update(cx, |stage, cx| stage.begin(None, cx)));
+    let status = |cx: &mut TestAppContext| cx.update(|cx| stage.read(cx).status().clone());
+    assert_eq!(status(cx), Status::Building);
+    let failed = PlayBuild::Failed {
+        reason: "no cargo".to_owned(),
+    };
+    stage.update(cx, |stage, cx| stage.on_build(Some(&failed), cx));
+    let no_build = Status::Stopped(Problem::NoBuild, "no cargo".to_owned());
+    assert_eq!(status(cx), no_build);
+
+    // Only a game that the director waits for starts by itself.
+    let build = ready(fake_game().with_file_name("no-game"));
+    stage.update(cx, |stage, cx| stage.on_build(Some(&build), cx));
+    assert_eq!(status(cx), no_build);
+    stage.update(cx, |stage, cx| {
+        stage.begin(None, cx);
+        stage.on_build(Some(&build), cx);
+    });
+    wait(cx, &stage, "an end", |stage| {
+        matches!(
+            stage.status(),
+            Status::Stopped(Problem::NotStarted | Problem::Crashed, _)
+        )
+    });
+}

@@ -1,0 +1,564 @@
+//! The game on the stage: its process, the take of the run in play, and the pictures for the bar.
+//! The game moves only when [`StageModel::tick`] asks it for a step.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::{Context, RenderImage, Task};
+use image::{Frame, RgbaImage};
+use jg_protocol::PlayBuild;
+use jg_protocol::jg_domain::common::RunId;
+use jg_stage::{End, Event, Game, Launch, Phase, Picture, Take};
+
+/// The steps of a game in one second.
+pub const STEPS: u32 = 60;
+/// The picture of an upright game, two pixels for each point of a phone. The size never follows the
+/// window: a take needs the size it was made with.
+const PHONE: (u32, u32) = (780, 1688);
+const SMALL_PHONE: (u32, u32) = (750, 1334);
+/// The most steps between two pictures. A slower computer plays the game slower.
+const MAX_STEPS: f64 = 6.;
+/// With no frame for this long, nobody sees the window.
+const UNSEEN: Duration = Duration::from_millis(500);
+/// The bar keeps a small picture of every sixth step. With more than `BAR_MAX` of them, it keeps
+/// every second one.
+const BAR_GAP: u32 = 6;
+const BAR_MAX: usize = 300;
+/// A picture of the bar has one of this many pixels, in each direction.
+const BAR_SCALE: u32 = 6;
+
+/// A program of the game, from `PlayBuild::Ready`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub program: PathBuf,
+    pub denied: Vec<PathBuf>,
+    /// The run whose work is the newest in it.
+    pub run: Option<RunId>,
+}
+
+impl Version {
+    fn of(build: Option<&PlayBuild>) -> Option<Self> {
+        match build {
+            Some(PlayBuild::Ready {
+                program,
+                denied,
+                run,
+            }) => Some(Self {
+                program: program.clone(),
+                denied: denied.clone(),
+                run: run.clone(),
+            }),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// No game runs.
+    Off,
+    /// The director pressed Play, and there is no program yet.
+    Building,
+    /// The first picture comes soon.
+    Starting,
+    Playing,
+    Paused,
+    /// With the end of the log, or the service's reason.
+    Stopped(Problem, String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    NoBuild,
+    NotStarted,
+    Crashed,
+    Hung,
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each one is a fact of its own"
+)]
+pub struct StageModel {
+    status: Status,
+    version: Option<Version>,
+    game: Option<Game>,
+    /// Reads what the game sends. A new game replaces it, so an old one is never heard.
+    events: Task<()>,
+    /// Pauses the game when nobody sees it.
+    watch: Task<()>,
+    picture: Option<Arc<RenderImage>>,
+    /// What to do with the first picture: play on, or stand still.
+    plays_on: bool,
+    /// A picture is on its way.
+    waits: bool,
+    /// The steps asked since `from`.
+    from: Instant,
+    asked: u32,
+    ticked: Instant,
+    /// The run in play: its number, its step, and its last step that the bar knows.
+    run: u32,
+    step: u32,
+    length: u32,
+    /// The take that plays again after a jump, until the director touches the game.
+    replay: Option<Take>,
+    bar: Vec<(u32, Arc<RenderImage>)>,
+    bar_gap: u32,
+    /// Where the director holds the bar.
+    held: Option<u32>,
+    finger: Option<(u32, u32)>,
+    /// The finger went down after the last step.
+    fresh: bool,
+    /// A fast finger went up again before a step. It goes up after the next step, because the game
+    /// sees nothing between two steps.
+    lifts: Option<(u32, u32)>,
+    small: bool,
+    sound: bool,
+}
+
+impl StageModel {
+    pub fn new(sound: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            status: Status::Off,
+            version: None,
+            game: None,
+            events: Task::ready(()),
+            watch: Task::ready(()),
+            picture: None,
+            plays_on: true,
+            waits: false,
+            from: now,
+            asked: 0,
+            ticked: now,
+            run: 0,
+            step: 0,
+            length: 0,
+            replay: None,
+            bar: Vec::new(),
+            bar_gap: BAR_GAP,
+            held: None,
+            finger: None,
+            fresh: false,
+            lifts: None,
+            small: false,
+            sound,
+        }
+    }
+
+    pub fn status(&self) -> &Status {
+        &self.status
+    }
+
+    /// The program on the stage.
+    pub fn version(&self) -> Option<&Version> {
+        self.version.as_ref()
+    }
+
+    /// The last picture, or the one where the director holds the bar.
+    pub fn picture(&self) -> Option<&Arc<RenderImage>> {
+        self.held
+            .and_then(|step| self.near(step))
+            .or(self.picture.as_ref())
+    }
+
+    /// Where the bar stands, in steps of the run. 0 outside a run.
+    pub fn step(&self) -> u32 {
+        self.held.unwrap_or(self.step)
+    }
+
+    pub fn length(&self) -> u32 {
+        self.length
+    }
+
+    /// The finger on the picture, in its pixels.
+    pub fn finger(&self) -> Option<(u32, u32)> {
+        self.finger
+    }
+
+    pub fn is_small(&self) -> bool {
+        self.small
+    }
+
+    pub fn size(&self) -> (u32, u32) {
+        if self.small { SMALL_PHONE } else { PHONE }
+    }
+
+    /// A newer program than the one on the stage.
+    pub fn newer(&self, build: Option<&PlayBuild>) -> bool {
+        self.game.is_some()
+            && Version::of(build)
+                .is_some_and(|new| self.version.as_ref().map(|v| &v.program) != Some(&new.program))
+    }
+
+    /// Starts the game from its title. Returns false when there is no program: then the caller asks
+    /// the service, and [`Self::on_build`] starts it.
+    pub fn begin(&mut self, build: Option<&PlayBuild>, cx: &mut Context<Self>) -> bool {
+        let Some(version) = Version::of(build) else {
+            self.stop();
+            self.status = Status::Building;
+            cx.notify();
+            return false;
+        };
+        self.start(version, None, cx);
+        true
+    }
+
+    /// The service has news about the program that the director waits for.
+    pub fn on_build(&mut self, build: Option<&PlayBuild>, cx: &mut Context<Self>) {
+        if self.status != Status::Building {
+            return;
+        }
+        match build {
+            Some(PlayBuild::Failed { reason }) => self.no_build(reason.clone(), cx),
+            Some(PlayBuild::Ready { .. }) => {
+                self.begin(build, cx);
+            }
+            Some(PlayBuild::Building { .. }) | None => {}
+        }
+    }
+
+    pub fn no_build(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.stop();
+        self.status = Status::Stopped(Problem::NoBuild, reason);
+        cx.notify();
+    }
+
+    /// The same program again, from its title.
+    pub fn from_the_start(&mut self, cx: &mut Context<Self>) {
+        if let Some(version) = self.version.clone() {
+            self.start(version, None, cx);
+        }
+    }
+
+    pub fn set_small(&mut self, small: bool, cx: &mut Context<Self>) {
+        self.small = small;
+        if self.game.is_some() {
+            self.from_the_start(cx);
+        }
+        cx.notify();
+    }
+
+    /// Ends the game.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.stop();
+        self.status = Status::Off;
+        cx.notify();
+    }
+
+    fn stop(&mut self) {
+        self.game = None;
+        self.events = Task::ready(());
+        self.watch = Task::ready(());
+        self.waits = false;
+        self.finger = None;
+        self.fresh = false;
+        self.lifts = None;
+        self.held = None;
+    }
+
+    /// Starts a program, at its title or at a step of a take.
+    fn start(&mut self, version: Version, place: Option<(Take, u32)>, cx: &mut Context<Self>) {
+        self.stop();
+        let (size, seed) = match &place {
+            Some((take, _)) => (take.size, take.seed),
+            None => (self.size(), new_seed()),
+        };
+        let (game, mut events) = Game::start(Launch {
+            program: version.program.clone(),
+            size,
+            seed,
+            denied: version.denied.clone(),
+            env: Vec::new(),
+        });
+        self.plays_on = place.is_none();
+        self.replay = None;
+        if let Some((take, step)) = place {
+            // `replay` goes to the first run of the new process.
+            self.run = 1;
+            self.step = step;
+            game.replay(take.clone());
+            game.skip(step - 1);
+            self.replay = Some(take);
+        } else {
+            self.run = 0;
+            self.clear_bar();
+        }
+        if self.sound {
+            game.sound(true);
+        }
+        game.step();
+        self.waits = true;
+        self.events = cx.spawn(async move |this, cx| {
+            while let Some(event) = events.recv().await {
+                if this
+                    .update(cx, |this, cx| this.on_event(event, cx))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        self.game = Some(game);
+        self.version = Some(version);
+        self.status = Status::Starting;
+        cx.notify();
+    }
+
+    fn clear_bar(&mut self) {
+        self.step = 0;
+        self.length = 0;
+        self.bar.clear();
+        self.bar_gap = BAR_GAP;
+    }
+
+    fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
+        match event {
+            Event::Picture(picture) => {
+                self.waits = false;
+                self.show(picture);
+                if self.status == Status::Starting {
+                    self.status = Status::Paused;
+                    if self.plays_on {
+                        self.play(cx);
+                    } else if let Some(game) = &self.game {
+                        game.pause();
+                    }
+                }
+            }
+            Event::State(_) => {}
+            Event::Ended(end) => {
+                self.stop();
+                self.status = match end {
+                    End::Closed => Status::Off,
+                    End::NotStarted { reason } => Status::Stopped(Problem::NotStarted, reason),
+                    End::Crashed { log } => Status::Stopped(Problem::Crashed, log),
+                    End::Hung { log } => Status::Stopped(Problem::Hung, log),
+                };
+            }
+        }
+        cx.notify();
+    }
+
+    fn show(&mut self, picture: Picture) {
+        if picture.run_step == 0 {
+            self.clear_bar();
+        } else {
+            if picture.run != self.run {
+                self.run = picture.run;
+                self.clear_bar();
+                self.replay = None;
+            }
+            self.step = picture.run_step;
+            self.length = self.length.max(self.step);
+            let due = self
+                .bar
+                .last()
+                .is_none_or(|(last, _)| self.step >= last + self.bar_gap);
+            if due {
+                self.bar
+                    .extend(small(&picture).map(|small| (self.step, small)));
+            }
+            if self.bar.len() > BAR_MAX {
+                self.bar_gap *= 2;
+                let mut index = 0;
+                self.bar.retain(|_| {
+                    index += 1;
+                    index % 2 == 1
+                });
+            }
+        }
+        let (width, height) = picture.size;
+        if let Some(image) = image(width, height, picture.pixels) {
+            self.picture = Some(image);
+        }
+    }
+
+    /// The bar's picture at or before a step.
+    fn near(&self, step: u32) -> Option<&Arc<RenderImage>> {
+        let after = self.bar.partition_point(|(at, _)| *at <= step);
+        self.bar
+            .get(after.saturating_sub(1))
+            .map(|(_, image)| image)
+    }
+
+    pub fn pause(&mut self, cx: &mut Context<Self>) {
+        if self.status == Status::Playing {
+            self.touch(Phase::Up, None);
+            if let Some(game) = &self.game {
+                game.pause();
+            }
+            self.status = Status::Paused;
+            cx.notify();
+        }
+    }
+
+    /// Plays on after a pause.
+    pub fn play(&mut self, cx: &mut Context<Self>) {
+        if self.status != Status::Paused {
+            return;
+        }
+        self.status = Status::Playing;
+        self.held = None;
+        self.from = Instant::now();
+        self.ticked = self.from;
+        self.asked = 0;
+        self.watch = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(UNSEEN).await;
+                let plays = this.update(cx, |this, cx| {
+                    if this.ticked.elapsed() > UNSEEN {
+                        this.pause(cx);
+                    }
+                    this.status == Status::Playing
+                });
+                if !plays.unwrap_or(false) {
+                    break;
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    /// The window draws a frame: asks for the steps that are due.
+    pub fn tick(&mut self, now: Instant) {
+        let Some(game) = self
+            .game
+            .as_ref()
+            .filter(|_| self.status == Status::Playing)
+        else {
+            return;
+        };
+        self.ticked = now;
+        if self.waits {
+            return;
+        }
+        let steps = now.saturating_duration_since(self.from).as_secs_f64() * f64::from(STEPS);
+        // Rounded, so a frame that is a little early or late still gets its one step.
+        let mut due = (steps - f64::from(self.asked)).round();
+        if due < 1. {
+            return;
+        }
+        if due > MAX_STEPS {
+            due = MAX_STEPS;
+            self.from = now;
+            self.asked = 0;
+        } else {
+            self.asked += whole(due);
+        }
+        if due > 1. {
+            game.skip(whole(due) - 1);
+        }
+        game.step();
+        self.waits = true;
+        self.fresh = false;
+        if let Some((x, y)) = self.lifts.take() {
+            game.touch(Phase::Up, x, y);
+        }
+    }
+
+    /// The finger goes down or moves, `at` pixels of the picture, or goes up. From here the
+    /// director plays, and what came after in the bar is gone.
+    pub fn touch(&mut self, phase: Phase, at: Option<(u32, u32)>) {
+        let Some(game) = self
+            .game
+            .as_ref()
+            .filter(|_| self.status == Status::Playing)
+        else {
+            return;
+        };
+        if phase != Phase::Down && self.finger.is_none() {
+            return;
+        }
+        let Some((x, y)) = at.or(self.finger) else {
+            return;
+        };
+        if phase == Phase::Down {
+            if let Some((x, y)) = self.lifts.take() {
+                game.touch(Phase::Up, x, y);
+            }
+            self.fresh = true;
+        }
+        if phase == Phase::Up && self.fresh {
+            self.lifts = Some((x, y));
+        } else {
+            game.touch(phase, x, y);
+        }
+        self.finger = (phase != Phase::Up).then_some((x, y));
+        if self.replay.take().is_some() {
+            self.length = self.step;
+            self.bar.retain(|(at, _)| *at <= self.step);
+        }
+    }
+
+    /// The director takes the bar to a step of the run. The game waits.
+    pub fn hold(&mut self, step: u32, cx: &mut Context<Self>) {
+        if self.length == 0 || !matches!(self.status, Status::Playing | Status::Paused) {
+            return;
+        }
+        self.pause(cx);
+        self.held = Some(step.clamp(1, self.length));
+        cx.notify();
+    }
+
+    /// The director lets the bar go. A new process plays the touches again up to that step, with no
+    /// pictures, and waits there.
+    pub fn let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(step) = self.held.take() else {
+            return;
+        };
+        let take = self
+            .replay
+            .clone()
+            .or_else(|| self.game.as_ref().and_then(Game::take));
+        let (Some(take), Some(version)) = (take, self.version.clone()) else {
+            return;
+        };
+        if step == self.step {
+            cx.notify();
+            return;
+        }
+        if let Some(near) = self.near(step).cloned() {
+            self.picture = Some(near);
+        }
+        self.start(version, Some((take, step)), cx);
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "from 1 to MAX_STEPS"
+)]
+fn whole(steps: f64) -> u32 {
+    steps as u32
+}
+
+/// Each start is another game. The take keeps the seed.
+fn new_seed() -> u64 {
+    let mut bytes = [0; 4];
+    // With no random numbers, every start is the same game.
+    let _ = getrandom::fill(&mut bytes);
+    u64::from(u32::from_le_bytes(bytes))
+}
+
+/// GPUI's pictures are BGRA too.
+fn image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
+    let pixels = RgbaImage::from_raw(width, height, bgra)?;
+    Some(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
+}
+
+fn small(picture: &Picture) -> Option<Arc<RenderImage>> {
+    let (width, height) = (picture.size.0 / BAR_SCALE, picture.size.1 / BAR_SCALE);
+    let row = picture.size.0 as usize * 4;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height as usize {
+        let line = picture.pixels.get(y * BAR_SCALE as usize * row..)?;
+        for x in 0..width as usize {
+            let at = x * BAR_SCALE as usize * 4;
+            pixels.extend_from_slice(line.get(at..at + 4)?);
+        }
+    }
+    image(width, height, pixels)
+}

@@ -4033,6 +4033,8 @@ dependencies = [
  "interprocess",
  "jg-clip",
  "jg-protocol",
+ "jg-sandbox",
+ "jg-stage",
  "jg-store",
  "percent-encoding",
  "rodio",

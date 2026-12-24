@@ -433,13 +433,18 @@ fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
     }
 }
 
-fn request_card(run: &RunSummary, controls: &Controls, theme: &Theme) -> AnyElement {
-    let ask = run.ask.as_ref().expect("open request");
-    let (kind, scope) = match ask.kind {
+/// What a goblin asks for, and what an "Allow once" gives it.
+pub fn ask_words(kind: AskKind) -> (&'static str, &'static str) {
+    match kind {
         AskKind::WriteAccess => (words::WRITE_ACCESS, words::ACCESS_SCOPE),
         AskKind::NewDependencies => (words::NEW_DEPENDENCIES, words::MERGE_SCOPE),
         AskKind::DeletedFiles => (words::DELETED_FILES, words::MERGE_SCOPE),
-    };
+    }
+}
+
+fn request_card(run: &RunSummary, controls: &Controls, theme: &Theme) -> AnyElement {
+    let ask = run.ask.as_ref().expect("open request");
+    let (kind, scope) = ask_words(ask.kind);
     let id = ids::request(&run.run);
     let button = |suffix: &str, label: &'static str, answer| {
         let submit = controls.answer.clone();

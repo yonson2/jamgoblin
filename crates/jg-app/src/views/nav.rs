@@ -31,6 +31,7 @@ pub struct Nav {
 
 fn icon(screen: Screen) -> IconName {
     match screen {
+        Screen::Play => IconName::Play,
         Screen::Studio | Screen::Department(_) => IconName::House,
         Screen::Chat => IconName::MessageSquare,
         Screen::NeedsYou => IconName::Inbox,
@@ -95,6 +96,7 @@ impl RenderOnce for Nav {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let mut list = div().flex_1().min_h(px(284.)).flex().flex_col().gap_1();
+        list = list.child(self.entry(Screen::Play, cx));
         for screen in Screen::NAV {
             if screen != Screen::Settings {
                 list = list.child(self.entry(screen, cx));

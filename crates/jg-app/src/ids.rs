@@ -120,3 +120,21 @@ pub fn option(id: DecisionId, index: usize) -> String {
 pub fn request(run: &RunId) -> String {
     format!("request-{run}")
 }
+
+// The Play screen.
+pub const STAGE: &str = "stage";
+pub const STAGE_START: &str = "stage-start";
+pub const STAGE_PLAY: &str = "stage-play";
+pub const STAGE_BAR: &str = "stage-bar";
+pub const STAGE_AGAIN: &str = "stage-again";
+pub const STAGE_TOUCHES: &str = "stage-touches";
+pub const STAGE_SMALL: &str = "stage-small";
+pub const STAGE_WEB: &str = "stage-web";
+pub const STAGE_MESSAGE: &str = "stage-message";
+pub const TRY_IT: &str = "try-it";
+pub const PEC_WORKS: &str = "pec-works";
+pub const SHOW_ME: &str = "show-me";
+
+pub fn version(index: usize) -> String {
+    format!("version-{index}")
+}

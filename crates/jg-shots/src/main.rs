@@ -185,7 +185,9 @@ fn project_screens() -> Vec<(String, Vec<String>)> {
             ],
         )
     });
-    nav.chain(departments).collect()
+    // The last one: it has no sidebar.
+    let play = ("play".to_owned(), vec!["click id:nav-play".to_owned()]);
+    nav.chain(departments).chain([play]).collect()
 }
 
 struct Driver {

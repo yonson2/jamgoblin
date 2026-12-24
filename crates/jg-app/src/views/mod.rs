@@ -8,10 +8,13 @@ pub mod first_run;
 pub mod kit;
 pub mod nav;
 pub mod needs_you;
+pub mod notes;
 pub mod parts;
+pub mod play;
 pub mod rights;
 pub mod root;
 pub mod settings;
+pub mod stage;
 pub mod tasks;
 
 use jg_protocol::jg_domain::task::Department;
@@ -20,6 +23,8 @@ use crate::words;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Screen {
+    /// The whole window, with no sidebar.
+    Play,
     #[default]
     Studio,
     Chat,
@@ -46,6 +51,7 @@ impl Screen {
     /// The screen id of design file 46.
     pub fn id(self) -> String {
         match self {
+            Self::Play => "play".into(),
             Self::Studio => "studio".into(),
             Self::Chat => "chat".into(),
             Self::NeedsYou => "needs-you".into(),
@@ -59,6 +65,7 @@ impl Screen {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Play => words::PLAY,
             Self::Studio => words::STUDIO,
             Self::Chat => words::CHAT,
             Self::NeedsYou => words::NEEDS_YOU_SCREEN,
