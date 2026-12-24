@@ -16,6 +16,7 @@ use crate::models::project::short_title;
 use crate::models::shelf::Game;
 use crate::theme::{FONT, Look};
 use crate::views::Screen;
+use crate::views::kit::motion::{Glide, enter, fade, part};
 use crate::views::kit::{
     Ink, InkButton, Pose, Voice, crew, crew_at_work, game_jar, game_look, game_name, shelf, tag,
     title, wall_paper,
@@ -25,6 +26,7 @@ use crate::words;
 const SIDE: f32 = 62.;
 const GAP: f32 = 26.;
 const PLANK: f32 = 58.;
+const LIGHTS: f32 = if cfg!(target_os = "macos") { 18. } else { 0. };
 const FLOOR: f32 = 62.;
 /// How often a goblin moves.
 const BEAT: Duration = Duration::from_millis(310);
@@ -238,7 +240,12 @@ impl Render for ShelfView {
             .iter()
             .zip(&news)
             .enumerate()
-            .map(|(index, (game, news))| self.jar(index, game, *news, &sizes, &look))
+            .map(|(index, (game, news))| {
+                let id = SharedString::from(game.path.display().to_string());
+                let order = u8::try_from(index.min(8)).unwrap_or(0);
+                let jar = self.jar(index, game, *news, &sizes, &look);
+                Glide::new(id.clone(), enter(id, order, jar))
+            })
             .collect::<Vec<_>>();
         // They stand in front of the shelf, each one under its game.
         let step = sizes.jar + GAP;
@@ -246,20 +253,22 @@ impl Render for ShelfView {
             let (who, what) = game.glance.works_on.clone()?;
             let place = u16::try_from(index).ok()?;
             let left = SIDE + 44. + f32::from(place) * step;
-            (left + step < wide).then(|| {
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .bottom(px(FLOOR - 14.))
-                    .flex()
-                    .items_end()
-                    .child(crew_at_work(who, sizes.goblin, false, ms))
-                    .child(
-                        tag(short_title(who, &what), Voice::Goblin, Some(16.), &look)
-                            .mb(px(sizes.goblin * 0.55))
-                            .max_w(px(step - 100.)),
-                    )
-            })
+            (left + step < wide)
+                .then(|| {
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .bottom(px(FLOOR - 14.))
+                        .flex()
+                        .items_end()
+                        .child(crew_at_work(who, sizes.goblin, false, ms))
+                        .child(
+                            tag(short_title(who, &what), Voice::Goblin, Some(16.), &look)
+                                .mb(px(sizes.goblin * 0.55))
+                                .max_w(px(step - 100.)),
+                        )
+                })
+                .map(|goblin| fade(("goblin", index), 4, goblin))
         });
         let count = u16::try_from(games.len()).unwrap_or(u16::MAX);
         // Pec sits on the plank, with the legs in front of it.
@@ -307,8 +316,9 @@ impl Render for ShelfView {
                     .absolute()
                     .left(px(SIDE + 10.))
                     .right(px(112.))
-                    .top(px(sizes.title * 0.8))
-                    .child(head),
+                    // Under the buttons of the window.
+                    .top(px(sizes.title * 0.8 + LIGHTS))
+                    .child(part(0, head, cx)),
             )
             .child(
                 div()
@@ -324,7 +334,10 @@ impl Render for ShelfView {
                     .overflow_x_scroll()
                     .pt(px(8.))
                     .children(jars)
-                    .child(self.new_jar(&sizes, &look)),
+                    .child(Glide::new(
+                        "new",
+                        enter("new", 2, self.new_jar(&sizes, &look)),
+                    )),
             )
             .when(room, |wall| {
                 wall.child(

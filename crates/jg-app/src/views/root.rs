@@ -1,11 +1,14 @@
 //! The window root: the current screen, the notice and the error screens.
 
+use std::time::Duration;
+
+use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, px,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, Render, Role,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
 };
 
 use crate::audio::{Audio, AudioStatus};
@@ -15,12 +18,30 @@ use crate::theme::{FONT, Look};
 use crate::views::Screen;
 use crate::views::director::{Bindings, Controls};
 use crate::views::game_parts::PartsView;
-use crate::views::kit::{Ink, InkButton, Pose, card, crew, face, room};
+use crate::views::kit::motion::{self, Instant, Scene};
+use crate::views::kit::{Ink, InkButton, Pose, TOP_BAR, card, crew, face, room};
 use crate::views::new_game::NewGameView;
 use crate::views::play::PlayView;
 use crate::views::settings::SettingsView;
 use crate::views::shelf::ShelfView;
 use crate::{ids, words};
+
+/// The old screen stays this long while the next game opens.
+const HOLD: Duration = Duration::from_millis(700);
+
+/// What the window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// Pec, until the game opens.
+    Waits,
+    At(Screen),
+}
+
+impl Place {
+    fn has_bar(self) -> bool {
+        matches!(self, Self::At(Screen::Play | Screen::Parts))
+    }
+}
 
 pub struct RootView {
     pub state: Entity<AppState>,
@@ -32,6 +53,15 @@ pub struct RootView {
     play: Option<Entity<PlayView>>,
     parts: Option<Entity<PartsView>>,
     settings: Option<Entity<SettingsView>>,
+    /// It is the screen from before until that screen is gone.
+    place: Option<Place>,
+    waits: Option<Instant>,
+    /// The last notice. It stays until the paper is gone.
+    said: Option<(String, bool)>,
+    /// Less movement, as the settings said at the last render.
+    still: Option<bool>,
+    /// The director took the window by its bar.
+    drags: bool,
 }
 
 impl RootView {
@@ -46,7 +76,98 @@ impl RootView {
             play: None,
             parts: None,
             settings: None,
+            place: None,
+            waits: None,
+            said: None,
+            still: None,
+            drags: false,
         }
+    }
+
+    /// Everything moves as the settings and the computer say. With a pinned clock nothing moves.
+    fn set_movement(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let still = state.settings.reduce_motion || state.clock.is_pinned();
+        if self.still.replace(still) != Some(still) {
+            let preference = if still {
+                ReduceMotionPreference::Reduce
+            } else {
+                ReduceMotionPreference::System
+            };
+            set_reduce_motion_preference(preference, cx);
+        }
+    }
+
+    /// Goes to `to`: first the old screen goes, then the new one comes.
+    fn turn(&mut self, to: Place, window: &Window, cx: &mut Context<Self>) -> Place {
+        let still = cx.reduce_motion();
+        let Some(here) = self.place.filter(|_| !still) else {
+            if self.place != Some(to) {
+                self.place = Some(to);
+                Scene::come(false, cx);
+            }
+            return to;
+        };
+        if to != Place::Waits || here == Place::Waits {
+            self.waits = None;
+        } else {
+            let now = cx.background_executor().now();
+            let waits = *self.waits.get_or_insert(now);
+            if now.saturating_duration_since(waits) < HOLD {
+                window.request_animation_frame();
+                return here;
+            }
+        }
+        let keeps_bar = here.has_bar() && to.has_bar();
+        let scene = *cx.global::<Scene>();
+        if here == to {
+            if scene.is_leaving() {
+                Scene::come(keeps_bar, cx);
+            }
+        } else if !scene.is_leaving() {
+            Scene::leave(keeps_bar, cx);
+        } else if scene.is_over(cx) {
+            self.place = Some(to);
+            Scene::come(keeps_bar, cx);
+        }
+        if !cx.global::<Scene>().is_over(cx) {
+            window.request_animation_frame();
+        }
+        self.place.unwrap_or(to)
+    }
+
+    /// On macOS the bar of a screen is the title bar.
+    fn title_bar(cx: &Context<Self>) -> Div {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(px(TOP_BAR))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|view, event: &MouseDownEvent, window, _| {
+                    // A button took the click.
+                    if window.default_prevented() {
+                        return;
+                    }
+                    if event.click_count == 2 {
+                        window.titlebar_double_click();
+                    } else {
+                        view.drags = true;
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, _, _, _| view.drags = false),
+            )
+            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, window, _| {
+                let held = event.pressed_button == Some(MouseButton::Left);
+                if std::mem::take(&mut view.drags) && held {
+                    window.start_window_move();
+                }
+            }))
     }
 
     /// Lets go of what `screen` does not show.
@@ -124,12 +245,7 @@ impl RootView {
 
 impl RootView {
     /// The screens that need no open game.
-    fn home(
-        &mut self,
-        screen: Screen,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    fn home(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if screen != Screen::Shelf {
             self.shelf = None;
         }
@@ -144,34 +260,38 @@ impl RootView {
             Screen::Shelf => {
                 let view = &mut self.shelf;
                 let view = view.get_or_insert_with(|| cx.new(|cx| ShelfView::new(state, cx)));
-                Some(view.clone().into_any_element())
+                view.clone().into_any_element()
             }
             Screen::NewGame => {
                 let view = &mut self.new_game;
                 let view =
                     view.get_or_insert_with(|| cx.new(|cx| NewGameView::new(state, window, cx)));
-                Some(view.clone().into_any_element())
+                view.clone().into_any_element()
             }
             Screen::Settings => {
                 let view = &mut self.settings;
                 let view = view.get_or_insert_with(|| cx.new(|cx| SettingsView::new(state, cx)));
-                Some(view.clone().into_any_element())
+                view.clone().into_any_element()
             }
-            _ => None,
+            Screen::Play | Screen::Parts => unreachable!("they need a game"),
         }
     }
 }
 
 impl RootView {
     /// What the app says over any screen, on a card that hides nothing important.
-    fn notice(&self, look: &Look, cx: &Context<Self>) -> Option<Div> {
+    fn notice(&mut self, look: &Look, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let state = self.state.read(cx);
-        let lost = state.connection == Connection::Reconnecting;
-        let text = if lost {
-            words::RECONNECTING.to_owned()
+        let says = if state.connection == Connection::Reconnecting {
+            Some((words::RECONNECTING.to_owned(), true))
         } else {
-            state.notice.clone()?
+            state.notice.clone().map(|notice| (notice, false))
         };
+        let here = motion::presence("notice", says.is_some(), window, cx)?;
+        if says.is_some() {
+            self.said = says;
+        }
+        let (text, lost) = self.said.clone()?;
         let close = InkButton::new(ids::NOTICE_CLOSE, words::CLOSE)
             .icon_only(Ink::Close)
             .quiet()
@@ -208,7 +328,12 @@ impl RootView {
             .child(words)
             .when(!lost, |paper| paper.child(close));
         // Under the buttons of the top bar.
-        let place = div().absolute().top(px(70.)).left_0().right_0();
+        let place = div()
+            .absolute()
+            .top(px(TOP_BAR - 24. * (1. - here)))
+            .left_0()
+            .right_0()
+            .opacity(here);
         Some(place.flex().justify_center().px(px(24.)).child(paper))
     }
 }
@@ -232,6 +357,7 @@ fn alone(text: &'static str, pose: Pose, look: &Look) -> Div {
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.set_movement(cx);
         let theme = cx.theme().clone();
         let look = Look::of(cx);
         let root = div()
@@ -239,8 +365,11 @@ impl Render for RootView {
             .size_full()
             .flex()
             .text_sm()
-            .bg(theme.background)
-            .text_color(theme.foreground);
+            .bg(look.wall)
+            .text_color(theme.foreground)
+            .when(cfg!(target_os = "macos"), |root| {
+                root.child(Self::title_bar(cx))
+            });
         let state = self.state.read(cx);
         if let Some(error) = state.error {
             return root.child(match error {
@@ -248,22 +377,36 @@ impl Render for RootView {
                 ErrorScreen::NewerFormat => alone(words::NEWER_FORMAT, Pose::PecStuck, &look),
             });
         }
-        let screen = state.screen;
         let project = state.game().cloned();
-        let notice = self.notice(&look, cx);
-        if let Some(home) = self.home(screen, window, cx) {
-            if let Some(play) = &self.play {
-                play.clone().update(cx, |play, cx| play.pause(cx));
-            }
-            self.leave_parts(screen, window, cx);
-            return root.child(div().size_full().child(home)).children(notice);
-        }
-        let Some(project) = project else {
-            let waits = alone(words::CONNECTING, Pose::PecSit, &look);
-            return root.child(waits).children(notice);
+        let to = match state.screen {
+            Screen::Play | Screen::Parts if project.is_none() => Place::Waits,
+            screen => Place::At(screen),
         };
-        let content = self.screen(screen, &project, window, cx);
-        root.child(div().size_full().child(content))
+        let place = self.turn(to, window, cx);
+        let content = match (place, project) {
+            (Place::At(screen @ (Screen::Play | Screen::Parts)), Some(project)) => {
+                self.screen(screen, &project, window, cx)
+            }
+            (Place::At(Screen::Play | Screen::Parts) | Place::Waits, _) => {
+                let waits = alone(words::CONNECTING, Pose::PecSit, &look);
+                motion::part(0, waits, cx).into_any_element()
+            }
+            (Place::At(screen), _) => {
+                let home = self.home(screen, window, cx);
+                if let Some(play) = &self.play {
+                    play.clone().update(cx, |play, cx| play.pause(cx));
+                }
+                self.leave_parts(screen, window, cx);
+                home
+            }
+        };
+        let notice = self.notice(&look, window, cx);
+        root.child(div().relative().size_full().child(content))
+            .children(Scene::veil(&look, cx))
+            // Nobody clicks on a screen that goes.
+            .when(place != to, |root| {
+                root.child(div().absolute().size_full().occlude())
+            })
             .children(notice)
     }
 }

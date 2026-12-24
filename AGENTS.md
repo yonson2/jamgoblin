@@ -8,6 +8,7 @@ These rules are for agents that work on Jam Goblin itself. The design is in [doc
 - Never commit a key. Keys come from the environment or from `.env`, which git ignores. Never print them.
 - UI words come from `words.rs`.
 - Take screenshots before and after every UI change (`just shots`).
+- Nothing in the app jumps. What comes, goes or changes its place moves with `crates/jg-app/src/views/kit/motion.rs`, and the bar always says who works and what waits for the director. Look at the films (`look -- film-idea`) after a change.
 - Art is made only with `tools/art/`, and each file keeps its sidecar.
 
 ## Ownership
@@ -48,7 +49,7 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just shots-accept <run-id>` | Downloads the `shots-macos` artifact of a CI run and copies it over `shots-baseline/macos/`. Only after the owner approves the screens |
 | `just template <work>` | Installs the real toolchain in `<work>/home`, makes a game, builds it for the web, then runs the engine check, replay and screenshot (`JG_NO_GPU=1` skips the screenshot), and plays one take two times on the stage. Minutes, the network and about 10 GB. CI: `template.yml` |
 | `just web-check <folder> <picture>` | Opens the web build of a new game in headless Chrome (`CHROME=<program>`), presses Play, and fails when the browser does not draw the world. CI: `template.yml` |
-| `cargo test -p jg-app --test look` | Draws the small elements (`crates/jg-app/src/views/kit/`) the crew, and each screen in each state with no window, by day and night, to `target/tmp/look-*.png`. With `JG_GAME=<program>` a real game plays there (`game-*.png`). `-- <word>` draws only the pictures with that word in the name. Not on Windows |
+| `cargo test -p jg-app --test look` | Draws the small elements (`crates/jg-app/src/views/kit/`) the crew, and each screen in each state with no window, by day and night, to `target/tmp/look-*.png`. With `JG_GAME=<program>` a real game plays there (`game-*.png`). `-- <word>` draws only the pictures with that word in the name. `-- film-idea` and `-- film-screens` draw how the app moves, one small picture every 64 ms, to `target/tmp/film-*.png`. Not on Windows |
 | `just probe claude`, `just probe codex <data>/codex` | The sandbox probes with a real agent CLI. Needs a login, and uses the subscription for one short turn |
 | `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |
 | `just fixtures` | Runs `tools/fixtures/make_logs.py` and `make_media.py` for every fixture |

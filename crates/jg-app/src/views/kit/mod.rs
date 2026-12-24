@@ -5,6 +5,7 @@ mod button;
 mod crew;
 mod icon;
 mod jar;
+pub mod motion;
 mod note;
 mod pick;
 mod shelf;
@@ -14,7 +15,8 @@ use std::sync::Arc;
 
 use gpui_kit::{
     BoxShadow, Corners, Div, FontWeight, Image, ImageFormat, ImageSource, Img, ObjectFit,
-    ParentElement as _, Pixels, Rgba, SharedString, Styled, StyledImage as _, div, img, point, px,
+    ParentElement as _, Pixels, Rgba, SharedString, Styled, StyledImage as _, Window, div, img,
+    linear_color_stop, linear_gradient, point, px,
 };
 
 pub use apron::{Tool, apron, tool};
@@ -29,6 +31,10 @@ pub use tag::{Voice, tag};
 
 use crate::theme::{FONT, Look, TITLE_FONT};
 
+pub const TOP_BAR: f32 = 70.;
+/// Where macOS draws the buttons of the window: in the middle of the bar.
+pub const LIGHTS: (f32, f32) = (22., 28.);
+
 /// The whole window of a screen, from the top down.
 pub fn room(look: &Look) -> Div {
     div()
@@ -41,6 +47,42 @@ pub fn room(look: &Look) -> Div {
         .line_height(px(21.))
         .font_family(FONT)
         .font_weight(FontWeight::MEDIUM)
+}
+
+/// The bar on top of a screen. On macOS the buttons of the window stand in it.
+pub fn top_bar(window: &Window) -> Div {
+    let lights = cfg!(target_os = "macos") && !window.is_fullscreen();
+    div()
+        .flex_none()
+        .h(px(TOP_BAR))
+        .pl(px(if lights { 98. } else { 24. }))
+        .pr(px(24.))
+        .flex()
+        .items_center()
+        .gap(px(14.))
+}
+
+/// The soft edge where a list goes under what is above it. It stands in a `relative` parent.
+pub fn soft_edge(ground: Rgba) -> Div {
+    soft(180., ground).top_0()
+}
+
+/// The same at the foot of a list.
+pub fn soft_foot(ground: Rgba) -> Div {
+    soft(0., ground).bottom_0()
+}
+
+fn soft(angle: f32, ground: Rgba) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .h(px(26.))
+        .bg(linear_gradient(
+            angle,
+            linear_color_stop(ground, 0.),
+            linear_color_stop(Rgba { a: 0., ..ground }, 1.),
+        ))
 }
 
 /// A name or a title.

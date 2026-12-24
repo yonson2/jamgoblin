@@ -23,6 +23,7 @@ use crate::models::AppState;
 use crate::models::compare::{CompareModel, Side, Source, Status};
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::{CREAM, INK, Look};
+use crate::views::kit::motion::enter;
 use crate::views::kit::{Ink, InkButton, Pose, Voice, crew, crew_at_work, framed, tag};
 use crate::views::play::Choice;
 use crate::views::stage::{body, corner, measure, notice, on_top, ratio};
@@ -211,7 +212,7 @@ impl CompareView {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(card),
+                .child(enter(ids::STAGE_MESSAGE, 0, div().child(card))),
         )
     }
 

@@ -122,6 +122,14 @@ pub const CHANGE_SCOPE: &str =
 pub const ALLOW_ONCE: &str = "Allow once";
 pub const DENY: &str = "Deny";
 
+// Who works, in the bar of a game.
+pub const WORKS: &str = "works";
+pub const GAME_BUILDS: &str = "The game builds";
+pub const NOBODY_WORKS_NOW: &str = "Nobody works now";
+pub const NOTHING_WAITS: &str = "Nothing waits for you";
+pub const THING_WAITS: &str = "thing waits for you";
+pub const THINGS_WAIT: &str = "things wait for you";
+
 // The Play screen.
 pub const PARTS: &str = "Parts";
 pub const FROM_THE_START: &str = "From the start";
@@ -152,6 +160,7 @@ pub const GAME_SAFE: &str = "Your game is safe. Start it again, or tell Pec what
 pub const FIRST_VERSION: &str = "First version";
 pub const NEXT_VERSION: &str = "Next";
 pub const THEN_VERSION: &str = "Then";
+pub const IS_DONE: &str = "Done";
 pub const NOTES_WITH_PEC: &str = "Notes with Pec";
 pub const TELL_PEC: &str = "Tell Pec what to change";
 pub const PEC_WORKS: &str = "Pec works on an answer…";
@@ -305,7 +314,7 @@ pub const WHAT_I_UNDERSTOOD: &str = "What I understood";
 pub const PEC_READS: &str = "Pec reads your idea…";
 pub const PEC_CHANGES: &str = "Pec changes the card…";
 pub const PEC_ASKS: &str = "Pec has a question";
-pub const CARD_COMES: &str = "The card of your game comes here.";
+pub const CARD_COMES: &str = "The card of your game comes here in a moment.";
 pub const PEC_IS_SILENT: &str = "Pec did not answer.";
 pub const THE_NAME: &str = "The name";
 pub const YOU_ARE: &str = "You are";
@@ -321,11 +330,15 @@ pub const MAKE_IT_TEXT: &str = "Simple shapes come first. You can change all of 
 pub const GOES_IN: &str = "It goes in";
 pub const OTHER_FOLDER: &str = "Other folder";
 pub const NEW_IDEA: &str = "Start again";
+pub const ONE_MOMENT: &str = "One moment…";
 
 // The first minutes of a game.
 pub const PEC_PLANS: &str = "Pec plans the first version";
 pub const FIRST_COMES: &str = "The goblins make the first version";
-pub const FIRST_PART: &str = "The first thing that you can play comes here.";
+pub const FIRST_PART: &str = "You have nothing to do now. The first thing that you can play comes here, often after about 15 minutes.";
+pub const PEC_PLANS_TEXT: &str = "You have nothing to do now. The goblins start after that.";
+pub const PEC_WAITS: &str = "Pec waits for you";
+pub const PEC_WAITS_TEXT: &str = "Look at the notes on the right.";
 pub const NEEDS_TOOLS: &str = "The goblins need their game tools first";
 pub const NEEDS_TOOLS_TEXT: &str = "Jam Goblin installs them for you. It takes some minutes.";
 pub const GET_TOOLS: &str = "Get the tools";

@@ -16,6 +16,7 @@ use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
+use crate::views::kit::motion::{enter, fade};
 use crate::views::kit::{
     Ink, InkButton, Pose, card, crew, crew_at_work, framed, game_look, icon, title,
 };
@@ -146,6 +147,7 @@ impl AwayView {
         let colours = project.card().map(|card| card.colours.as_slice());
         let place = || game_look(project.title(), colours.unwrap_or_default()).1;
         let picture = self.pictures.get(&number).cloned();
+        let read = picture.is_some();
         let picture = picture.map_or_else(place, ImageSource::from);
         let task = project.tasks().find(|task| Some(task.id) == version.task);
         let goblin = task.map(|task| crew_at_work(task.department, GOBLIN, true, None));
@@ -164,7 +166,11 @@ impl AwayView {
                     .h(px(PICTURE))
                     .border_b_3()
                     .border_color(look.line)
-                    .child(framed(picture, corners))
+                    .child(fade(
+                        if read { "picture" } else { "place" },
+                        0,
+                        framed(picture, corners),
+                    ))
                     .child(
                         div().absolute().left(px(14.)).bottom(px(14.)).child(
                             InkButton::new(id("see"), words::SEE_WHAT_CHANGED)
@@ -200,7 +206,11 @@ impl AwayView {
                             .map(|what| div().line_clamp(4).child(what)),
                     )
                     .child(div().flex_1())
-                    .child(decision(version, project, look, cx)),
+                    .child(enter(
+                        SharedString::from(format!("{:?}", version.state)),
+                        0,
+                        decision(version, project, look, cx),
+                    )),
             )
     }
 
@@ -309,7 +319,10 @@ impl Render for AwayView {
                     .flex_none()
                     .flex()
                     .gap(px(22.))
-                    .children(row.iter().map(|v| self.card(v, project, &look, cx)))
+                    .children(row.iter().zip(1..).map(|(v, order)| {
+                        let id = ("card", u64::from(v.number));
+                        enter(id, order, self.card(v, project, &look, cx))
+                    }))
                     .children((0..empty).map(|_| div().flex_1()))
             })
             .collect();

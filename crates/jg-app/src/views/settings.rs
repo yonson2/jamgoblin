@@ -5,8 +5,8 @@ use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Task,
-    TestSupportExt as _, Window, div, px,
+    ParentElement as _, Render, Role, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    Task, TestSupportExt as _, Window, div, px,
 };
 use jg_protocol::Login;
 use jg_protocol::toolchain::{InstallStep, Part, PartState, StepState, ToolchainStatus};
@@ -16,8 +16,10 @@ use crate::models::AppState;
 use crate::models::toolchain::ToolchainModel;
 use crate::models::tools::{KNOWN, Known, ToolsModel};
 use crate::theme::Look;
+use crate::views::kit::motion::part;
 use crate::views::kit::{
-    Ink, InkButton, Pose, card, choice, choices, crew, pick_card, pick_line, room, seam, title,
+    Ink, InkButton, Pose, card, choice, choices, crew, pick_card, pick_line, room, seam, soft_edge,
+    title, top_bar,
 };
 use crate::{ids, words};
 
@@ -33,6 +35,7 @@ pub struct SettingsView {
     /// A command about the game tools waits for the service.
     waits: bool,
     tools_error: Option<String>,
+    scroll: ScrollHandle,
 }
 
 /// What a click on an agent tool does.
@@ -64,6 +67,7 @@ impl SettingsView {
             tool_error: None,
             waits: false,
             tools_error: None,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -527,51 +531,54 @@ impl Render for SettingsView {
             .on_click(cx.listener(|view, _, _, cx| {
                 view.state.update(cx, AppState::go_back);
             }));
+        let scrolled = self.scroll.offset().y < px(0.);
         let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(28.));
         room(&look)
             .child(
-                div()
-                    .flex_none()
-                    .h(px(70.))
-                    .px(px(24.))
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
+                top_bar(window)
                     .child(back)
                     .child(title(words::SETTINGS, 25.).line_height(px(34.))),
             )
-            .child(
+            .child(part(
+                0,
                 div()
-                    .id("settings")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .px(px(SIDE))
-                    .pt(px(6.))
-                    .flex()
-                    .gap(px(30.))
                     .child(
-                        column()
-                            .child(self.agents(&look, cx))
-                            .child(self.game_tools(&look, cx))
-                            // Room under the last card.
-                            .child(div().flex_none().h(px(8.))),
+                        div()
+                            .id("settings")
+                            .size_full()
+                            .track_scroll(&self.scroll)
+                            .overflow_y_scroll()
+                            .px(px(SIDE))
+                            .pt(px(6.))
+                            .flex()
+                            .gap(px(30.))
+                            .child(
+                                column()
+                                    .child(self.agents(&look, cx))
+                                    .child(self.game_tools(&look, cx))
+                                    // Room under the last card.
+                                    .child(div().flex_none().h(px(8.))),
+                            )
+                            .child(column().child(self.look_and_sound(&look, cx)).when(
+                                high,
+                                |column| {
+                                    column.child(
+                                        div()
+                                            .flex_1()
+                                            .flex()
+                                            .items_end()
+                                            .justify_end()
+                                            .pr(px(56.))
+                                            .child(crew(Pose::PecPeek, PEC, false)),
+                                    )
+                                },
+                            )),
                     )
-                    .child(
-                        column()
-                            .child(self.look_and_sound(&look, cx))
-                            .when(high, |column| {
-                                column.child(
-                                    div()
-                                        .flex_1()
-                                        .flex()
-                                        .items_end()
-                                        .justify_end()
-                                        .pr(px(56.))
-                                        .child(crew(Pose::PecPeek, PEC, false)),
-                                )
-                            }),
-                    ),
-            )
+                    .when(scrolled, |settings| settings.child(soft_edge(look.wall))),
+                cx,
+            ))
     }
 }

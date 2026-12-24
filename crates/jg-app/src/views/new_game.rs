@@ -5,7 +5,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Div, Entity, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px, relative,
 };
 use jg_protocol::jg_domain::card::{CardLine, GameCard};
 
@@ -15,8 +15,10 @@ use crate::models::chat::ChatModel;
 use crate::models::project::ProjectModel;
 use crate::theme::{FONT, Look};
 use crate::views::Screen;
+use crate::views::kit::motion::{Turns, breathe, enter, fade, on_paper, part, pulse};
 use crate::views::kit::{
-    Ink, InkButton, Pose, card, crew, game_jar, game_look, game_name, say, shelf, title, wall_paper,
+    Ink, InkButton, Pose, card, crew, game_jar, game_look, game_name, say, shelf, title, top_bar,
+    wall_paper,
 };
 use crate::words;
 
@@ -30,9 +32,12 @@ pub struct NewGameView {
     line: Entity<InputState>,
     /// The line that the director writes now.
     writes: Option<CardLine>,
+    /// What the view showed last. It stays while the view goes, because the idea is a game then.
+    last: Option<(Talk, Option<GameCard>)>,
 }
 
 /// What the director and Pec said about the idea.
+#[derive(Clone)]
 struct Talk {
     idea: String,
     /// Pec's last words, when nothing came after them.
@@ -43,9 +48,9 @@ struct Talk {
 }
 
 impl Talk {
-    fn opens() -> Self {
+    fn opens(idea: String) -> Self {
         Self {
-            idea: String::new(),
+            idea,
             pec: None,
             works: true,
             says: String::new(),
@@ -106,7 +111,32 @@ impl NewGameView {
             fix,
             line,
             writes: None,
+            last: None,
         }
+    }
+
+    /// What the view shows: the talk with Pec, and the card. `None`: the director writes the idea.
+    fn talk(&self, cx: &App) -> Option<(Talk, Option<GameCard>)> {
+        let state = self.state.read(cx);
+        if state.screen != Screen::NewGame && self.last.is_some() {
+            return self.last.clone();
+        }
+        let sent = || self.idea.read(cx).value().trim().to_owned();
+        if !state.has_idea() {
+            // The service makes a place for the idea.
+            return state.creating.then(|| (Talk::opens(sent()), None));
+        }
+        let Some(project) = &state.project else {
+            return Some((Talk::opens(sent()), None));
+        };
+        let project = project.read(cx);
+        let mut talk = Talk::of(project);
+        if talk.idea.is_empty() {
+            talk.idea = sent();
+        }
+        // The run of Pec starts a moment after the message.
+        talk.works |= state.just_asked() && talk.pec.is_none() && project.card().is_none();
+        Some((talk, project.card().cloned()))
     }
 
     fn start(&self, cx: &mut Context<Self>) {
@@ -176,19 +206,14 @@ impl NewGameView {
         .detach();
     }
 
-    fn bar(&self) -> Div {
+    fn bar(&self, window: &Window) -> Div {
         let go = |screen: Screen| {
             let state = self.state.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 state.update(cx, |state, cx| state.show(screen, cx));
             }
         };
-        div()
-            .flex_none()
-            .h(px(70.))
-            .px(px(24.))
-            .flex()
-            .items_center()
+        top_bar(window)
             .justify_between()
             .child(
                 InkButton::new(ids::TO_SHELF, words::YOUR_GAMES)
@@ -268,7 +293,7 @@ impl NewGameView {
             Some(game) => {
                 let (cloth, place) = game_look(&game.name, &game.colours);
                 let name = game.name.clone();
-                game_jar(Some(cloth), Some(place), jar, look).child(
+                let full = game_jar(Some(cloth), Some(place), jar, look).child(
                     div()
                         .id("jar-name")
                         .absolute()
@@ -280,9 +305,21 @@ impl NewGameView {
                             view.change(CardLine::Name, &name, window, cx);
                         }))
                         .child(game_name(game.name.clone(), 27. * unit)),
-                )
+                );
+                let place = div().relative().w(px(jar)).h(px(jar * 304. / 240.));
+                place.child(enter("full", 2, full))
             }
         };
+        let works = talk.is_some_and(|talk| talk.works);
+        let pec = div().flex_none().map(|place| {
+            let pec = crew(pose, room, false);
+            if works {
+                place.child(breathe("breathes", pec))
+            } else {
+                place.child(pec)
+            }
+        });
+        let heading_size = if height < 720. { 40. } else { 50. };
         div()
             .relative()
             .flex_1()
@@ -290,18 +327,26 @@ impl NewGameView {
             .flex()
             .flex_col()
             .gap(px(18.))
-            .child(title(heading, if height < 720. { 40. } else { 50. }))
+            .child(Turns::new("heading", heading, move |text| {
+                title(text, heading_size)
+            }))
             .map(|left| match talk {
                 Some(talk) if talk.idea.is_empty() => left,
-                Some(talk) => left.child(self.idea_note(talk.idea.clone(), look)),
-                None => left.child(
+                Some(talk) => left.child(enter(
+                    "idea-note",
+                    1,
+                    self.idea_note(talk.idea.clone(), look),
+                )),
+                None => left.child(enter(
+                    "what-game",
+                    1,
                     div()
                         .max_w(px(460.))
                         .text_size(px(18.))
                         .line_height(px(25.))
                         .text_color(look.soft)
                         .child(words::WHAT_GAME_TEXT),
-                ),
+                )),
             })
             .child(
                 div()
@@ -311,7 +356,7 @@ impl NewGameView {
                     .flex()
                     .items_end()
                     .gap(px(24.))
-                    .child(crew(pose, room, false))
+                    .child(fade(SharedString::from(format!("{pose:?}")), 0, pec))
                     .child(glass),
             )
     }
@@ -321,8 +366,8 @@ impl NewGameView {
         let state = self.state.read(cx);
         let empty = self.idea.read(cx).value().trim().is_empty();
         let missing = state.tools.none_found();
-        card(look)
-            .p(px(24.))
+        div()
+            .p(px(27.))
             .flex()
             .flex_col()
             .gap(px(16.))
@@ -362,76 +407,54 @@ impl NewGameView {
             )
     }
 
-    fn row(
-        &self,
-        line: CardLine,
-        game: &GameCard,
-        works: bool,
-        look: &Look,
-        cx: &Context<Self>,
-    ) -> Div {
-        let text = game.line(line).to_owned();
+    fn row(&self, line: CardLine, text: &str, works: bool, look: &Look, cx: &Context<Self>) -> Div {
+        let text = text.to_owned();
         let name = line_name(line);
         let writes = self.writes == Some(line) && !works;
-        div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .min_h(px(51.))
-            .py(px(2.))
-            .border_t_2()
-            .border_dashed()
-            .border_color(look.stitch)
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(96.))
-                    .text_color(look.soft)
-                    .font_weight(FontWeight::BOLD)
-                    .child(name),
-            )
-            .map(|row| {
-                if writes {
-                    row.child(
-                        field(look).flex_1().min_w_0().px(px(6.)).py(px(3.)).child(
-                            div().id(ids::LINE).test_support().child(
-                                Input::new(&self.line)
-                                    .appearance(false)
-                                    .accessibility_id(ids::LINE)
-                                    .aria_label(name),
-                            ),
+        line_place(line, look).map(|row| {
+            if writes {
+                row.child(
+                    field(look).flex_1().min_w_0().px(px(6.)).py(px(3.)).child(
+                        div().id(ids::LINE).test_support().child(
+                            Input::new(&self.line)
+                                .appearance(false)
+                                .accessibility_id(ids::LINE)
+                                .aria_label(name),
                         ),
+                    ),
+                )
+                .child(
+                    InkButton::new(ids::LINE_DONE, words::DONE_CHANGE)
+                        .icon_only(Ink::Check)
+                        .mint()
+                        .on_click(cx.listener(|view, _, _, cx| view.write(cx))),
+                )
+            } else {
+                let old = text.clone();
+                row.child(enter(
+                    SharedString::from(format!("{}-{text}", line.as_str())),
+                    line_order(line),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(16.))
+                        .line_height(px(21.))
+                        .child(text),
+                ))
+                .child(
+                    InkButton::new(
+                        SharedString::from(ids::change_line(line.as_str())),
+                        format!("{}: {name}", words::CHANGE),
                     )
-                    .child(
-                        InkButton::new(ids::LINE_DONE, words::DONE_CHANGE)
-                            .icon_only(Ink::Check)
-                            .mint()
-                            .on_click(cx.listener(|view, _, _, cx| view.write(cx))),
-                    )
-                } else {
-                    let old = text.clone();
-                    row.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(16.))
-                            .line_height(px(21.))
-                            .child(text),
-                    )
-                    .child(
-                        InkButton::new(
-                            SharedString::from(ids::change_line(line.as_str())),
-                            format!("{}: {name}", words::CHANGE),
-                        )
-                        .icon_only(Ink::Pencil)
-                        .quiet()
-                        .disabled(works)
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| view.change(line, &old, window, cx),
-                        )),
-                    )
-                }
-            })
+                    .icon_only(Ink::Pencil)
+                    .quiet()
+                    .disabled(works)
+                    .on_click(
+                        cx.listener(move |view, _, window, cx| view.change(line, &old, window, cx)),
+                    ),
+                )
+            }
+        })
     }
 
     /// The field to talk to Pec.
@@ -480,8 +503,11 @@ impl NewGameView {
                 words.text_size(px(18.)).line_height(px(25.))
             })
             .line_clamp(if has_card { 2 } else { 8 })
-            .child(text);
-        Some(say(words, look))
+            .child(text.clone());
+        // Words that still grow stay in their place.
+        let grows = talk.works && !has_card && !talk.says.is_empty();
+        let id = if grows { "says".to_owned() } else { text };
+        Some(say(enter(SharedString::from(id), 0, words), look))
     }
 
     fn understood(
@@ -504,7 +530,26 @@ impl NewGameView {
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .children(lines.map(|line| self.row(line, game, talk.works, look, cx)))
+                .children(lines.map(|line| self.row(line, game.line(line), talk.works, look, cx)))
+        });
+        // While Pec reads, the card shows what comes.
+        let comes = (game.is_none() && talk.works).then(|| {
+            let lines = CardLine::ALL
+                .into_iter()
+                .filter(|line| *line != CardLine::Name);
+            let lines = lines.map(|line| {
+                let order = line_order(line);
+                let wide = [0.72, 0.9, 0.55, 0.64, 0.8][usize::from(order) % 5];
+                let bar = div()
+                    .h(px(15.))
+                    .w(relative(wide))
+                    .rounded_full()
+                    .bg(look.wall_2);
+                let bar = div().flex_1().min_w_0().child(pulse("comes", order, bar));
+                let row = line_place(line, look).child(bar);
+                enter(line.as_str(), order, row)
+            });
+            div().flex_none().flex().flex_col().children(lines)
         });
         let silent = talk.pec.is_none() && !talk.works && game.is_none() && !talk.idea.is_empty();
         let again = silent.then(|| {
@@ -518,25 +563,26 @@ impl NewGameView {
                     }),
             )
         });
-        card(look)
-            .max_h_full()
-            .px(px(26.))
-            .pt(px(18.))
-            .pb(px(20.))
+        div()
+            .min_h_0()
+            .px(px(29.))
+            .pt(px(21.))
+            .pb(px(23.))
             .flex()
             .flex_col()
             .gap(px(12.))
             .when(game.is_some(), |card| {
-                card.child(title(words::WHAT_I_UNDERSTOOD, 26.))
+                card.child(enter("understood", 0, title(words::WHAT_I_UNDERSTOOD, 26.)))
             })
             .children(Self::pec_says(talk, game.is_some(), look))
             .children(again)
+            .children(comes)
             .children(rows)
             .when(game.is_some() || !(talk.works || silent), |card| {
-                card.child(self.talk_field(talk.works, look, cx))
+                card.child(enter("talk", 3, self.talk_field(talk.works, look, cx)))
             })
             .when(game.is_some(), |card| {
-                card.child(self.make_it(talk.works, look, cx))
+                card.child(enter("make", 4, self.make_it(talk.works, look, cx)))
             })
     }
 
@@ -549,13 +595,18 @@ impl NewGameView {
         let folder = short.map_or(folder.display().to_string(), |short| {
             format!("~/{}", short.display())
         });
+        let label = if app.creating {
+            words::ONE_MOMENT
+        } else {
+            words::MAKE_IT
+        };
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(18.))
             .child(
-                InkButton::new(ids::MAKE_IT, words::MAKE_IT)
+                InkButton::new(ids::MAKE_IT, label)
                     .icon(Ink::Check)
                     .jam()
                     .big()
@@ -610,6 +661,39 @@ fn line_name(line: CardLine) -> &'static str {
     }
 }
 
+/// The lines come one after the other.
+fn line_order(line: CardLine) -> u8 {
+    match line {
+        CardLine::Name => 0,
+        CardLine::YouAre => 1,
+        CardLine::YouDo => 2,
+        CardLine::YouWin => 3,
+        CardLine::ItFeels => 4,
+        CardLine::YouPlayIt => 5,
+    }
+}
+
+/// The place of a line on the card, with its name.
+fn line_place(line: CardLine, look: &Look) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .min_h(px(51.))
+        .py(px(2.))
+        .border_t_2()
+        .border_dashed()
+        .border_color(look.stitch)
+        .child(
+            div()
+                .flex_none()
+                .w(px(96.))
+                .text_color(look.soft)
+                .font_weight(FontWeight::BOLD)
+                .child(line_name(line)),
+        )
+}
+
 fn field(look: &Look) -> Div {
     div()
         .border(px(2.5))
@@ -624,17 +708,16 @@ impl Render for NewGameView {
         let view = window.viewport_size();
         let height = f32::from(view.height);
         let side = if view.width < px(1150.) { 36. } else { 72. };
-        let state = self.state.read(cx);
-        let project = state.project.as_ref().filter(|_| state.has_idea());
-        let project = project.map(|project| project.read(cx));
-        // The idea from before opens.
-        let opens = (state.has_idea() && project.is_none()).then(Talk::opens);
-        let talk = project.map(Talk::of).or(opens);
-        let game = project.and_then(ProjectModel::card);
+        let now = self.talk(cx);
+        self.last.clone_from(&now);
+        let (talk, game) = now.unzip();
+        let game = game.flatten();
         let right = match &talk {
-            Some(talk) => self.understood(talk, game, &look, cx),
-            None => self.ask(&look, cx),
+            Some(talk) => self.understood(talk, game.as_ref(), &look, cx),
+            None => div().child(enter("ask", 1, self.ask(&look, cx))),
         };
+        // The same paper, whatever stands on it.
+        let right = on_paper("paper", card(&look), right).max_h_full();
         div()
             .relative()
             .size_full()
@@ -657,7 +740,7 @@ impl Render for NewGameView {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(self.bar())
+                    .child(self.bar(window))
                     .child(
                         div()
                             .flex_1()
@@ -665,14 +748,20 @@ impl Render for NewGameView {
                             .flex()
                             .gap(px(44.))
                             .px(px(side))
-                            .child(self.left(talk.as_ref(), game, height, &look, cx))
-                            .child(
+                            .child(part(
+                                0,
+                                self.left(talk.as_ref(), game.as_ref(), height, &look, cx),
+                                cx,
+                            ))
+                            .child(part(
+                                1,
                                 div()
                                     .flex_none()
                                     .w(px((f32::from(view.width) * 0.44).clamp(460., 560.)))
                                     .pb(px(24.))
                                     .child(right),
-                            ),
+                                cx,
+                            )),
                     ),
             )
     }

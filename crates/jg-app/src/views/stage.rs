@@ -11,8 +11,8 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Corners, Div, Entity, FocusHandle,
     FontWeight, Image, ImageFormat, ImageSource, Img, InteractiveElement as _, IntoElement,
     KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    Pixels, Point, Render, RenderImage, Rgba, Role, StatefulInteractiveElement as _, Styled as _,
-    Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
+    Pixels, Point, Render, RenderImage, Rgba, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
 };
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
@@ -28,6 +28,7 @@ use crate::models::{AppState, Connection};
 use crate::theme::{CREAM, INK, Look};
 use crate::views::Screen;
 use crate::views::first_minutes;
+use crate::views::kit::motion::{enter, fade};
 use crate::views::kit::{
     Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, game_look, tag, title,
 };
@@ -382,9 +383,12 @@ impl StageView {
         let small = model.is_small();
         let side = div().flex_1().min_w_0().flex().justify_end().items_center();
         if model.pointing().is_some() {
-            return side.child(point::names(&self.model, look, cx));
+            let names = point::names(&self.model, look, cx);
+            return side.child(enter("names", 0, names));
         }
-        side.child(
+        side.child(enter(
+            "side",
+            0,
             div()
                 .max_w(px(SIDE))
                 .flex()
@@ -435,7 +439,7 @@ impl StageView {
                         .text_color(look.soft)
                         .child(words::MOUSE_IS_FINGER),
                 ),
-        )
+        ))
     }
 
     /// How far the run is. The director drags it to go back.
@@ -648,7 +652,15 @@ impl StageView {
         };
         let place = div().absolute().size_full();
         let place = place.flex().items_center().justify_center();
-        Some(place.child(card).into_any_element())
+        let id = match self.model.read(cx).status() {
+            Status::Stopped(problem, _) => SharedString::from(format!("{problem:?}")),
+            _ => "builds".into(),
+        };
+        Some(
+            place
+                .child(enter(id, 0, div().child(card)))
+                .into_any_element(),
+        )
     }
 
     /// Why the game stopped, and what the director can do now.
@@ -958,9 +970,7 @@ impl Render for StageView {
         let builds = *self.model.read(cx).status() == Status::Building;
         self.beat = beat(!plays && !still && (work.is_some() || builds), cx);
 
-        if project.is_first()
-            && let Some(game) = project.card()
-        {
+        if let Some(game) = project.card().filter(|_| project.is_first()) {
             let (_, place) = game_look(&game.name, &game.colours);
             let row = first_minutes::coming(project, ms, &look);
             let project = self.state.read(cx).project.clone();
@@ -1024,8 +1034,13 @@ impl Render for StageView {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .children(beside.map(|(words, goblin)| at_edge(words, goblin, &look)))
-                            .when(points, |side| side.child(self.point.clone())),
+                            .children(beside.map(|(words, goblin)| {
+                                let id = SharedString::from(words.clone());
+                                fade(id, 0, at_edge(words, goblin, &look))
+                            }))
+                            .when(points, |side| {
+                                side.child(enter("point", 0, div().child(self.point.clone())))
+                            }),
                     )
                     .children(message),
             )

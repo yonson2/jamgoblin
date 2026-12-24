@@ -16,6 +16,7 @@ pub mod root;
 pub mod settings;
 pub mod shelf;
 pub mod stage;
+mod status;
 pub mod waits;
 
 use jg_protocol::jg_domain::task::Department;

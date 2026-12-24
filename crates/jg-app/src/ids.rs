@@ -3,6 +3,9 @@
 use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId, TaskId};
 
 pub const CHAT_INPUT: &str = "chat-input";
+/// The button of the bar when something waits for the director.
+pub const TO_WAITS: &str = "to-waits";
+pub const WHO_WORKS: &str = "who-works";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
 pub const NEEDS_AGENT_TOOL: &str = "needs-agent-tool";

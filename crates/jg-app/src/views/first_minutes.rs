@@ -13,10 +13,11 @@ use crate::models::AppState;
 use crate::models::project::{ProjectModel, short_title};
 use crate::theme::{INK, Look};
 use crate::views::Screen;
+use crate::views::kit::motion::{Turns, breathe, enter, fade};
 use crate::views::kit::{Ink, InkButton, Pose, Voice, crew, crew_at_work, icon, tag, title};
 use crate::words;
 
-const ROW: f32 = 54.;
+const ROW: f32 = 66.;
 /// How many tasks the row shows.
 const COMING: usize = 3;
 
@@ -31,13 +32,15 @@ pub fn stage(
     cx: &App,
 ) -> Div {
     let goblin = work.map(|(who, what)| {
-        div()
+        let goblin = div()
+            .max_w_full()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(14.))
-            .child(tag(what, Voice::Goblin, Some(60.), look))
-            .child(crew_at_work(who, 200., false, ms))
+            .child(tag(what.clone(), Voice::Goblin, Some(60.), look).max_w_full())
+            .child(crew_at_work(who, 200., false, ms));
+        enter(SharedString::from(what), 1, goblin)
     });
     div()
         .flex_1()
@@ -67,15 +70,19 @@ pub fn stage(
 
 /// Pec says what happens now, and what the director must do for it.
 fn pec(project: &ProjectModel, state: &Entity<AppState>, look: &Look, cx: &App) -> Div {
-    let tools = &state.read(cx).toolchain;
+    let app = state.read(cx);
+    let tools = &app.toolchain;
     let needs_tools = tools.status.as_ref().is_some_and(|status| !status.ready());
     let installing = tools.installing();
     let planned = !project.first_tasks().is_empty();
-    let silent = !planned && !project.producer_is_working();
+    let silent = !planned && !project.producer_is_working() && !app.just_asked();
+    let waits = app.waits(cx) > 0;
     let heading = if needs_tools {
         words::NEEDS_TOOLS
     } else if silent {
         words::PEC_IS_SILENT
+    } else if waits {
+        words::PEC_WAITS
     } else if planned {
         words::FIRST_COMES
     } else {
@@ -83,10 +90,16 @@ fn pec(project: &ProjectModel, state: &Entity<AppState>, look: &Look, cx: &App) 
     };
     let text = if needs_tools {
         words::NEEDS_TOOLS_TEXT
-    } else {
+    } else if silent {
+        ""
+    } else if waits {
+        words::PEC_WAITS_TEXT
+    } else if planned {
         words::FIRST_PART
+    } else {
+        words::PEC_PLANS_TEXT
     };
-    let pose = if needs_tools || silent {
+    let pose = if needs_tools || silent || waits {
         Pose::PecAsk
     } else {
         Pose::PecPoint
@@ -109,8 +122,11 @@ fn pec(project: &ProjectModel, state: &Entity<AppState>, look: &Look, cx: &App) 
                 .flex_col()
                 .items_start()
                 .gap(px(10.))
-                .child(title(heading, 25.))
-                .child(div().text_color(look.soft).child(text))
+                .child(Turns::new("heading", heading, |text| title(text, 25.)))
+                .child(Turns::new("text", text, {
+                    let soft = look.soft;
+                    move |text| div().text_color(soft).child(text)
+                }))
                 .when(needs_tools && !installing, |said| {
                     said.child(
                         InkButton::new(ids::GET_TOOLS, words::GET_TOOLS)
@@ -134,12 +150,24 @@ fn pec(project: &ProjectModel, state: &Entity<AppState>, look: &Look, cx: &App) 
                     )
                 }),
         )
-        .child(crew(pose, 210., false))
+        .child(div().flex().child(fade(
+            SharedString::from(format!("{pose:?}")),
+            0,
+            div().map(|place| {
+                let pec = crew(pose, 210., false);
+                if project.producer_is_working() {
+                    place.child(breathe("pec", pec))
+                } else {
+                    place.child(pec)
+                }
+            }),
+        )))
 }
 
 /// The tasks of the first version.
 pub fn coming(project: &ProjectModel, ms: Option<u64>, look: &Look) -> Div {
     let state = |task: &Task| project.task_run(task).map(|run| run.summary.state);
+    let mut later = [words::NEXT_VERSION].into_iter();
     div().flex_none().h(px(ROW)).flex().gap(px(12.)).children(
         project
             .first_tasks()
@@ -154,7 +182,14 @@ pub fn coming(project: &ProjectModel, ms: Option<u64>, look: &Look) -> Div {
                     Some(RunState::Working | RunState::Waiting | RunState::Paused)
                 );
                 let name = short_title(task.department, &task.title);
-                div()
+                let when = if done {
+                    words::IS_DONE
+                } else if works {
+                    words::NOW
+                } else {
+                    later.next().unwrap_or(words::THEN_VERSION)
+                };
+                let chip = div()
                     .id(SharedString::from(ids::coming(index)))
                     .role(Role::ListItem)
                     .test_support()
@@ -184,7 +219,20 @@ pub fn coming(project: &ProjectModel, ms: Option<u64>, look: &Look) -> Div {
                                 .text_color(look.soft)
                         }
                     })
-                    .child(div().min_w_0().line_clamp(2).child(name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .line_height(px(18.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .line_height(px(16.))
+                                    .when(!done, |when| when.text_color(look.soft))
+                                    .child(when),
+                            )
+                            .child(div().line_clamp(2).child(name.clone())),
+                    );
+                enter(SharedString::from(format!("{name} {when}")), 1, chip)
             }),
     )
 }

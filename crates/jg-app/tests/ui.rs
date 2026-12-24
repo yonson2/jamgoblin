@@ -789,7 +789,7 @@ fn the_jars_are_the_versions() {
     let working = |name: &str| (name.to_owned(), None, false);
     assert_eq!(
         names(jars(&busy, None))[..2],
-        [first, working("Knight sprite")]
+        [first, working("Now: Knight sprite")]
     );
 
     let mut done = common::with_versions(project("studio-busy"));
@@ -1001,7 +1001,7 @@ fn the_jar_of_a_goblin_at_work_stops_it(cx: &mut TestAppContext) {
         label(cx, window, ids::WORK.to_owned()),
         Some(format!(
             "Pec: **{}.** A goblin works on it now.",
-            jars[index].name
+            jars[index].name.trim_start_matches("Now: ")
         ))
     );
     click(cx, window, ids::version(index));

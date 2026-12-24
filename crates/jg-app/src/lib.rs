@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use audio::{Audio, AudioMode};
-use gpui_kit::{AppContext as _, TaskExt as _, WindowOptions};
+use gpui_kit::{AppContext as _, TaskExt as _, TitlebarOptions, WindowOptions, point, px};
 use jg_protocol::BUILD;
 use jg_protocol::paths::{Folders, SocketName, director_token_path, service_socket};
 
@@ -28,6 +28,7 @@ use crate::clock::AnimationClock;
 use crate::models::AppState;
 use crate::service_client::{ClientConfig, ServiceClient};
 use crate::views::Screen;
+use crate::views::kit::LIGHTS;
 use crate::views::root::RootView;
 
 #[derive(Clone, Debug)]
@@ -105,7 +106,17 @@ pub fn run(config: AppConfig) {
                 .detach();
             let audio = Audio::new(config.audio);
             let timing = config.timing;
-            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+            // The bar of a screen is also the title bar. `RootView` moves the window.
+            let options = WindowOptions {
+                titlebar: Some(TitlebarOptions {
+                    title: Some(words::APP_NAME.into()),
+                    appears_transparent: cfg!(target_os = "macos"),
+                    traffic_light_position: Some(point(px(LIGHTS.0), px(LIGHTS.1))),
+                }),
+                app_owns_titlebar_drag: true,
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, move |window, cx| {
                 if let Some(started) = timing {
                     window.on_next_frame(move |_, _| {
                         eprintln!(

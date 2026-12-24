@@ -24,7 +24,8 @@ use crate::models::chat::ChatModel;
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
 use crate::views::director::{Bindings, Controls};
-use crate::views::kit::{Ink, InkButton, apron, note, old, say, say_more};
+use crate::views::kit::motion::{Glide, enter, pulse};
+use crate::views::kit::{Ink, InkButton, apron, note, old, say, say_more, soft_edge};
 use crate::views::play::Choice;
 use crate::views::point::strip;
 use crate::views::question::question;
@@ -143,6 +144,12 @@ impl NotesView {
             .update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
+    /// Goes to what waits for the director.
+    pub fn show_newest(&mut self, cx: &mut Context<Self>) {
+        self.follows = true;
+        cx.notify();
+    }
+
     pub fn compares(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
         self.compares = version;
         cx.notify();
@@ -199,7 +206,12 @@ impl NotesView {
 
     /// The change that stands beside the one before it now, or the newest one that the director did
     /// not decide about.
-    fn new_version(&self, project: &ProjectModel, look: &Look, cx: &Context<Self>) -> Option<Div> {
+    fn new_version(
+        &self,
+        project: &ProjectModel,
+        look: &Look,
+        cx: &Context<Self>,
+    ) -> Option<(String, Div)> {
         let compared = self.compares.and_then(|number| project.version(number));
         let version = compared.or_else(|| project.new_versions().pop())?;
         let number = version.number;
@@ -233,11 +245,16 @@ impl NotesView {
             .gap(px(10.))
             .child(spoken(ids::NEW_VERSION, "agent", text.trim(), false))
             .child(buttons);
-        Some(say(words, look))
+        Some((format!("new-{number}"), say(words, look)))
     }
 
     /// What was said, then what Pec does now, then what waits for the director.
-    fn items(&self, project: &ProjectModel, controls: &Controls, cx: &Context<Self>) -> Vec<Div> {
+    fn items(
+        &self,
+        project: &ProjectModel,
+        controls: &Controls,
+        cx: &Context<Self>,
+    ) -> Vec<(String, Div)> {
         let look = Look::of(cx);
         let mut items = Vec::new();
         let mut streams = false;
@@ -246,11 +263,11 @@ impl NotesView {
             let mut decided = decided(project, chat).into_iter().peekable();
             for (index, said) in chat.said().enumerate() {
                 while let Some(version) = decided.next_if(|v| v.decided < Some(said.at)) {
-                    items.push(old_version(version, &look));
+                    items.push((old_id(version), old_version(version, &look)));
                     before = "";
                 }
                 let words = spoken(&ids::message(index), &said.role, &said.text, false);
-                items.push(if said.role == "director" {
+                let item = if said.role == "director" {
                     let picture = said.note.as_ref().and_then(|note| {
                         let picture = self.pictures.get(&note.id)?.clone()?;
                         Some((picture.into(), time_text(note.point.step)))
@@ -260,41 +277,46 @@ impl NotesView {
                     say_more(words)
                 } else {
                     say(words, &look)
-                });
+                };
+                items.push((ids::message(index), item));
                 before = &said.role;
             }
-            items.extend(decided.map(|version| old_version(version, &look)));
+            items.extend(decided.map(|version| (old_id(version), old_version(version, &look))));
             streams = !chat.streaming.is_empty();
             if streams {
                 let words = spoken(ids::CHAT_STREAMING, "agent", &chat.streaming, true);
-                items.push(say(words, &look));
+                // The whole message comes to the same place.
+                items.push((ids::message(chat.said().count()), say(words, &look)));
             }
         }
         if items.is_empty() {
             let hello = format!("**{}** {}", words::NO_MESSAGES, words::NO_MESSAGES_TEXT);
-            items.push(say(spoken("chat-empty", "agent", &hello, false), &look));
+            let hello = spoken("chat-empty", "agent", &hello, false);
+            items.push(("empty".to_owned(), say(hello, &look)));
         }
         items.extend(self.new_version(project, &look, cx));
         if project.producer_is_working() && !streams {
-            items.push(say(
-                div()
-                    .id(ids::PEC_WORKS)
-                    .test_support()
-                    .aria_label(words::PEC_WORKS)
-                    .text_color(look.soft)
-                    .child(words::PEC_WORKS),
-                &look,
-            ));
+            let words = div()
+                .id(ids::PEC_WORKS)
+                .test_support()
+                .aria_label(words::PEC_WORKS)
+                .text_color(look.soft)
+                .child(pulse("works", 0, div().child(words::PEC_WORKS)));
+            items.push((ids::PEC_WORKS.to_owned(), say(words, &look)));
         }
-        items.extend(waits(project, &self.state, controls, &look, cx));
+        let waits = waits(project, &self.state, controls, &look, cx);
+        let waits = waits.into_iter().enumerate();
+        items.extend(waits.map(|(index, item)| (format!("waits-{index}"), item)));
         if let Some(decision) = project.question() {
             let picked = self.picked.as_ref().filter(|(id, _)| *id == decision.id);
             let picked = picked.map(|(_, answer)| answer.as_str());
             let decide = controls.decide.clone();
-            items.push(question(decision, picked, decide, &look, cx));
+            let question = question(decision, picked, decide, &look, cx);
+            items.push((format!("asks-{}", decision.id), question));
         }
         let work = self.work.as_ref().and_then(|run| project.run(run));
-        items.extend(work.and_then(|run| works(&run.summary, project, controls, &look)));
+        let work = work.and_then(|run| works(&run.summary, project, controls, &look));
+        items.extend(work.map(|work| ("work".to_owned(), work)));
         items
     }
 }
@@ -309,6 +331,10 @@ fn decided<'a>(project: &'a ProjectModel, chat: &ChatModel) -> Vec<&'a Version> 
     });
     versions.sort_by_key(|version| version.decided);
     versions
+}
+
+fn old_id(version: &Version) -> String {
+    format!("old-{}", version.number)
 }
 
 fn old_version(version: &Version, look: &Look) -> Div {
@@ -382,12 +408,18 @@ impl Render for NotesView {
             .track_scroll(&self.scroll)
             .on_scroll(cx.listener(|view, _, _, _| view.follows = false))
             // Few notes stand at the bottom, near the pocket.
-            .children(
-                items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, item)| item.flex_none().when(index == 0, Styled::mt_auto)),
-            );
+            .children(items.into_iter().enumerate().map(|(index, (id, item))| {
+                let item = item.flex_none().when(index == 0, Styled::mt_auto);
+                let id = SharedString::from(id);
+                Glide::new(id.clone(), enter(id, 0, item)).follows(self.follows)
+            }));
+        // The notes go under the name of the apron.
+        let scrolled = self.scroll.offset().y < px(0.);
+        let log = div()
+            .relative()
+            .size_full()
+            .child(log)
+            .when(scrolled, |log| log.child(soft_edge(look.cloth)));
         let pocket = div()
             .flex()
             .flex_col()

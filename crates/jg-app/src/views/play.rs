@@ -24,6 +24,7 @@ use crate::views::away::AwayView;
 use crate::views::bar::bar;
 use crate::views::compare::CompareView;
 use crate::views::director::Bindings;
+use crate::views::kit::motion::{Glide, enter, part};
 use crate::views::kit::{Fill, room, shelf, version_jar};
 use crate::views::notes::NotesView;
 use crate::views::stage::StageView;
@@ -308,7 +309,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
         })
         .filter_map(|run| Some((run, name(run)?)));
     jars.extend(active.map(|(run, name)| Jar {
-        name,
+        name: format!("{}: {name}", words::NOW),
         fill: Fill::Part(0.5),
         number: None,
         run: (run.state != RunState::Paused).then(|| run.run.clone()),
@@ -335,6 +336,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
 
 fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
     let jar = |(index, jar): (usize, Jar)| {
+        let key = SharedString::from(format!("{:?}-{}", jar.number, jar.name));
         let id = SharedString::from(ids::version(index));
         let focus = look.jam_text;
         let look_of = |element: Div| {
@@ -366,7 +368,7 @@ fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
             .border_color(gpui_kit::transparent_black())
             .focus_visible(move |style| style.border_color(focus))
             .cursor_pointer();
-        match (jar.number, jar.run.clone()) {
+        let place = match (jar.number, jar.run.clone()) {
             (Some(number), _) => place.child(
                 button
                     .on_click(cx.listener(move |view, _, _, cx| view.take_jar(number, cx)))
@@ -391,7 +393,9 @@ fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
                     .border_color(gpui_kit::transparent_black())
                     .child(look_of(div())),
             ),
-        }
+        };
+        let order = u8::try_from(index).unwrap_or(0);
+        Glide::new(key.clone(), enter(key, order, place))
     };
     div()
         .relative()
@@ -413,7 +417,7 @@ fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
 }
 
 impl Render for PlayView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.arrive(cx);
         let look = Look::of(cx);
         let Some(project) = self.state.read(cx).project.clone() else {
@@ -425,15 +429,26 @@ impl Render for PlayView {
         let on_stage = self.program.as_ref().map_or(current, |it| it.version);
         // The stage of the first minutes shows what comes.
         let jars = (!project.is_first()).then(|| jars(project, on_stage));
-        let name = project.title().to_owned();
         let controls = (self.bindings)(&self.state, cx);
-        let page = room(&look).child(bar(&self.state, name, Screen::Play, &controls, &look, cx));
+        let to_waits = cx.listener(|view, _, _, cx| {
+            view.away = None;
+            view.close(cx);
+            view.notes.update(cx, NotesView::show_newest);
+            cx.notify();
+        });
+        let screen = Screen::Play;
+        let bar = bar(&self.state, screen, &controls, to_waits, &look, window, cx);
+        let page = room(&look).child(bar);
         if let Some(away) = self.away.as_ref().filter(|_| self.compare.is_none()) {
-            return page.child(div().flex_1().min_h_0().child(away.clone()));
+            let away = enter("away", 0, div().size_full().child(away.clone()));
+            return page.child(part(0, div().flex_1().min_h_0().child(away), cx));
         }
         let stage = match &self.compare {
-            Some(compare) => compare.clone().into_any_element(),
-            None => self.stage.clone().into_any_element(),
+            Some(compare) => {
+                let id = ("compare", compare.entity_id());
+                enter(id, 0, div().size_full().child(compare.clone()))
+            }
+            None => enter("stage", 0, div().size_full().child(self.stage.clone())),
         };
         let versions = jars.map(|jars| versions(jars, &look, cx));
         page.child(
@@ -444,7 +459,8 @@ impl Render for PlayView {
                 .gap(px(24.))
                 .px(px(24.))
                 .pb(px(22.))
-                .child(
+                .child(part(
+                    0,
                     div()
                         .flex_1()
                         .min_w_0()
@@ -453,14 +469,17 @@ impl Render for PlayView {
                         .gap(px(14.))
                         .child(div().flex_1().min_h_0().child(stage))
                         .children(versions),
-                )
-                .child(
+                    cx,
+                ))
+                .child(part(
+                    1,
                     div().flex_none().w(px(340.)).h_full().child(
                         self.notes
                             .clone()
                             .cached(StyleRefinement::default().size_full()),
                     ),
-                ),
+                    cx,
+                )),
         )
     }
 }

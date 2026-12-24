@@ -11,7 +11,7 @@ pub mod tools;
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 use jg_protocol::jg_domain::card::CardLine;
@@ -33,6 +33,8 @@ use crate::words;
 
 /// How often the app tries to open a game that another service still holds.
 const IN_USE_GAP: Duration = Duration::from_secs(2);
+/// The run of Pec starts in this time.
+const START_GAP: Duration = Duration::from_secs(8);
 /// How often the shelf asks what is new.
 const LOOK_GAP: Duration = Duration::from_secs(5);
 
@@ -60,6 +62,8 @@ pub struct AppState {
     pub tools: ToolsModel,
     pub toolchain: ToolchainModel,
     pub notice: Option<String>,
+    /// When the director last asked Pec for something. The run of Pec starts a moment later.
+    asked: Option<Instant>,
     /// The message that the service refused. The notes show it again.
     pub unsent: Option<String>,
     pub error: Option<ErrorScreen>,
@@ -94,6 +98,7 @@ impl AppState {
             tools: ToolsModel::default(),
             toolchain: ToolchainModel::default(),
             notice: None,
+            asked: None,
             unsent: None,
             error: None,
             shelf: ShelfModel::default(),
@@ -147,6 +152,13 @@ impl AppState {
         }
         self.save_settings();
         cx.notify();
+    }
+
+    /// How many things wait for the director's answer in the notes.
+    pub fn waits(&self, cx: &App) -> usize {
+        let project = self.project.as_ref();
+        let waits = project.map_or(0, |project| project.read(cx).waits().len());
+        waits + usize::from(self.tools.none_found())
     }
 
     /// What waits for the director's answer, in one line. The files of the game wait in Parts.
@@ -312,6 +324,11 @@ impl AppState {
         self.make(CommandBody::StartIdea { idea }, Screen::NewGame, cx);
     }
 
+    /// Pec has the words of the director, and did not start to work yet.
+    pub fn just_asked(&self) -> bool {
+        self.asked.is_some_and(|asked| asked.elapsed() < START_GAP)
+    }
+
     /// Changes one line of the card, with no agent. A refusal shows as the notice.
     pub fn change_card(&self, line: CardLine, text: String, cx: &mut Context<Self>) {
         let body = |project| CommandBody::ChangeCard {
@@ -348,6 +365,7 @@ impl AppState {
                 this.creating = false;
                 match made {
                     Ok(ReplyBody::Created { path, .. }) => {
+                        this.asked = Some(Instant::now());
                         this.settings.draft = (screen == Screen::NewGame).then(|| path.clone());
                         this.open(path, cx);
                         this.show(screen, cx);
@@ -357,6 +375,8 @@ impl AppState {
                 }
                 cx.notify();
             });
+            cx.background_executor().timer(START_GAP).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
     }

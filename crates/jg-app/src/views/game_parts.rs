@@ -9,11 +9,12 @@ use std::time::Duration;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Corners, Div, Entity, FontWeight, ImageSource, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, Rgba, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, TestSupportExt as _,
-    Window, div, img, px, rgb,
+    AnyElement, App, ClickEvent, Context, Corners, Div, Entity, FontWeight, ImageSource,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, Rgba,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Task, TestSupportExt as _, Window, div, img, px, rgb,
 };
+use image::RgbaImage;
 use image::imageops::{self, FilterType};
 use jg_protocol::jg_domain::asset::{AssetEntry, BlockerReason, StampedBy};
 use jg_protocol::jg_domain::common::{Entry, RelPath};
@@ -25,8 +26,10 @@ use crate::models::project::{MediaKind, ProjectModel, media_kind};
 use crate::theme::{INK, Look};
 use crate::views::bar::bar;
 use crate::views::director::Bindings;
+use crate::views::kit::motion::{Glide, enter, fade, part};
 use crate::views::kit::{
-    Ink, InkButton, Pose, card, choice, choices, crew, framed, icon, room, title,
+    Ink, InkButton, Pose, card, choice, choices, crew, framed, icon, room, soft_edge, soft_foot,
+    title,
 };
 use crate::views::{Screen, department_name};
 use crate::{ids, words};
@@ -86,6 +89,7 @@ pub struct PartsView {
     silent: Option<(RelPath, &'static str)>,
     /// The part that the bar asks about.
     asks: Option<RelPath>,
+    scroll: ScrollHandle,
     _ticker: Option<Task<()>>,
 }
 
@@ -127,6 +131,7 @@ impl PartsView {
             playback: None,
             silent: None,
             asks: None,
+            scroll: ScrollHandle::new(),
             _ticker: ticker,
         };
         view.load(cx);
@@ -220,7 +225,7 @@ impl PartsView {
         };
         div()
             .flex_none()
-            .px(px(SIDE))
+            .pt(px(6.))
             .pb(px(18.))
             .flex()
             .flex_wrap()
@@ -269,8 +274,15 @@ impl PartsView {
                 if *cut_out {
                     frame
                         .bg(rgb(GROUNDS[index % GROUNDS.len()]))
-                        .p(px(14.))
-                        .child(img(source).size_full().object_fit(ObjectFit::Contain))
+                        // A picture in the flow takes the height of its own shape.
+                        .child(
+                            div().absolute().inset(px(14.)).child(
+                                img(source)
+                                    .absolute()
+                                    .size_full()
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                        )
                 } else {
                     frame.child(framed(source, Corners::all(px(17.))))
                 }
@@ -283,8 +295,15 @@ impl PartsView {
                 .into_any_element(),
             _ => frame.bg(look.wall_2).into_any_element(),
         };
+        // The picture comes when it is read.
+        let read = !matches!(part, None | Some(Part::Blank));
+        let frame = fade(
+            SharedString::from(format!("read-{read}")),
+            0,
+            div().child(frame),
+        );
         let name = name(asset);
-        div()
+        let tile = div()
             .id(SharedString::from(ids::asset(path)))
             .role(Role::Group)
             .test_support()
@@ -298,8 +317,10 @@ impl PartsView {
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .child(name),
             )
-            .child(self.line(asset, part, project, look, cx))
-            .into_any_element()
+            .child(self.line(asset, part, project, look, cx));
+        let id = SharedString::from(format!("tile-{path}"));
+        let order = u8::try_from(index.min(10)).unwrap_or(0);
+        Glide::new(id.clone(), enter(id, order, div().child(tile))).into_any_element()
     }
 
     /// What it is and who made it, or the question about it.
@@ -418,7 +439,12 @@ impl PartsView {
     }
 
     /// What the director must say about the usage rights.
-    fn rights(&self, project: &ProjectModel, look: &Look, cx: &Context<Self>) -> Option<Div> {
+    fn rights(
+        &self,
+        project: &ProjectModel,
+        look: &Look,
+        cx: &Context<Self>,
+    ) -> Option<(String, Div)> {
         let files: Vec<&AssetEntry> = project.game_files().collect();
         let open: Vec<&&AssetEntry> = files.iter().filter(|asset| nobody_knows(asset)).collect();
         let lost: Vec<String> = files
@@ -483,7 +509,7 @@ impl PartsView {
         } else {
             return None;
         };
-        Some(rights_bar(head, text, buttons, look))
+        Some((head.clone(), rights_bar(head, text, buttons, look)))
     }
 }
 
@@ -597,7 +623,7 @@ fn line(asset: &AssetEntry, part: Option<&Part>, project: &ProjectModel) -> Stri
 }
 
 fn picture(bytes: &[u8]) -> Option<Part> {
-    let mut picture = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let mut picture = without_edge(image::load_from_memory(bytes).ok()?.into_rgba8());
     let (width, height) = picture.dimensions();
     let long = width.max(height).max(1);
     if long <= TINY {
@@ -618,6 +644,21 @@ fn picture(bytes: &[u8]) -> Option<Part> {
         panorama: super::stage::ratio(width, height.max(1)) >= PANORAMA && !cut_out,
         cut_out,
     })
+}
+
+/// Cuts the empty edge off, so a small thing on a large empty sheet is not small in its tile.
+fn without_edge(picture: RgbaImage) -> RgbaImage {
+    let there = picture
+        .enumerate_pixels()
+        .filter(|(_, _, pixel)| pixel.0[3] > 8);
+    let around = there.fold(None, |around, (x, y, _)| {
+        let (left, top, right, bottom) = around.unwrap_or((x, y, x, y));
+        Some((left.min(x), top.min(y), right.max(x), bottom.max(y)))
+    });
+    let Some((left, top, right, bottom)) = around else {
+        return picture;
+    };
+    imageops::crop_imm(&picture, left, top, right - left + 1, bottom - top + 1).to_image()
 }
 
 fn sound(bytes: Vec<u8>) -> Option<Part> {
@@ -660,12 +701,14 @@ impl Render for PartsView {
         let count = if width >= WIDE { ROW.0 } else { ROW.1 };
         let unit = ((width - 2. * SIDE - GAP * (count - 1.)) / count).floor();
         let shows = |asset: &&AssetEntry| {
-            matches!(
-                (self.shows, media_kind(asset.media.as_str())),
-                (Shows::Everything, Some(_))
-                    | (Shows::Pictures, Some(MediaKind::Image))
-                    | (Shows::Sounds, Some(MediaKind::Sound))
-            )
+            // The same icon in each size that a phone wants.
+            !asset.media.is_in("game/mobile")
+                && matches!(
+                    (self.shows, media_kind(asset.media.as_str())),
+                    (Shows::Everything, Some(_))
+                        | (Shows::Pictures, Some(MediaKind::Image))
+                        | (Shows::Sounds, Some(MediaKind::Sound))
+                )
         };
         let tiles: Vec<AnyElement> = project
             .game_files()
@@ -685,20 +728,30 @@ impl Render for PartsView {
                 .child(title(words::NO_PARTS, 25.))
                 .child(div().text_color(look.soft).child(words::NO_PARTS_TEXT))
         });
-        let name = project.title().to_owned();
-        room(&look)
-            .child(bar(&self.state, name, Screen::Parts, &controls, &look, cx))
-            .child(self.head(&look, cx))
+        let state = self.state.clone();
+        let to_waits = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            state.update(cx, |state, cx| state.show(Screen::Play, cx));
+        };
+        let screen = Screen::Parts;
+        let bar = bar(&self.state, screen, &controls, to_waits, &look, window, cx);
+        let scrolled = self.scroll.offset().y < px(0.);
+        let more = self.scroll.offset().y > -self.scroll.max_offset().y;
+        let rights = self.rights(project, &look, cx);
+        let parts = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
             .child(
                 div()
                     .id("parts")
-                    .flex_1()
-                    .min_h_0()
+                    .size_full()
+                    .track_scroll(&self.scroll)
                     .overflow_y_scroll()
                     .px(px(SIDE))
                     .pb(px(24.))
                     .flex()
                     .flex_col()
+                    .child(self.head(&look, cx))
                     .children(empty)
                     .child(
                         div()
@@ -709,6 +762,17 @@ impl Render for PartsView {
                             .children(tiles),
                     ),
             )
-            .children(self.rights(project, &look, cx))
+            .when(scrolled, |parts| parts.child(soft_edge(look.wall)))
+            .when(more, |parts| parts.child(soft_foot(look.wall)));
+        room(&look)
+            .child(bar)
+            .child(part(0, parts, cx))
+            .children(rights.map(|(head, rights)| {
+                part(
+                    1,
+                    div().child(enter(SharedString::from(head), 0, rights)),
+                    cx,
+                )
+            }))
     }
 }

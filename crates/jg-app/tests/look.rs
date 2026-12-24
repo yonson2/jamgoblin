@@ -12,8 +12,8 @@ use std::time::Duration;
 use gpui_kit::component::theme::{Theme, ThemeMode};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AppContext as _, Context, Corners, FontWeight, HeadlessAppContext, Image, ImageFormat,
-    IntoElement, ParentElement as _, Render, Styled as _, Window, div, px, rgb, size,
+    AnyWindowHandle, AppContext as _, Context, Corners, FontWeight, HeadlessAppContext, Image,
+    ImageFormat, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px, rgb, size,
 };
 use jg_app::app_settings::AppSettings;
 use jg_app::audio::{Audio, AudioMode};
@@ -586,6 +586,29 @@ fn draw<V: Render + 'static>(
     if !mine {
         return;
     }
+    let (mut cx, window) = open(mode, (width, height), view);
+    let frames = |cx: &mut HeadlessAppContext, count: u32| frames(cx, window, count);
+    frames(&mut cx, 25);
+    for id in clicks {
+        cx.update_window(window, |_, window, cx| window.click(*id, cx))
+            .unwrap();
+        frames(&mut cx, 150);
+    }
+    let picture = cx.capture_screenshot(window).unwrap();
+    let first = *picture.get_pixel(0, 0);
+    assert!(
+        picture.pixels().any(|pixel| *pixel != first),
+        "{name} is empty"
+    );
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("look-{name}.png"));
+    picture.save(&file).unwrap();
+}
+
+fn open<V: Render + 'static>(
+    mode: ThemeMode,
+    (width, height): (f32, f32),
+    view: impl FnOnce(&mut Context<V>) -> V,
+) -> (HeadlessAppContext, AnyWindowHandle) {
     let platform = gpui_kit::platform::current_platform(true);
     let mut cx = HeadlessAppContext::with_platform(
         platform.text_system(),
@@ -604,33 +627,110 @@ fn draw<V: Render + 'static>(
             cx.new(|cx| gpui_kit::base::Root::new(view, window, cx))
         })
         .unwrap();
-    // The pictures decode in the background, and a game needs real time.
-    let frames = |cx: &mut HeadlessAppContext, count: u32| {
-        for _ in 0..count {
-            cx.run_until_parked();
-            cx.advance_clock(Duration::from_millis(16));
-            cx.update_window(window.into(), |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-            })
-            .unwrap();
-            std::thread::sleep(Duration::from_millis(16));
-        }
-    };
-    frames(&mut cx, 25);
-    for id in clicks {
-        cx.update_window(window.into(), |_, window, cx| window.click(*id, cx))
-            .unwrap();
-        frames(&mut cx, 150);
+    (cx, window.into())
+}
+
+/// The pictures decode in the background, and a game needs real time.
+fn frames(cx: &mut HeadlessAppContext, window: AnyWindowHandle, count: u32) {
+    for _ in 0..count {
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(16));
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(16));
     }
-    let picture = cx.capture_screenshot(window.into()).unwrap();
-    let first = *picture.get_pixel(0, 0);
-    assert!(
-        picture.pixels().any(|pixel| *pixel != first),
-        "{name} is empty"
+}
+
+/// What happens in a film.
+type Act = Box<dyn Fn(&mut AppState, &mut Context<AppState>)>;
+
+/// Draws how the app moves: a row of pictures for each act, 64 ms after each other. Only with the
+/// name of the film: `cargo test -p jg-app --test look -- film-idea`.
+fn film(name: &str, view: impl Fn(&mut Context<RootView>) -> RootView, acts: &[Act]) {
+    const TILES: u32 = 8;
+    if std::env::args().nth(1).as_deref() != Some(name) {
+        return;
+    }
+    let mut state = None;
+    let (mut cx, window) = open(ThemeMode::Light, (1280., 800.), |cx| {
+        let view = view(cx);
+        view.state.update(cx, |state, _| {
+            state.clock = AnimationClock::running(time::UtcOffset::UTC);
+        });
+        state = Some(view.state.clone());
+        view
+    });
+    let state = state.unwrap();
+    let rows = u32::try_from(acts.len()).unwrap();
+    let mut strip = image::RgbaImage::new(640 * TILES / 2, 400 * rows * 2);
+    frames(&mut cx, window, 40);
+    for (row, act) in (0..).zip(acts) {
+        cx.update(|cx| state.update(cx, |state, cx| act(state, cx)));
+        for tile in 0..TILES {
+            frames(&mut cx, window, 4);
+            let picture = cx.capture_screenshot(window).unwrap();
+            let small = image::imageops::thumbnail(&picture, 640, 400);
+            let (x, y) = (tile % 4 * 640, (row * 2 + tile / 4) * 400);
+            image::imageops::replace(&mut strip, &small, x.into(), y.into());
+        }
+        // The next act starts when all is still.
+        frames(&mut cx, window, 60);
+    }
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.png"));
+    strip.save(&file).unwrap();
+}
+
+/// From the idea to the first minutes of the game, and between the screens.
+fn films() {
+    let idea = |said: &[(&str, &str)]| common::with_chat(project("new-project").0, said);
+    film(
+        "film-idea",
+        |cx| app(None, Screen::NewGame, cx),
+        &[
+            Box::new(|state, cx| {
+                state.creating = true;
+                cx.notify();
+            }),
+            Box::new(move |state, cx| {
+                state.creating = false;
+                state.settings.draft = Some(PathBuf::from("idea"));
+                state.path = Some(PathBuf::from("idea"));
+                let said = [("director", common::IDEA), ("agent", "A slow mail rocket.")];
+                state.set_project(common::with_card(idea(&said)), cx);
+            }),
+            Box::new(|state, cx| {
+                state.settings.draft = None;
+                state.set_project(common::with_card(project("studio-busy").0), cx);
+                state.show(Screen::Play, cx);
+            }),
+        ],
     );
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("look-{name}.png"));
-    picture.save(&file).unwrap();
+    film(
+        "film-screens",
+        |cx| connected(project("studio-busy"), Screen::Shelf, cx, |_| {}),
+        &[
+            Box::new(|state, cx| state.show(Screen::Play, cx)),
+            Box::new(|state, cx| {
+                let project = state.project.clone().unwrap();
+                project.update(cx, |project, _| {
+                    let said = [
+                        ("director", "Can the knight jump higher?"),
+                        ("agent", "Yes. A code goblin makes it now."),
+                    ];
+                    *project = common::with_ways(common::with_chat(project.clone(), &said));
+                });
+                state.notice = Some("A goblin works on this now".to_owned());
+                cx.notify();
+            }),
+            Box::new(|state, cx| {
+                state.notice = None;
+                state.show(Screen::Parts, cx);
+            }),
+        ],
+    );
 }
 
 fn main() {
@@ -730,6 +830,7 @@ fn main() {
         );
     }
     the_rest();
+    films();
     if game().is_some() {
         with_a_game();
     }
