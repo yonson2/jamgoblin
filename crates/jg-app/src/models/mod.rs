@@ -22,7 +22,7 @@ use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PlayBuild, PushEvent, Reply
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
-use crate::models::project::{NeedsYou, ProjectModel};
+use crate::models::project::ProjectModel;
 use crate::models::shelf::ShelfModel;
 use crate::models::toolchain::ToolchainModel;
 use crate::models::tools::ToolsModel;
@@ -83,40 +83,6 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// What waits for the director: the project's list, and a missing agent tool.
-    pub fn needs_you_count(&self, cx: &App) -> usize {
-        self.project
-            .as_ref()
-            .map_or(0, |project| project.read(cx).needs_you().len())
-            + usize::from(self.tools.none_found())
-    }
-
-    /// The notice text: the one item's title, else a count by kind.
-    pub fn needs_you_text(&self, cx: &App) -> Option<String> {
-        let tool_missing = self.tools.none_found();
-        let project = self.project.as_ref().map(|project| project.read(cx));
-        let items = project.map_or_else(Vec::new, ProjectModel::needs_you);
-        match items.len() + usize::from(tool_missing) {
-            0 => None,
-            1 if tool_missing => Some(words::NO_AGENT_TOOL.to_owned()),
-            1 => project.map(|project| project.needs_you_title(&items[0])),
-            _ => {
-                let all = |f: fn(&NeedsYou<'_>) -> bool| !tool_missing && items.iter().all(f);
-                let tail = if all(|item| matches!(item, NeedsYou::Blocked(_))) {
-                    words::ARE_BLOCKED_FROM_SALE
-                } else if all(|item| matches!(item, NeedsYou::Check(_))) {
-                    words::TO_FIX
-                } else {
-                    words::WAIT_FOR_YOU
-                };
-                Some(format!(
-                    "{} {tail}",
-                    project::kind_count(&items, tool_missing)
-                ))
-            }
-        }
-    }
-
     pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
         Self {
             screen: Screen::default(),
@@ -193,24 +159,10 @@ impl AppState {
         }
     }
 
-    /// Reads the logs the current screen shows and the snapshot does not hold.
+    /// Reads the part of the chat that the snapshot does not hold.
     fn load_for_screen(&self, cx: &mut Context<Self>) {
-        let Some(project) = &self.project else {
-            return;
-        };
-        if matches!(self.screen, Screen::Chat | Screen::Play | Screen::NewGame) {
+        if matches!(self.screen, Screen::Play | Screen::NewGame) {
             self.load_chat_history(cx);
-        }
-        if let Screen::Department(department) = self.screen {
-            let runs: Vec<RunId> = project
-                .read(cx)
-                .department_runs(department)
-                .filter(|run| run.history.is_none())
-                .map(|run| run.summary.run.clone())
-                .collect();
-            for run in runs {
-                self.load_run_history(run, cx);
-            }
         }
     }
 
@@ -699,17 +651,6 @@ impl AppState {
         .detach();
     }
 
-    /// Selects the studio artwork of the open project (`None` clears it). On success, the new
-    /// snapshot shows the change. An error is the service's reason.
-    pub fn set_artwork(
-        &self,
-        artwork: Option<RelPath>,
-        cx: &mut Context<Self>,
-    ) -> Task<Result<(), String>> {
-        self.project_command(|project| CommandBody::SetArtwork { project, artwork }, cx)
-    }
-
-    /// Sends a command about the open project. An error is the service's reason.
     fn project_command(
         &self,
         body: impl FnOnce(ProjectId) -> CommandBody,
@@ -788,38 +729,6 @@ impl AppState {
         {
             eprintln!("jamgoblin: cannot save the settings: {error}");
         }
-    }
-
-    /// Loads the history of a run once, with `ReadLog`.
-    pub fn load_run_history(&self, run: RunId, cx: &mut Context<Self>) {
-        let Some(project) = self.project.clone() else {
-            return;
-        };
-        let (id, log, end) = {
-            let model = project.read(cx);
-            let Some(run) = model.run(&run) else {
-                return;
-            };
-            if run.history.is_some() {
-                return;
-            }
-            (
-                model.id.clone(),
-                run.summary.cursor.log.clone(),
-                run.history_end,
-            )
-        };
-        let source = Rc::clone(&self.source);
-        cx.spawn(async move |_, cx| {
-            let lines = source.read_log(&id, &log, 0, end).await.unwrap_or_default();
-            project.update(cx, |model, cx| {
-                if let Some(run) = model.run_mut(&run) {
-                    run.set_history(&lines);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     /// Loads the producer chat's history once, with `ReadLog`.

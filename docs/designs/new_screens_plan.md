@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 7 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
+* **Status:** Approved by the owner on 2026-12-24. All 8 steps are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
@@ -140,7 +140,7 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 
 ### Remove the clay studio (step 8)
 
-26. **Delete:** `crates/jg-app/src/studio/`, `crates/jg-app/assets/studio/` (43 MB), `crates/jg-clip/`, the old views, `art-src/studio/` (53 MB), `tools/art/blender/`, `install_sprites.py`, `room_lights.py`, `pilot.py`, `views.py`, `docs/art/codex-brief.md`, `room-brief.md`, `studio-plan.md`, `pilot.md`, and `nasm` in CI. Pec's 3D model in `art-src/brand/pec` stays. Git keeps the rest in its history. Update `AGENTS.md` and `jam_goblin.md`.
+26. **Delete:** `crates/jg-app/src/studio/`, `crates/jg-app/assets/studio/` (43 MB), `crates/jg-clip/`, the old views, `art-src/studio/` (53 MB), `tools/art/blender/`, `install_sprites.py`, `room_lights.py`, `pilot.py`, `views.py`, the `make_*.py` scripts, `docs/art/codex-brief.md`, `room-brief.md`, `studio-plan.md`, `pilot.md`, and `nasm` in CI. Pec's 3D model in `art-src/brand/pec` stays, and `blender/digits.py` that builds its hands. Git keeps the rest in its history. The project format keeps `artwork` and the service keeps `SetArtwork`, which only the old studio used: a game that has the field must still open. New in the app: a click on the jar of a goblin at work shows a note with "Stop it".
 
 ## Verification plan
 

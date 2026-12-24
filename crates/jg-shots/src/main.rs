@@ -18,9 +18,6 @@ const OS: &str = if cfg!(target_os = "macos") {
     "linux"
 };
 
-/// The sidebar screens, by their ids in design file 46.
-const NAV: [&str; 6] = ["studio", "chat", "needs-you", "tasks", "assets", "rights"];
-const DEPARTMENTS: [&str; 6] = ["producer", "art", "audio", "story", "code", "qa"];
 const FIRST_RUN: &str = "first-run";
 /// These runs are also shot in dark mode, into `<folder>-dark`.
 const DARK: [&str; 6] = [
@@ -167,23 +164,10 @@ fn runs(root: &Path, only: Option<&str>) -> Result<Vec<Run>> {
     Ok(runs)
 }
 
-/// Each sidebar screen, then each department through its studio spot.
+/// Every screen, each from the one before it. The app opens a project on Play.
 fn project_screens() -> Vec<(String, Vec<String>)> {
-    let nav = NAV
-        .iter()
-        .map(|screen| ((*screen).to_owned(), vec![format!("click id:nav-{screen}")]));
-    let departments = DEPARTMENTS.iter().map(|department| {
-        (
-            format!("department-{department}"),
-            vec![
-                "click id:nav-studio".to_owned(),
-                format!("click id:spot-{department}"),
-            ],
-        )
-    });
-    // The last ones have no sidebar.
-    let last = [
-        ("play", ["nav-play"].as_slice()),
+    [
+        ("play", [].as_slice()),
         ("parts", &["tab-parts"]),
         ("settings", &["play-settings"]),
         ("shelf", &["settings-back", "to-shelf"]),
@@ -192,8 +176,8 @@ fn project_screens() -> Vec<(String, Vec<String>)> {
     .map(|(screen, ids)| {
         let clicks = ids.iter().map(|id| format!("click id:{id}"));
         (screen.to_owned(), clicks.collect())
-    });
-    nav.chain(departments).chain(last).collect()
+    })
+    .to_vec()
 }
 
 struct Driver {

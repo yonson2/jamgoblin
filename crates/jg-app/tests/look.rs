@@ -16,7 +16,6 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, Styled as _, Window, div, px, rgb, size,
 };
 use jg_app::app_settings::AppSettings;
-use jg_app::assets::AppAssets;
 use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
 use jg_app::models::project::ProjectModel;
@@ -459,6 +458,9 @@ fn the_rest() {
             );
             connected((game, root), Screen::Play, cx, |_| {})
         });
+        picture("work", &["version-1"], &|cx| {
+            connected(project("studio-busy"), Screen::Play, cx, |_| {})
+        });
         picture("asleep", &[], &|cx| {
             connected(project("rate-limited"), Screen::Play, cx, |_| {})
         });
@@ -587,7 +589,7 @@ fn draw<V: Render + 'static>(
     let platform = gpui_kit::platform::current_platform(true);
     let mut cx = HeadlessAppContext::with_platform(
         platform.text_system(),
-        Arc::new(AppAssets),
+        Arc::new(gpui_kit::assets::Assets),
         gpui_kit::platform::current_headless_renderer,
     );
     cx.allow_parking();

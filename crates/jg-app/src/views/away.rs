@@ -62,7 +62,7 @@ impl AwayView {
             return;
         };
         let project = project.read(cx);
-        let revision = project.studio_game_preview().map(|(_, revision)| revision);
+        let revision = project.game_preview().map(|(_, revision)| revision);
         let revision = revision.unwrap_or_default();
         if self.looked.as_ref() == Some(&revision) {
             return;

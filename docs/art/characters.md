@@ -1,8 +1,8 @@
 # The studio characters
 
 * **Date:** 2026-12-18
-* **Status:** done. All six characters are built and installed in the app (2026-12-20). The briefs below stay
-  as the record.
+* **Status:** a record. These briefs made the clay models, which are only in the git history since 2026-12-24. The
+  [ink crew](../../art-src/brand/crew/NOTES.md) keeps the individual traits, the outfits and the colours.
 
 The six department characters are one goblin species ([pec.md](../brand/pec.md)). Pec, the producer, is one
 of them. Each character is a different individual, with its own outfit, its own props and one outfit colour,

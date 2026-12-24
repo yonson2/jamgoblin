@@ -35,7 +35,6 @@ fn a_demo_file_does_not_wait_for_the_director_until_it_changes() {
     record.parsed.as_mut().unwrap().plan = TEMPLATE_PLAN.to_owned();
     let model = ProjectModel::from_snapshot(id.clone(), snapshot.clone());
     assert_eq!(blocked(&model), before - 1);
-    assert_eq!(model.rights_summary(), format!("Blocked: {before} files"));
 
     snapshot.assets[index].reason = Some(BlockerReason::StaleRecord);
     assert_eq!(blocked(&ProjectModel::from_snapshot(id, snapshot)), before);

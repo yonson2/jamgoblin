@@ -1,13 +1,7 @@
-//! Stable element ids for the driver and the tests. Screen ids are those of design file 46.
+//! Stable element ids for the driver and the tests.
 
 use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId, TaskId};
-use jg_protocol::jg_domain::task::Department;
 
-pub const NEEDS_YOU_COUNT: &str = "needs-you-count";
-pub const TALK_TO_PEC: &str = "talk-to-pec";
-pub const STUDIO_ALERT: &str = "studio-alert";
-pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
-pub const RIGHTS_SUMMARY: &str = "rights-summary";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
@@ -18,37 +12,8 @@ pub fn message(index: usize) -> String {
     format!("message-{index}")
 }
 
-pub fn nav(screen: &str) -> String {
-    format!("nav-{screen}")
-}
-
-pub fn spot(department: Department) -> String {
-    format!("spot-{}", department.as_str())
-}
-
-/// The status line under a studio spot.
-pub fn status(department: Department) -> String {
-    format!("status-{}", department.as_str())
-}
-
-pub fn task(id: TaskId) -> String {
-    format!("task-{id}")
-}
-
-pub fn broken_task(index: usize) -> String {
-    format!("task-broken-{index}")
-}
-
-pub fn run(id: &RunId) -> String {
-    format!("run-{id}")
-}
-
 pub fn asset(path: &RelPath) -> String {
     format!("asset-{path}")
-}
-
-pub fn easel(path: &RelPath) -> String {
-    format!("easel-{path}")
 }
 
 pub fn decision(id: DecisionId) -> String {
@@ -59,25 +24,8 @@ pub fn decide(id: DecisionId) -> String {
     format!("decide-{id}")
 }
 
-/// One failed check, counted from 0.
-pub fn check(index: usize) -> String {
-    format!("check-{index}")
-}
-
-pub fn blocked(path: &RelPath) -> String {
-    format!("blocked-{path}")
-}
-
 pub fn approval(id: TaskId) -> String {
     format!("approval-{id}")
-}
-
-pub fn approve(id: TaskId) -> String {
-    format!("approve-{id}")
-}
-
-pub fn column(name: &str) -> String {
-    format!("column-{name}")
 }
 
 pub fn play(path: &RelPath) -> String {
@@ -87,10 +35,6 @@ pub fn play(path: &RelPath) -> String {
 /// The line under a sound: its progress, or why it cannot play.
 pub fn sound_status(path: &RelPath) -> String {
     format!("sound-status-{path}")
-}
-
-pub fn rights(path: &RelPath) -> String {
-    format!("rights-{path}")
 }
 
 pub fn tool(runtime: &str) -> String {
@@ -104,7 +48,6 @@ pub const CHECK_TOOLS: &str = "check-tools";
 pub const COPY_COMMAND: &str = "copy-packages-command";
 pub const DISK_USAGE: &str = "disk-usage";
 pub const INSTALL_STATUS: &str = "install-status";
-pub const PLAY_WEB: &str = "play-web";
 
 pub fn option(id: DecisionId, index: usize) -> String {
     format!("decision-{id}-option-{index}")
@@ -152,6 +95,8 @@ pub const STUCK: &str = "stuck";
 pub const TRY_WORK_AGAIN: &str = "try-work-again";
 pub const LEAVE_OUT: &str = "leave-out";
 pub const ASLEEP: &str = "asleep";
+pub const WORK: &str = "work";
+pub const STOP_WORK: &str = "stop-work";
 pub const START_NOW: &str = "start-now";
 pub const WAKE: &str = "wake";
 pub const BROKEN_FILES: &str = "broken-files";

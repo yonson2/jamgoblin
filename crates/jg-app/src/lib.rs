@@ -10,7 +10,6 @@ pub mod ids;
 pub mod models;
 pub mod preview;
 pub mod service_client;
-pub mod studio;
 pub mod theme;
 pub mod views;
 pub mod words;
@@ -28,6 +27,7 @@ use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
 use crate::models::AppState;
 use crate::service_client::{ClientConfig, ServiceClient};
+use crate::views::Screen;
 use crate::views::root::RootView;
 
 #[derive(Clone, Debug)]
@@ -44,7 +44,7 @@ pub struct AppConfig {
 
 pub fn run(config: AppConfig) {
     gpui_kit::application()
-        .with_assets(assets::AppAssets)
+        .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::init(cx);
@@ -78,17 +78,18 @@ pub fn run(config: AppConfig) {
                 .open
                 .clone()
                 .or_else(|| settings.recent.first().cloned());
+            let first = match config.open {
+                Some(_) => Screen::Play,
+                None => Screen::Shelf,
+            };
             let source = Rc::new(client.clone());
             let state = cx.new(|cx| {
                 let mut state = AppState::new(clock, settings, source)
                     .with_client(client, folders.config.clone());
-                if config.open.is_none() && open.is_some() {
-                    // The last game opens behind the shelf, so its work goes on.
-                    state.show(views::Screen::Shelf, cx);
-                }
-                match open {
-                    Some(path) => state.open(path, cx),
-                    None => state.show(views::Screen::Shelf, cx),
+                // The last game opens behind the shelf, so its work goes on.
+                state.show(first, cx);
+                if let Some(path) = open {
+                    state.open(path, cx);
                 }
                 state
             });

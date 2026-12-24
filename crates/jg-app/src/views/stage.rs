@@ -132,7 +132,7 @@ impl StageView {
             return;
         };
         let project = project.read(cx);
-        let Some((path, revision)) = project.studio_game_preview() else {
+        let Some((path, revision)) = project.game_preview() else {
             return;
         };
         if self.preview_revision.as_ref() == Some(&revision) {

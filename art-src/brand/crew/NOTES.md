@@ -1,6 +1,6 @@
 # The crew
 
-These ink drawings are the official Jam Goblin crew (owner, 2026-12-24). They replace the clay models of the studio.
+These ink drawings are the official Jam Goblin crew (owner, 2026-12-24). They replace the clay models of the studio, which are only in the git history. The key images that the sidecars name are there too.
 
 | Sheet | Figures, left to right |
 |---|---|

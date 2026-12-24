@@ -12,7 +12,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, RenderImage, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, div, px,
 };
-use jg_protocol::jg_domain::common::{DecisionId, ProjectId};
+use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RunId};
 use jg_protocol::jg_domain::note::{Note, NoteId, picture_path, time_text};
 use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::version::{Version, VersionState};
@@ -28,7 +28,7 @@ use crate::views::kit::{Ink, InkButton, apron, note, old, say, say_more};
 use crate::views::play::Choice;
 use crate::views::point::strip;
 use crate::views::question::question;
-use crate::views::waits::waits;
+use crate::views::waits::{waits, works};
 use crate::words;
 
 /// The lines of the pocket. More text makes it grow.
@@ -53,6 +53,8 @@ pub struct NotesView {
     picked: Option<(DecisionId, String)>,
     /// The pocket asks for another answer to a question.
     asked: bool,
+    /// The work that the director looks at.
+    work: Option<RunId>,
 }
 
 impl EventEmitter<Choice> for NotesView {}
@@ -90,6 +92,7 @@ impl NotesView {
             compares: None,
             picked: None,
             asked: false,
+            work: None,
         }
     }
 
@@ -129,6 +132,13 @@ impl NotesView {
 
     pub fn compares(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
         self.compares = version;
+        cx.notify();
+    }
+
+    /// The jar of a goblin at work: a click shows a note about it, and another click hides it.
+    pub fn look_at(&mut self, run: RunId, cx: &mut Context<Self>) {
+        self.work = (self.work.as_ref() != Some(&run)).then_some(run);
+        self.follows = true;
         cx.notify();
     }
 
@@ -270,6 +280,8 @@ impl NotesView {
             let decide = controls.decide.clone();
             items.push(question(decision, picked, decide, &look, cx));
         }
+        let work = self.work.as_ref().and_then(|run| project.run(run));
+        items.extend(work.and_then(|run| works(&run.summary, project, controls, &look)));
         items
     }
 }

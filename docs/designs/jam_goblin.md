@@ -517,7 +517,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
 
 ### The desktop app (GPUI + GPUI Kit)
 
-> **Changed (owner, 2026-12-23):** the 3D studio room and the seven screens below are replaced. The game itself is the studio: Play, Parts and Settings. See the [new screens plan](new_screens_plan.md). This section describes the app until that plan is done.
+> **Changed (owner, 2026-12-23):** the 3D studio room and the seven screens below are replaced. The game itself is the studio: Play, Parts and Settings. See the [new screens plan](new_screens_plan.md). That plan is done, and this section stays as a record.
 
 *   **State.** One `ServiceClient` entity holds the socket. It turns protocol events into updates of GPUI entities: one `ProjectModel` per open project, and one `RunModel` per visible run. Views read these models and never touch files. Images and audio arrive through `ReadBlob`.
 *   **Screens (M1):**
@@ -1559,9 +1559,11 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - every user-facing string, in one table;
       - it uses the studio words (Decision, Task, Second opinion, Usage rights, the department names), and none of the banned words (issue, gate, ledger, commit);
       - a unit test fails if a banned word appears in the table.
-    - **`ids.rs`:** stable element ids for the driver and the tests: `nav-<screen id>` for each sidebar entry, `spot-<department>` for each studio spot, and `needs-you-count`. The screen ids are those of file 46.
+    - **`ids.rs`:** stable element ids for the driver and the tests.
 
 #### 41. `./crates/jg-app/src/studio/mod.rs`, `./crates/jg-app/src/studio/character.rs` and `./crates/jg-app/src/studio/sprites.rs` (Create)
+
+> **Removed (2026-12-24):** the clay studio and `jg-clip` are gone. See the [new screens plan](new_screens_plan.md), file 26. This section stays as a record.
 
 *   **Type / Scope**: GPUI views.
 *   **Proposed Changes**:
@@ -1579,6 +1581,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **`life.rs`:** the small movements of the room: the candle, the steam, the dust in the sun, the arcade and the music.
 
 #### 42. `./crates/jg-app/src/views/` (Create: `mod.rs`, `root.rs`, `nav.rs`, `department.rs`, `chat.rs`, `needs_you.rs`, `tasks.rs`, `assets.rs`, `rights.rs`, `settings.rs`, `first_run.rs`)
+
+> **Removed (2026-12-24):** the screens are now the shelf, a new game, Play, Parts and Settings. There is no sidebar. See the [new screens plan](new_screens_plan.md), file 26. This section stays as a record.
 
 *   **Type / Scope**: GPUI views.
 *   **Proposed Changes**:
@@ -1619,6 +1623,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 #### 44. `./crates/jg-app/assets/studio/` and `./crates/jg-app/assets/fonts/` (Create)
 
+> **Removed (2026-12-24):** `assets/studio/` is gone. The crew is in `assets/crew/`, cut by `tools/art/crew.py`. See the [new screens plan](new_screens_plan.md), file 26. This section stays as a record.
+
 *   **Type / Scope**: Committed art and fonts, embedded with `rust-embed`.
 *   **Proposed Changes**:
     - **Studio files:**
@@ -1637,7 +1643,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **Licence of the studio art:** set by open question Q14 before the first public release.
     - **`fonts/`:** Bagel Fat One and Figtree (OFL-1.1). The CI macOS baseline depends on the bundled font, not on the fonts installed on the system.
 
-#### 45. `./crates/jg-app/tests/ui.rs`, `./crates/jg-app/tests/audio.rs` and `./crates/jg-app/tests/studio_art.rs` (Create)
+#### 45. `./crates/jg-app/tests/ui.rs` and `./crates/jg-app/tests/audio.rs` (Create)
 
 *   **Type / Scope**: GPUI Kit UI integration tests, run in headless test windows, or through the driver if step 1 finds no headless test windows.
 *   **Proposed Changes**:
@@ -1649,7 +1655,6 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
       - with the clock pinned, a state change switches the loop at once;
       - after a replay snapshot, a replayed `state` event changes the department's status line.
     - **`audio.rs`.** With `AudioMode::Disabled`, `audio.rs` reports "No audio device", and nothing panics (step 1). In step 4g, playing a fixture sound in the asset view shows the same text.
-    - **`studio_art.rs`.** It reads `assets/studio/manifest.toml`, and fails if a clip is missing, has another size than the manifest says, or does not connect the two spots.
     - **Driver fallback.** If step 1 finds no headless test windows, `ui.rs` starts the service and the app as `jg-shots` does, and reads the same values through the element ids.
 
 #### 46. `./crates/jg-shots/Cargo.toml` and `./crates/jg-shots/src/main.rs` (Create)
@@ -1669,9 +1674,9 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
       | Screen id | Route |
       |---|---|
-      | `studio`, `chat`, `needs-you`, `tasks`, `assets`, `rights`, `settings` | Click the sidebar entry `nav-<screen id>` (`ids.rs`) |
-      | `department-<name>` (6) | Click `spot-<name>` in the studio |
-      | `first-run`, `first-run-cli-missing` | Two extra runs, with no `--open` and an empty `JAMGOBLIN_HOME` (with Claude Code found, then with `none`) |
+      | `play` | `--open` starts here |
+      | `parts`, `settings`, `shelf`, `new-game` | Click from the screen before it |
+      | `first-run`, `first-run-cli-missing` | Two extra runs, with no `--open` and an empty `JAMGOBLIN_HOME`: the empty shelf with Claude Code found, then Settings with `none` |
 
     - **Capture.** For each screen, the runner follows the route, waits for the window to be idle, and sends `screenshot shots/<os>/<fixture>/<screen>.png`.
     - **Comparison (only with `--compare`, which `just shots-compare` passes; CI uses it on macOS):**
@@ -1690,6 +1695,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 #### 48. `./art-src/studio/` (Create, Git LFS for `.blend`, `.glb` and `.fbx`)
 
+> **Removed (2026-12-24):** the clay sources are only in the git history. The ink crew is in `art-src/brand/crew/`. See the [new screens plan](new_screens_plan.md), file 26. This section stays as a record.
+
 *   **Type / Scope**: Source art for the app's own studio.
 *   **Proposed Changes**:
     - One folder per character, holding:
@@ -1701,6 +1708,8 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - The room has its own folder.
 
 #### 49. `./tools/art/` (Create: `common.py`, `image.py`, `views.py`, `review.py`, `pilot.py`, `placeholder.py`, `install_sprites.py`, `models.toml`, `README.md`, and `blender/`)
+
+> **Removed (2026-12-24):** only `common.py`, `image.py`, `crew.py`, `review.py`, `models.toml` and `blender/digits.py` are left. See the [new screens plan](new_screens_plan.md), file 26. This section stays as a record.
 
 *   **Type / Scope**: Python 3.11 development tools, plus Blender Python scripts.
     - **Dependencies:** Pillow and the standard library.

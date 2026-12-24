@@ -1203,10 +1203,17 @@ async fn a_note_goes_to_the_producer_with_its_picture() {
     };
     assert!(is_rejected(&client.command(chat(b"GIF89a".to_vec())).await));
 
-    let sent = client.command(chat(png.clone())).await;
+    // The message can come before the reply.
+    let mut pushed = Vec::new();
+    let sent = client.command_with(chat(png.clone()), &mut pushed).await;
     assert_eq!(sent, ReplyResult::Ok(ReplyBody::Done));
+    let mut pushed = pushed.into_iter();
     let note = loop {
-        if let PushEvent::RunEvent { line, .. } = client.push().await
+        let push = match pushed.next() {
+            Some(push) => push,
+            None => client.push().await,
+        };
+        if let PushEvent::RunEvent { line, .. } = push
             && let Event::Message { role, note, .. } = line.event
         {
             assert_eq!(role, "director");

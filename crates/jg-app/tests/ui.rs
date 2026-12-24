@@ -1,5 +1,5 @@
 //! UI cases (design file 45). Fixture snapshots go through `ProjectModel::from_snapshot`, with a
-//! fixture `DataSource` and a pinned clock. One case per step-4 part.
+//! fixture `DataSource` and a pinned clock.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -12,17 +12,14 @@ use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
 use jg_app::ids;
 use jg_app::models::AppState;
-use jg_app::models::project::{
-    COLUMNS, CharacterState, DEPARTMENTS, DepartmentStatus, MediaKind, NeedsYou, ProjectModel,
-    StatusFlag, badge_word, blocker_words, column_word, media_kind, verdict_line,
-};
+use jg_app::models::project::{NeedsYou, ProjectModel};
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::views::Screen;
-use jg_app::views::director::{Bindings, Controls, WebBuild};
+use jg_app::views::director::{Bindings, Controls};
 use jg_app::views::play::{Jar, jars};
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{Entry, ProjectId, RelPath, RunId};
-use jg_protocol::jg_domain::event::{EventLine, parse_line};
+use jg_protocol::jg_domain::event::{EventLine, Outcome, parse_line};
 use jg_protocol::jg_domain::snapshot::{LogRef, RunState, replay_start};
 use jg_protocol::jg_domain::task::Department;
 use jg_protocol::jg_domain::version::{VersionState, version_path};
@@ -80,20 +77,6 @@ impl DataSource for FixtureSource {
     }
 }
 
-fn status(model: &ProjectModel, department: Department) -> DepartmentStatus {
-    model.department_status(department, UtcOffset::UTC)
-}
-
-fn working(line: &str) -> DepartmentStatus {
-    DepartmentStatus {
-        character: CharacterState::Working,
-        line: line.to_owned(),
-        flag: StatusFlag::None,
-    }
-}
-
-// 4a: service client, models and clock.
-
 #[test]
 fn needs_you_lists_decisions_checks_and_blockers() {
     assert_eq!(project("decision-waiting").needs_you().len(), 1);
@@ -103,77 +86,28 @@ fn needs_you_lists_decisions_checks_and_blockers() {
 }
 
 #[test]
-fn status_lines_follow_the_run_states() {
-    let busy = project("studio-busy");
-    assert_eq!(
-        status(&busy, Department::Art),
-        working("Working: Knight sprite")
-    );
-    assert_eq!(
-        status(&busy, Department::Story),
-        DepartmentStatus {
-            character: CharacterState::Idle,
-            line: "Idle".to_owned(),
-            flag: StatusFlag::None,
-        }
-    );
-    let limited = project("rate-limited");
-    assert_eq!(
-        status(&limited, Department::Code),
-        DepartmentStatus {
-            character: CharacterState::Waiting,
-            line: "Paused until 14:00".to_owned(),
-            flag: StatusFlag::None,
-        }
-    );
-    let decided = project("decision-waiting");
-    assert_eq!(
-        status(&decided, Department::Code).character,
-        CharacterState::Done
-    );
-    let art = status(&decided, Department::Art);
-    assert_eq!(art.flag, StatusFlag::NeedsYou);
-    assert_eq!(art.line, "Needs you: Art style");
-    let findings = status(&project("review-findings"), Department::Code);
-    assert_eq!(findings.flag, StatusFlag::NeedsYou);
-    assert_eq!(findings.line, "Needs you: Shadow swap");
-}
-
-#[test]
-fn a_replayed_state_event_changes_the_status_line() {
+fn a_replayed_event_starts_a_run() {
     let root = fixture("studio-busy");
     let snapshot = jg_store::load_project(&root).unwrap();
-    let log = snapshot
-        .runs
-        .iter()
-        .find(|run| run.run.as_str() == "r-art")
-        .unwrap()
-        .cursor
-        .log
-        .clone();
+    let art: RunId = "r-art".parse().unwrap();
+    let run = snapshot.runs.iter().find(|run| run.run == art).unwrap();
+    let log = run.cursor.log.clone();
     let mut model = ProjectModel::from_snapshot(
         ProjectId::from_canonical_path(&root.to_string_lossy()),
         replay_start(&snapshot),
     );
-    assert_eq!(
-        status(&model, Department::Art).character,
-        CharacterState::Idle
-    );
+    assert!(model.run(&art).is_none());
 
     let path = jg_store::log_path(&root, &log).unwrap();
     for (line, index) in jg_store::read_lines(&path, 0, 2).unwrap().iter().zip(0..) {
         model.apply_run_event(&log, Some(index), line);
     }
-    assert_eq!(
-        status(&model, Department::Art),
-        working("Working: Knight sprite")
-    );
+    let run = &model.run(&art).unwrap().summary;
+    assert_eq!(run.state, RunState::Working);
+    assert_eq!(run.department, Department::Art);
 
     model.restart();
-    assert_eq!(
-        status(&model, Department::Art).character,
-        CharacterState::Idle
-    );
+    assert!(model.run(&art).is_none());
 }
 
 #[test]
@@ -266,127 +200,11 @@ fn every_fixture_renders(cx: &mut TestAppContext) {
         "rate-limited",
         "ways-to-try",
     ] {
-        open(cx, name);
+        let (window, state) = open(cx, name);
+        show(cx, window, &state, Screen::Play);
+        show(cx, window, &state, Screen::Parts);
     }
 }
-
-// 4b: navigation and the studio.
-
-#[gpui_kit::test]
-fn the_sidebar_opens_every_screen(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    for target in Screen::NAV.into_iter().rev() {
-        // Play, Parts and Settings have no sidebar.
-        show(cx, window, &state, Screen::Studio);
-        cx.update_window(window, |_, window, cx| {
-            window.click(SharedString::from(ids::nav(&target.id())), cx);
-        })
-        .unwrap();
-        assert_eq!(screen(cx, &state), target);
-    }
-}
-
-#[gpui_kit::test]
-fn the_needs_you_count_matches_the_model(cx: &mut TestAppContext) {
-    for name in ["decision-waiting", "check-failed", "export-blocked"] {
-        let (window, _) = open(cx, name);
-        let expected = project(name).needs_you().len().to_string();
-        cx.update_window(window, |_, window, _| {
-            assert_eq!(
-                window.find(ids::NEEDS_YOU_COUNT).label(),
-                Some(expected.as_str())
-            );
-        })
-        .unwrap();
-    }
-}
-
-#[gpui_kit::test]
-fn the_studio_shows_each_status_line(cx: &mut TestAppContext) {
-    for name in ["studio-busy", "rate-limited", "decision-waiting"] {
-        let (window, _) = open(cx, name);
-        let model = project(name);
-        cx.update_window(window, |_, window, _| {
-            for department in DEPARTMENTS {
-                let expected = status(&model, department).line;
-                assert_eq!(
-                    window
-                        .find(SharedString::from(ids::status(department)))
-                        .label(),
-                    Some(expected.as_str())
-                );
-            }
-        })
-        .unwrap();
-    }
-}
-
-#[gpui_kit::test]
-fn a_studio_spot_opens_its_department(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    cx.update_window(window, |_, window, cx| {
-        window.click(SharedString::from(ids::spot(Department::Art)), cx);
-    })
-    .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
-}
-
-#[gpui_kit::test]
-fn studio_nameplates_open_the_same_department_as_the_character(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    for department in DEPARTMENTS {
-        cx.update_window(window, |_, window, cx| {
-            window.click(SharedString::from(ids::status(department)), cx);
-        })
-        .unwrap();
-        assert_eq!(screen(cx, &state), Screen::Department(department));
-        cx.update_window(window, |_, window, cx| {
-            window.click(SharedString::from(ids::nav(&Screen::Studio.id())), cx);
-        })
-        .unwrap();
-    }
-}
-
-#[gpui_kit::test]
-fn studio_shortcuts_open_chat_and_pending_decisions(cx: &mut TestAppContext) {
-    for (id, target) in [
-        (ids::TALK_TO_PEC, Screen::Chat),
-        (ids::STUDIO_ALERT, Screen::NeedsYou),
-    ] {
-        let (window, state) = open(cx, "decision-waiting");
-        cx.update_window(window, |_, window, cx| window.click(id, cx))
-            .unwrap();
-        assert_eq!(screen(cx, &state), target);
-    }
-}
-
-#[gpui_kit::test]
-fn studio_spots_support_keyboard_activation(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    let id = SharedString::from(ids::spot(Department::Art));
-    cx.update_window(window, |_, window, cx| {
-        for _ in 0..=Screen::NAV.len() + DEPARTMENTS.len() {
-            window.press("tab", cx);
-            if window.find(id.clone()).focused() == Some(true) {
-                break;
-            }
-        }
-        assert_eq!(window.find(id).focused(), Some(true));
-        window.press("enter", cx);
-    })
-    .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
-}
-
-#[test]
-fn every_department_has_a_status() {
-    let model = project("studio-busy");
-    for department in DEPARTMENTS {
-        assert_ne!(status(&model, department).line, "");
-    }
-}
-
-// 4c: the department screen.
 
 fn show(cx: &mut TestAppContext, window: AnyWindowHandle, state: &Entity<AppState>, to: Screen) {
     cx.update(|cx| state.update(cx, |state, cx| state.show(to, cx)));
@@ -405,116 +223,16 @@ fn label(cx: &mut TestAppContext, window: AnyWindowHandle, id: String) -> Option
 }
 
 #[gpui_kit::test]
-fn a_department_shows_its_tasks_runs_and_history(cx: &mut TestAppContext) {
+fn the_notes_show_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
-    show(cx, window, &state, Screen::Department(Department::Art));
-    let model = project("studio-busy");
-    let mut art_tasks = 0;
-    for task in model.tasks() {
-        let found = label(cx, window, ids::task(task.id));
-        if task.department == Department::Art {
-            art_tasks += 1;
-            let column = column_word(model.task_column(task));
-            assert_eq!(found, Some(format!("{}: {column}", task.title)));
-        } else {
-            assert_eq!(found, None, "{} is not an Art task", task.title);
-        }
-    }
-    assert!(art_tasks > 0);
-    let run = "r-art".parse::<RunId>().unwrap();
-    assert_eq!(
-        label(cx, window, ids::run(&run)).as_deref(),
-        Some("Knight sprite: Working")
-    );
-    assert_eq!(
-        label(cx, window, "department-status".into()).as_deref(),
-        Some("Working: Knight sprite")
-    );
-
-    // Opening the department read the run's history.
-    let history = cx.update(|cx| {
-        let project = state.read(cx).project.clone().unwrap();
-        project.read(cx).run(&run).unwrap().history.clone()
-    });
-    assert!(history.is_some_and(|said| !said.is_empty()));
-}
-
-#[gpui_kit::test]
-fn streamed_text_shows_in_the_run(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    show(cx, window, &state, Screen::Department(Department::Art));
-    let run = "r-art".parse::<RunId>().unwrap();
-    let delta = parse_line(
-        &RelPath::new("test.jsonl"),
-        1,
-        r#"{"v":0,"ts":"2026-12-16T10:05:00Z","run":"r-art","seq":99,"kind":"text_delta","text":"Rendering the knight"}"#,
-    )
-    .unwrap();
-    let text = cx.update(|cx| {
-        let project = state.read(cx).project.clone().unwrap();
-        let log = project
-            .read(cx)
-            .run(&run)
-            .unwrap()
-            .summary
-            .cursor
-            .log
-            .clone();
-        project.update(cx, |model, cx| {
-            model.apply_run_event(&log, None, &delta);
-            cx.notify();
-        });
-        project.read(cx).run(&run).unwrap().markdown()
-    });
-    assert!(text.ends_with("Rendering the knight"));
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_department_lists_its_files_with_badges(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "export-blocked");
-    show(cx, window, &state, Screen::Department(Department::Art));
-    let model = project("export-blocked");
-    let images = model
-        .snapshot
-        .assets
-        .iter()
-        .filter(|asset| media_kind(asset.media.as_str()) == Some(MediaKind::Image));
-    let mut seen = 0;
-    for asset in images {
-        seen += 1;
-        assert_eq!(
-            label(cx, window, ids::asset(&asset.media)),
-            Some(format!(
-                "{}: {}",
-                asset.media,
-                if asset.media.is_in("game") {
-                    badge_word(asset.badge)
-                } else {
-                    jg_app::words::SOURCE_ONLY
-                }
-            ))
-        );
-    }
-    assert_eq!(seen, 6, "3 in game/ and their 3 sources");
-    let sound = RelPath::new("game/audio/jump.wav");
-    assert_eq!(label(cx, window, ids::asset(&sound)), None);
-}
-
-// 4d: the producer chat.
-
-#[gpui_kit::test]
-fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    show(cx, window, &state, Screen::Chat);
+    show(cx, window, &state, Screen::Play);
     assert_eq!(
         label(cx, window, ids::message(0)).as_deref(),
         Some("You: Start everything that is ready.")
     );
     assert_eq!(
         label(cx, window, ids::message(1)).as_deref(),
-        Some("Producer: Started 4 tasks: art, audio, code, and a second opinion on movement.")
+        Some("Pec: Started 4 tasks: art, audio, code, and a second opinion on movement.")
     );
     assert_eq!(label(cx, window, ids::CHAT_STREAMING.into()), None);
 
@@ -536,264 +254,22 @@ fn the_chat_shows_the_log_and_the_streamed_reply(cx: &mut TestAppContext) {
         .unwrap();
     assert_eq!(
         label(cx, window, ids::CHAT_STREAMING.into()).as_deref(),
-        Some("Producer: On it")
+        Some("Pec: On it")
     );
 }
 
-/// The actions that need agents (design file 42), with the screen that holds each.
 #[gpui_kit::test]
-fn unavailable_actions_stay_disabled(cx: &mut TestAppContext) {
+fn nobody_reads_a_message_without_an_agent_tool(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
-    show(cx, window, &state, Screen::Chat);
-    cx.update_window(window, |_, window, _| {
-        let send = window.find(ids::CHAT_SEND);
-        assert_eq!(send.label(), Some(jg_app::words::SEND));
-        assert_eq!(send.disabled(), Some(true));
-        assert_eq!(send.description(), Some(jg_app::words::NEEDS_AGENTS));
-    })
-    .unwrap();
-
-    let (window, state) = open(cx, "decision-waiting");
-    show(cx, window, &state, Screen::NeedsYou);
-    let waiting = project("decision-waiting")
-        .decisions()
-        .find(|decision| decision.choice.is_none())
-        .unwrap()
-        .id;
-    cx.update_window(window, |_, window, _| {
-        let decide = window.find(SharedString::from(ids::decide(waiting)));
-        assert_eq!(decide.label(), Some(jg_app::words::DECIDE));
-        assert_eq!(decide.disabled(), Some(true));
-        assert_eq!(decide.description(), Some(jg_app::words::NEEDS_AGENTS));
-    })
-    .unwrap();
-
-    let (window, state) = open(cx, "review-findings");
-    show(cx, window, &state, Screen::Tasks);
-    let reviewed = project("review-findings").tasks().next().unwrap().id;
-    cx.update_window(window, |_, window, _| {
-        let approve = window.find(SharedString::from(ids::approve(reviewed)));
-        assert_eq!(approve.label(), Some(jg_app::words::OPEN_NEEDS_YOU));
+    show(cx, window, &state, Screen::Play);
+    cx.update_window(window, |_, w, cx| {
+        w.click(ids::CHAT_INPUT, cx);
+        w.input("Add a moon", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::CHAT_SEND).disabled(), Some(true));
     })
     .unwrap();
 }
-
-// 4e: needs you.
-
-#[gpui_kit::test]
-fn needs_you_shows_every_item_in_plain_words(cx: &mut TestAppContext) {
-    for name in [
-        "decision-waiting",
-        "check-failed",
-        "export-blocked",
-        "review-findings",
-    ] {
-        let (window, state) = open(cx, name);
-        show(cx, window, &state, Screen::NeedsYou);
-        let model = project(name);
-        let mut checks = 0;
-        for item in model.needs_you() {
-            let (id, expected, action) = match item {
-                NeedsYou::Decision(decision) => {
-                    (ids::decision(decision.id), decision.title.clone(), None)
-                }
-                NeedsYou::Approval(task) => (
-                    ids::approval(task.id),
-                    format!(
-                        "{}: {}",
-                        task.title,
-                        verdict_line(
-                            model.verdict(task.id).unwrap(),
-                            model.findings(task.id).len()
-                        )
-                    ),
-                    Some(jg_app::words::APPROVE_NEXT),
-                ),
-                NeedsYou::Check(check) => {
-                    checks += 1;
-                    (
-                        ids::check(checks - 1),
-                        format!("{}: {}", check_place(check), sentence(&check.problem)),
-                        Some(if check.file.as_str().starts_with(".jamgoblin/rights/") {
-                            jg_app::words::CHECK_ACTION_RECORD
-                        } else if check.file.as_str().starts_with(".jamgoblin/tasks/") {
-                            jg_app::words::CHECK_ACTION_TASK
-                        } else {
-                            jg_app::words::CHECK_ACTION
-                        }),
-                    )
-                }
-                NeedsYou::Blocked(asset) => {
-                    let (why, action) = blocker_words(asset.reason.as_ref().unwrap());
-                    (
-                        ids::blocked(&asset.media),
-                        format!("{}: {why}", asset.media),
-                        Some(action),
-                    )
-                }
-            };
-            cx.update_window(window, |_, window, _| {
-                let found = window.find(SharedString::from(id));
-                assert_eq!(found.label(), Some(expected.as_str()));
-                assert_eq!(found.description(), action);
-            })
-            .unwrap();
-        }
-    }
-}
-
-fn sentence(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-fn check_place(check: &jg_protocol::jg_domain::check::CheckFailure) -> String {
-    match check.line {
-        Some(line) => format!("{} (line {line})", check.file),
-        None => check.file.to_string(),
-    }
-}
-
-#[gpui_kit::test]
-fn needs_you_says_when_nothing_waits(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "studio-busy");
-    show(cx, window, &state, Screen::NeedsYou);
-    assert_eq!(
-        label(cx, window, ids::NOTHING_NEEDS_YOU.into()).as_deref(),
-        Some(jg_app::words::NOTHING_NEEDS_YOU)
-    );
-    let (window, state) = open(cx, "decision-waiting");
-    show(cx, window, &state, Screen::NeedsYou);
-    assert_eq!(label(cx, window, ids::NOTHING_NEEDS_YOU.into()), None);
-}
-
-// 4f: the tasks board.
-
-#[gpui_kit::test]
-fn the_board_puts_each_task_in_its_column(cx: &mut TestAppContext) {
-    for name in ["studio-busy", "decision-waiting", "review-findings"] {
-        let (window, state) = open(cx, name);
-        show(cx, window, &state, Screen::Tasks);
-        let model = project(name);
-        for column in COLUMNS {
-            let word = column_word(column);
-            let tasks = model.column(column);
-            assert_eq!(
-                label(cx, window, ids::column(&word.to_lowercase())),
-                Some(format!("{word}: {}", tasks.len()))
-            );
-            for task in tasks {
-                assert_eq!(
-                    label(cx, window, ids::task(task.id)),
-                    Some(format!("{}: {word}", task.title))
-                );
-            }
-        }
-    }
-}
-
-// 4g: assets and audio.
-
-#[gpui_kit::test]
-fn the_assets_show_every_file_with_its_badge(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "export-blocked");
-    show(cx, window, &state, Screen::Assets);
-    let model = project("export-blocked");
-    assert_eq!(model.snapshot.assets.len(), 10);
-    for asset in &model.snapshot.assets {
-        assert_eq!(
-            label(cx, window, ids::asset(&asset.media)),
-            Some(format!(
-                "{}: {}",
-                asset.media,
-                if asset.media.is_in("game") {
-                    badge_word(asset.badge)
-                } else {
-                    jg_app::words::SOURCE_ONLY
-                }
-            ))
-        );
-    }
-}
-
-#[gpui_kit::test]
-fn the_easel_follows_the_snapshot_and_reports_a_failed_save(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "export-blocked");
-    show(cx, window, &state, Screen::Assets);
-    let old = RelPath::new("art-src/hero.png");
-    let new = RelPath::new("game/sprites/hero.png");
-    let clear = format!("{}, {old}", jg_app::words::CLEAR_EASEL);
-    let select = format!("{}, {new}", jg_app::words::SHOW_ON_EASEL);
-    assert_eq!(label(cx, window, ids::easel(&old)).as_ref(), Some(&clear));
-    assert_eq!(label(cx, window, ids::easel(&new)).as_ref(), Some(&select));
-    // The test data source has no service client to save the change.
-    cx.update_window(window, |_, window, cx| {
-        window.click(SharedString::from(ids::easel(&new)), cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-    assert!(
-        label(cx, window, "easel-error".into())
-            .unwrap()
-            .starts_with(jg_app::words::EASEL_FAILED)
-    );
-    assert_eq!(label(cx, window, ids::easel(&old)), Some(clear));
-    assert_eq!(label(cx, window, ids::easel(&new)), Some(select));
-}
-
-#[gpui_kit::test]
-fn playing_a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "export-blocked");
-    show(cx, window, &state, Screen::Assets);
-    let sound = RelPath::new("game/audio/jump.wav");
-    assert_eq!(label(cx, window, ids::sound_status(&sound)), None);
-    cx.update_window(window, |_, window, cx| {
-        let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-1000.)));
-        let tile = RelPath::new("game/sprites/hero.png");
-        window.scroll(SharedString::from(ids::asset(&tile)), down, cx);
-        window.render_frame(cx);
-        window.click(SharedString::from(ids::play(&sound)), cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-    assert_eq!(
-        label(cx, window, ids::sound_status(&sound)).as_deref(),
-        Some(jg_app::words::NO_AUDIO_DEVICE)
-    );
-}
-
-// 4h: usage rights.
-
-#[gpui_kit::test]
-fn usage_rights_list_the_game_files_and_the_summary(cx: &mut TestAppContext) {
-    for (name, summary) in [
-        ("export-blocked", "Blocked: 3 files"),
-        ("studio-busy", "No files in the game yet"),
-    ] {
-        let (window, state) = open(cx, name);
-        show(cx, window, &state, Screen::Rights);
-        assert_eq!(
-            label(cx, window, ids::RIGHTS_SUMMARY.into()).as_deref(),
-            Some(summary)
-        );
-        let model = project(name);
-        for asset in &model.snapshot.assets {
-            let expected = asset
-                .media
-                .is_in("game")
-                .then(|| format!("{}: {}", asset.media, badge_word(asset.badge)));
-            assert_eq!(label(cx, window, ids::rights(&asset.media)), expected);
-        }
-    }
-}
-
-// 4i: settings.
 
 #[gpui_kit::test]
 fn settings_show_the_agent_tool_status(cx: &mut TestAppContext) {
@@ -841,6 +317,7 @@ fn the_look_and_the_sound_are_saved(cx: &mut TestAppContext) {
     let config = tempfile::tempdir().unwrap();
     let folder = config.path().to_owned();
     cx.update(|cx| state.update(cx, |state, _| state.config_folder = Some(folder)));
+    show(cx, window, &state, Screen::Play);
     show(cx, window, &state, Screen::Settings);
     for (name, word) in [
         ("light", "night"),
@@ -862,7 +339,7 @@ fn the_look_and_the_sound_are_saved(cx: &mut TestAppContext) {
     // The way back goes to the screen before.
     cx.update_window(window, |_, w, cx| w.click(ids::SETTINGS_BACK, cx))
         .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Studio);
+    assert_eq!(screen(cx, &state), Screen::Play);
 }
 
 // The tools.
@@ -907,119 +384,7 @@ fn settings_say_when_no_agent_tool_is_found(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn requests_link_the_studio_and_worker_to_the_exact_files(cx: &mut TestAppContext) {
-    use jg_protocol::jg_domain::event::AskAnswer;
-    let (window, state) = open(cx, "ask-waiting");
-    assert_eq!(
-        label(cx, window, ids::NEEDS_YOU_COUNT.to_owned()).as_deref(),
-        Some("1")
-    );
-    assert!(
-        label(cx, window, ids::status(Department::Code))
-            .unwrap()
-            .contains(jg_app::words::REQUEST)
-    );
-    show(cx, window, &state, Screen::Department(Department::Code));
-    cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find("resume-r-cod").is_none());
-        w.click("review-r-cod", cx);
-    })
-    .unwrap();
-    assert_eq!(screen(cx, &state), Screen::NeedsYou);
-    show(cx, window, &state, Screen::NeedsYou);
-    assert_eq!(
-        label(cx, window, "request-r-cod-path-0".into()).as_deref(),
-        Some(".github/workflows/ci.yml")
-    );
-    cx.update_window(window, |_, w, _| {
-        assert_eq!(w.find("request-r-cod-allow").disabled(), Some(true));
-        assert!(w.try_find(ids::NOTHING_NEEDS_YOU).is_none());
-    })
-    .unwrap();
-    let answers = Rc::new(std::cell::RefCell::new(Vec::new()));
-    let record = answers.clone();
-    let window = bound_window(
-        cx,
-        &state,
-        Rc::new(move |_, _| {
-            let record = record.clone();
-            Controls {
-                answer: Some(Rc::new(move |(run, ask, answer), _| {
-                    record.borrow_mut().push((run.to_string(), ask, answer));
-                })),
-                ..Controls::default()
-            }
-        }),
-    );
-    cx.update_window(window, |_, w, cx| {
-        w.click("request-r-cod-deny", cx);
-        w.click("request-r-cod-allow", cx);
-    })
-    .unwrap();
-    assert_eq!(
-        *answers.borrow(),
-        [
-            ("r-cod".into(), "a1".into(), AskAnswer::Deny),
-            ("r-cod".into(), "a1".into(), AskAnswer::AllowOnce)
-        ]
-    );
-}
-
-#[gpui_kit::test]
-fn decisions_send_only_the_confirmed_choice(cx: &mut TestAppContext) {
-    let (_, state) = open(cx, "decision-waiting");
-    let model = project("decision-waiting");
-    let decision = model.decisions().find(|d| d.choice.is_none()).unwrap();
-    let id = decision.id;
-    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
-    let record = sent.clone();
-    let window = bound_window(
-        cx,
-        &state,
-        Rc::new(move |_, _| {
-            let record = record.clone();
-            Controls {
-                decide: Some(Rc::new(move |choice, _| record.borrow_mut().push(choice))),
-                ..Controls::default()
-            }
-        }),
-    );
-    show(cx, window, &state, Screen::NeedsYou);
-    cx.update_window(window, |_, w, cx| {
-        w.click(SharedString::from(ids::option(id, 1)), cx);
-        w.render_frame(cx);
-        assert!(sent.borrow().is_empty());
-        w.click(SharedString::from(ids::decide(id)), cx);
-    })
-    .unwrap();
-    assert_eq!(*sent.borrow(), [(id, decision.options[1].label.clone())]);
-}
-
-#[gpui_kit::test]
-fn an_open_question_leads_to_pec_without_a_link_back(cx: &mut TestAppContext) {
-    let (window, state) = open(cx, "new-project");
-    let mut model = project("new-project");
-    let question = model.snapshot.decisions[0].parsed.as_mut().unwrap();
-    question.options.clear();
-    let id = question.id;
-    cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
-    show(cx, window, &state, Screen::NeedsYou);
-    cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find(SharedString::from(ids::decide(id))).is_none());
-        w.click(SharedString::from(format!("decision-{id}-chat")), cx);
-    })
-    .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Chat);
-    cx.update_window(window, |_, w, cx| {
-        w.render_frame(cx);
-        assert!(w.try_find("chat-strip-open-needs-you").is_none());
-        assert!(w.try_find(ids::CHAT_INPUT).is_some());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn chat_keeps_a_draft_and_sends_once(cx: &mut TestAppContext) {
+fn the_pocket_keeps_a_draft_and_sends_once(cx: &mut TestAppContext) {
     let (_, state) = open(cx, "studio-busy");
     let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
     let record = sent.clone();
@@ -1034,15 +399,15 @@ fn chat_keeps_a_draft_and_sends_once(cx: &mut TestAppContext) {
             }
         }),
     );
-    show(cx, window, &state, Screen::Chat);
+    show(cx, window, &state, Screen::Play);
     cx.update_window(window, |_, w, cx| {
         assert_eq!(w.find(ids::CHAT_SEND).disabled(), Some(true));
         w.click(ids::CHAT_INPUT, cx);
         w.input("  Add a moon  ", cx);
     })
     .unwrap();
-    show(cx, window, &state, Screen::Studio);
-    show(cx, window, &state, Screen::Chat);
+    show(cx, window, &state, Screen::Settings);
+    show(cx, window, &state, Screen::Play);
     cx.update_window(window, |_, w, cx| {
         w.click(ids::CHAT_SEND, cx);
         w.render_frame(cx);
@@ -1321,115 +686,6 @@ fn ready_tools_can_be_checked_again(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui_kit::test]
-fn worker_buttons_follow_the_current_run(cx: &mut TestAppContext) {
-    use jg_protocol::jg_domain::snapshot::RunState;
-    let (_, state) = open(cx, "studio-busy");
-    let clicks = Rc::new(std::cell::RefCell::new(Vec::new()));
-    let record = clicks.clone();
-    let window = bound_window(
-        cx,
-        &state,
-        Rc::new(move |state, cx| {
-            let project = state.read(cx).project.as_ref().unwrap().read(cx);
-            let art = project.department_runs(Department::Art).next().unwrap();
-            let stop = record.clone();
-            let resume = record.clone();
-            let play = record.clone();
-            Controls {
-                stop: Some(Rc::new(move |id, _| {
-                    stop.borrow_mut().push(format!("stop-{id}"));
-                })),
-                resume: Some(Rc::new(move |id, _| {
-                    resume.borrow_mut().push(format!("resume-{id}"));
-                })),
-                build: if art.summary.state == RunState::Done {
-                    WebBuild::Ready(Some(art.summary.run.clone()))
-                } else {
-                    WebBuild::Building
-                },
-                play: Some(Rc::new(move |(), _| {
-                    play.borrow_mut().push("play".to_owned());
-                })),
-                ..Controls::default()
-            }
-        }),
-    );
-    cx.update_window(window, |_, w, _| {
-        assert_eq!(w.find(ids::PLAY_WEB).disabled(), Some(true));
-    })
-    .unwrap();
-    for (status, id) in [
-        (RunState::Working, "stop-r-art"),
-        (RunState::Paused, "resume-r-art"),
-        (RunState::Done, ids::PLAY_WEB),
-    ] {
-        let mut model = project("studio-busy");
-        model
-            .runs
-            .iter_mut()
-            .find(|r| r.summary.department == Department::Art)
-            .unwrap()
-            .summary
-            .state = status;
-        cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
-        show(cx, window, &state, Screen::Department(Department::Art));
-        cx.update_window(window, |_, w, cx| w.click(id, cx))
-            .unwrap();
-    }
-    show(cx, window, &state, Screen::Studio);
-    cx.update_window(window, |_, w, cx| w.click(ids::PLAY_WEB, cx))
-        .unwrap();
-    assert_eq!(
-        *clicks.borrow(),
-        ["stop-r-art", "resume-r-art", "play", "play"]
-    );
-}
-
-#[gpui_kit::test]
-fn merge_requests_and_retry_failures_use_their_own_run(cx: &mut TestAppContext) {
-    use jg_protocol::jg_domain::event::AskKind;
-    let (window, state) = open(cx, "ask-waiting");
-    for (kind, title) in [
-        (AskKind::NewDependencies, jg_app::words::NEW_DEPENDENCIES),
-        (AskKind::DeletedFiles, jg_app::words::DELETED_FILES),
-    ] {
-        let mut model = project("ask-waiting");
-        let run = &mut model.runs[0].summary;
-        let id = ids::request(&run.run);
-        run.ask.as_mut().unwrap().kind = kind;
-        cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
-        show(cx, window, &state, Screen::NeedsYou);
-        assert!(label(cx, window, id).unwrap().contains(title));
-    }
-    let mut model = project("studio-busy");
-    let run = model
-        .runs
-        .iter_mut()
-        .find(|r| r.summary.department == Department::Art)
-        .unwrap();
-    run.summary.state = jg_protocol::jg_domain::snapshot::RunState::Failed;
-    let id = run.summary.run.clone();
-    cx.update(|app| state.update(app, |state, cx| state.set_project(model, cx)));
-    let window = bound_window(
-        cx,
-        &state,
-        Rc::new(move |_, _| Controls {
-            failed_checks: vec![(id.clone(), "Wrong frame count".into())],
-            ..Controls::default()
-        }),
-    );
-    show(cx, window, &state, Screen::Studio);
-    assert_eq!(
-        label(cx, window, ids::status(Department::Art)).as_deref(),
-        Some(jg_app::words::CHECK_FAILED_AGAIN)
-    );
-    show(cx, window, &state, Screen::NeedsYou);
-    cx.update_window(window, |_, w, cx| w.click("retry-open-r-art", cx))
-        .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Department(Department::Art));
-}
-
 // The Play screen.
 
 #[gpui_kit::test]
@@ -1451,17 +707,19 @@ fn play_fills_the_window_and_the_notes_answer(cx: &mut TestAppContext) {
             }
         }),
     );
+    show(cx, window, &state, Screen::Play);
     cx.update_window(window, |_, w, cx| {
-        w.click(SharedString::from(ids::nav("play")), cx);
-        w.render_frame(cx);
-        assert!(w.try_find(SharedString::from(ids::nav("chat"))).is_none());
+        w.click("request-r-cod-deny", cx);
         w.click("request-r-cod-allow", cx);
         w.click(ids::CHAT_INPUT, cx);
         w.input("Add a moon", cx);
         w.press("enter", cx);
     })
     .unwrap();
-    assert_eq!(*sent.borrow(), ["r-cod a1 AllowOnce", "Add a moon"]);
+    assert_eq!(
+        *sent.borrow(),
+        ["r-cod a1 Deny", "r-cod a1 AllowOnce", "Add a moon"]
+    );
     cx.update_window(window, |_, w, cx| w.click(ids::TO_SHELF, cx))
         .unwrap();
     assert_eq!(screen(cx, &state), Screen::Shelf);
@@ -1614,11 +872,14 @@ fn listens(
     let sent = Sent::default();
     let log = sent.clone();
     let bindings: Bindings = Rc::new(move |state, cx| {
-        let [chat, decide, resume, leave_out] = std::array::from_fn(|_| log.clone());
+        let [chat, decide, stop, resume, leave_out] = std::array::from_fn(|_| log.clone());
         Controls {
             send: Some(Rc::new(move |text, _| chat.borrow_mut().push(text))),
             decide: Some(Rc::new(move |(id, answer), _| {
                 decide.borrow_mut().push(format!("{id} {answer}"));
+            })),
+            stop: Some(Rc::new(move |run, _| {
+                stop.borrow_mut().push(format!("stop {run}"));
             })),
             resume: Some(Rc::new(move |run, _| {
                 resume.borrow_mut().push(format!("again {run}"));
@@ -1695,6 +956,50 @@ fn work_that_is_stuck_can_go_on_or_stay_out(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_jar_of_a_goblin_at_work_stops_it(cx: &mut TestAppContext) {
+    let model = project("studio-busy");
+    let jars = jars(&model, None);
+    let index = jars.iter().position(|jar| jar.run.is_some()).unwrap();
+    let run = jars[index].run.clone().unwrap();
+    let task = model.run(&run).unwrap().summary.task.unwrap();
+    let (window, state, sent) = listens(cx, model, Screen::Play);
+    assert!(!there(cx, window, ids::WORK));
+    click(cx, window, ids::version(index));
+    assert_eq!(
+        label(cx, window, ids::WORK.to_owned()),
+        Some(format!(
+            "Pec: **{}.** A goblin works on it now.",
+            jars[index].name
+        ))
+    );
+    click(cx, window, ids::version(index));
+    assert!(!there(cx, window, ids::WORK), "another click hides it");
+    click(cx, window, ids::version(index));
+    click(cx, window, ids::STOP_WORK);
+
+    // The service stops it. The director can start it again or leave it out.
+    state.update(cx, |state, cx| {
+        let project = state.project.clone().unwrap();
+        project.update(cx, |project, _| {
+            let stopped = project.runs.iter_mut().find(|it| it.summary.run == run);
+            let summary = &mut stopped.unwrap().summary;
+            summary.state = RunState::Paused;
+            summary.outcome = Some(Outcome::Cancelled);
+        });
+        cx.notify();
+    });
+    assert!(!there(cx, window, ids::WORK));
+    click(cx, window, ids::START_NOW);
+    click(cx, window, ids::LEAVE_OUT);
+    let expected = [
+        format!("stop {run}"),
+        format!("again {run}"),
+        format!("without {task}"),
+    ];
+    assert_eq!(*sent.borrow(), expected);
+}
+
+#[gpui_kit::test]
 fn the_notes_say_why_nobody_works(cx: &mut TestAppContext) {
     let (window, state, sent) = listens(cx, project("rate-limited"), Screen::Play);
     assert_eq!(
@@ -1761,4 +1066,16 @@ fn the_parts_ask_about_the_usage_rights(cx: &mut TestAppContext) {
 
     let (window, _, _) = listens(cx, project("new-project"), Screen::Parts);
     assert!(!there(cx, window, ids::RIGHTS_BAR), "nothing to ask");
+}
+
+#[gpui_kit::test]
+fn a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "export-blocked");
+    show(cx, window, &state, Screen::Parts);
+    let sound = RelPath::new("game/audio/jump.wav");
+    click(cx, window, ids::play(&sound));
+    assert_eq!(
+        label(cx, window, ids::sound_status(&sound)).as_deref(),
+        Some(jg_app::words::NO_AUDIO_DEVICE)
+    );
 }

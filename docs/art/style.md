@@ -1,8 +1,8 @@
 # Jam Goblin art style
 
-> **Changed (owner, 2026-12-24):** the app now uses flat 2D ink goblins, not the clay models. The official crew is in
-> [art-src/brand/crew](../../art-src/brand/crew/NOTES.md). The walls are rose by day and plum by night. The rest of this
-> file describes the clay studio, which stays in the app until step 8 of the [new screens plan](../designs/new_screens_plan.md).
+> **Changed (owner, 2026-12-24):** the app uses flat 2D ink goblins, not clay models. The official crew and its rules are in
+> [art-src/brand/crew](../../art-src/brand/crew/NOTES.md). The walls are rose by day and plum by night (section 5).
+> Sections 1 to 3 are only for the 3D model of Pec, which is brand art. The app does not use it.
 
 * **Date:** 2026-12-17
 * **Status:** chosen by the owner through the Pec mascot work. Step 6b did not run its 4-candidate test; this
@@ -27,8 +27,6 @@ Rules:
 - **No outline in 3D.** Outlines in a reference become stripes and ridges on scans and on models. The 2D brand
   art (logo, icons, flat illustrations) can keep the ink outline. In 2D, ink 950 (`#251015`) is the outline
   colour.
-- **One look for the studio.** Every studio character and prop uses the material set and the light rig of
-  `pec.blend` (sections 3 and 4). New characters start from Pec's body and rig.
 - **Jam is the accent in 3D too.** Glossy magenta appears only on jam: on the ear, in stains, in the jar.
   Each character has at most one jam touch, and props count: the one touch covers the body, the outfit and
   the props together (owner, 2026-12-18). Paint, food and other props use matte colours.
@@ -105,45 +103,10 @@ All materials are Principled BSDF with metallic 0, coat 0, sheen 0 and subsurfac
 For export, the GLB uses lower subdivision. The studio lights, the fine surface texture and the rig
 controls stay in Blender. NOTES.md has the export command and checks.
 
-## 4. Sprites for the app (steps 6c and 6d)
+## 4. The crew in the app
 
-- Render sprites from the rigged model in Blender with the settings in section 3. Do not use the GLB for
-  sprites.
-- The design doc's `render.py` settings still apply:
-  - a fixed orthographic sprite camera, facing the character's front, 30 degrees above horizontal, the same
-    camera as the room (owner, 2026-12-20; it was 15 degrees);
-  - transparent film;
-  - 384 pixels for the 1.4 m of a sprite square;
-  - 60 frames per second (owner, 2026-12-22; it was 12 frames per loop at 12 fps).
-- **Light:** use the 4-light rig, not "one shared key light".
-- **Motion:** `blender/stage.py` makes every studio clip ([how to run it](../../tools/art/README.md#motion)).
-  - A movement has weight: the hips go over the foot that carries, a crouch comes before a jump, and the knees take
-    the landing.
-  - Parts follow: the head leads a turn, and ears, hair, straps and the jam drop come later.
-  - Feet do not slide. Hands touch what they work on.
-  - No two characters share a gesture in `idle` and `mood`.
-  - No jump: `stage.py --check` must pass for every clip and every cut.
-- **Shadow:** each frame has its own soft shadow on the floor.
-- The brand model keeps `Pec_Idle` at 24 fps for 8 seconds. The [studio copy](../../art-src/studio/producer/NOTES.md)
-  has a separate 12-frame idle. Check the blink and the jam motion at 384 px.
-- All [six studio rigs](../../art-src/studio/) have Idle, Working, Waiting, Done and a separate Blink action.
-  Run each character's `build.py` to check the rig and render the four loops and the blink frame.
-
-Rules from the first style check (owner, 2026-12-18):
-
-- **One scale for all characters.** `render.py` uses one fixed orthographic scale and one ground line for
-  every character, so a short character looks short and a tall one looks tall. A character must fit that
-  frame in every frame of every loop; `render.py` stops if it does not. A change of the shared scale is a
-  re-render of every character.
-- **Blink.** Blinks are part of each clip, at uneven times, 2 to 6 seconds apart.
-- **Working loops show contact.** A working loop shows one clear action in which the tool meets the prop or
-  a surface (the brush dips into the palette, the fingers touch the keys). It reads in silhouette at
-  192 points. No prop covers the face in any frame.
-- **Head size.** The head, from the crown to the chin and without a hat, is 35 to 45% of the height, as in
-  characters.md. Check it on the front rest view.
-- **Per-character colours.** Each character keeps the shader values of section 2 and records its own base
-  colours (brief hex, then material hex) in its `NOTES.md`, with the section 2 rule: a little darker and more
-  saturated than the 2D colours.
+`tools/art/crew.py` cuts the sheets of the crew into one picture for each pose. A goblin that stands in a game has a
+cream edge: it is from the studio, not from the game.
 
 ## 5. Theme tokens
 
@@ -247,4 +210,3 @@ focus = "#ff799a"
 ## Open
 
 - Status colours (success, warning, error). See palette.md.
-- A frame-time test of Cycles at 384 px, to set the sample count for sprite batches.

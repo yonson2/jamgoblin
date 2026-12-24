@@ -7,7 +7,7 @@ use gpui_kit::{
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use jg_protocol::jg_domain::common::ProjectId;
+use jg_protocol::jg_domain::common::{ProjectId, RunId};
 use jg_protocol::jg_domain::event::Role as RunRole;
 use jg_protocol::jg_domain::snapshot::{RunState, RunSummary};
 use jg_protocol::jg_domain::task::Column;
@@ -253,6 +253,8 @@ pub struct Jar {
     pub name: String,
     pub fill: Fill,
     pub number: Option<u32>,
+    /// The goblin that works on it now.
+    pub run: Option<RunId>,
     pub in_play: bool,
     /// The director went back from it.
     pub left: bool,
@@ -277,6 +279,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
             name: version_title(version),
             fill: Fill::Full,
             number: Some(version.number),
+            run: None,
             in_play: on_stage == Some(version.number),
             left: version.state == VersionState::Left,
         })
@@ -287,6 +290,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
             name: words::FIRST_VERSION.to_owned(),
             fill: Fill::Full,
             number: Some(1),
+            run: None,
             in_play: true,
             left: false,
         });
@@ -302,11 +306,12 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
                     RunState::Working | RunState::Waiting | RunState::Paused
                 )
         })
-        .filter_map(name);
-    jars.extend(active.map(|name| Jar {
+        .filter_map(|run| Some((run, name(run)?)));
+    jars.extend(active.map(|(run, name)| Jar {
         name,
         fill: Fill::Part(0.5),
         number: None,
+        run: (run.state != RunState::Paused).then(|| run.run.clone()),
         in_play: false,
         left: false,
     }));
@@ -320,6 +325,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
                 name: format!("{word}: {}", short_title(task.department, &task.title)),
                 fill: Fill::Empty,
                 number: None,
+                run: None,
                 in_play: false,
                 left: false,
             }),
@@ -352,20 +358,29 @@ fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
                 .child(div().w_full().line_clamp(2).child(jar.name.clone()))
         };
         let place = div().flex_1().min_w_0().max_w(px(128.));
-        match jar.number {
-            Some(number) => place.child(
-                Button::new(id)
-                    .accessibility_label(jar.name.clone())
-                    .rounded(px(12.))
-                    .border_2()
-                    .mx(px(-4.))
-                    .border_color(gpui_kit::transparent_black())
-                    .focus_visible(move |style| style.border_color(focus))
-                    .cursor_pointer()
+        let button = Button::new(id.clone())
+            .accessibility_label(jar.name.clone())
+            .rounded(px(12.))
+            .border_2()
+            .mx(px(-4.))
+            .border_color(gpui_kit::transparent_black())
+            .focus_visible(move |style| style.border_color(focus))
+            .cursor_pointer();
+        match (jar.number, jar.run.clone()) {
+            (Some(number), _) => place.child(
+                button
                     .on_click(cx.listener(move |view, _, _, cx| view.take_jar(number, cx)))
                     .child(look_of(div())),
             ),
-            None => place.child(
+            (None, Some(run)) => place.child(
+                button
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.notes
+                            .update(cx, |notes, cx| notes.look_at(run.clone(), cx));
+                    }))
+                    .child(look_of(div())),
+            ),
+            (None, None) => place.child(
                 div()
                     .id(id)
                     .role(Role::ListItem)

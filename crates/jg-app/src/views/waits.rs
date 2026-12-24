@@ -6,14 +6,13 @@ use gpui_kit::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     TestSupportExt as _, div, px,
 };
-use jg_protocol::jg_domain::event::{AskAnswer, Outcome, Role as RunRole};
-use jg_protocol::jg_domain::snapshot::RunSummary;
+use jg_protocol::jg_domain::event::{AskAnswer, AskKind, Outcome, Role as RunRole};
+use jg_protocol::jg_domain::snapshot::{RunState, RunSummary};
 
 use super::Screen;
 use super::department_name;
 use super::director::{Controls, WebBuild};
 use super::kit::{Ink, InkButton, say};
-use super::needs_you::ask_words;
 use super::notes::spoken;
 use crate::models::AppState;
 use crate::models::project::{NeedsYou, ProjectModel, clock_time, short_title};
@@ -110,6 +109,33 @@ fn makes(run: &RunSummary, project: &ProjectModel) -> Option<String> {
     Some(short_title(run.department, &task.title))
 }
 
+/// A goblin at work, which the director can stop.
+pub(super) fn works(
+    run: &RunSummary,
+    project: &ProjectModel,
+    controls: &Controls,
+    look: &Look,
+) -> Option<Div> {
+    if !matches!(run.state, RunState::Working | RunState::Waiting) {
+        return None;
+    }
+    let text = format!("**{}.** {}", makes(run, project)?, words::GOBLIN_WORKS);
+    let stop = controls.stop.clone().map(|stop| {
+        let id = run.run.clone();
+        InkButton::new(ids::STOP_WORK, words::STOP_IT)
+            .icon(Ink::Pause)
+            .on_click(move |_, _, cx| stop(id.clone(), cx))
+    });
+    let buttons = stop.into_iter().collect();
+    Some(item(ids::WORK, &text, "", buttons, look))
+}
+
+fn leave_out(run: &RunSummary, controls: &Controls) -> Option<InkButton> {
+    let (leave_out, task) = (controls.leave_out.clone()?, run.task?);
+    let button = InkButton::new(ids::LEAVE_OUT, words::LEAVE_OUT);
+    Some(button.on_click(move |_, _, cx| leave_out(task, cx)))
+}
+
 fn stuck(
     run: &RunSummary,
     reason: &str,
@@ -128,12 +154,7 @@ fn stuck(
                 .on_click(move |_, _, cx| resume(id.clone(), cx)),
         );
     }
-    if let (Some(leave_out), Some(task)) = (controls.leave_out.clone(), run.task) {
-        buttons.push(
-            InkButton::new(ids::LEAVE_OUT, words::LEAVE_OUT)
-                .on_click(move |_, _, cx| leave_out(task, cx)),
-        );
-    }
+    buttons.extend(leave_out(run, controls));
     item(ids::STUCK, &text, reason, buttons, look)
 }
 
@@ -169,13 +190,9 @@ fn asleep(
             .icon(Ink::Play)
             .on_click(move |_, _, cx| resume(id.clone(), cx))
     });
-    Some(item(
-        ids::ASLEEP,
-        &text,
-        "",
-        start.into_iter().collect(),
-        look,
-    ))
+    let leave = leave_out(run, controls).filter(|_| stopped);
+    let buttons = start.into_iter().chain(leave).collect();
+    Some(item(ids::ASLEEP, &text, "", buttons, look))
 }
 
 /// The files of the studio that nobody can read.
@@ -238,6 +255,14 @@ fn approvals(project: &ProjectModel, look: &Look) -> Vec<Div> {
             )
         })
         .collect()
+}
+
+fn ask_words(kind: AskKind) -> (&'static str, &'static str) {
+    match kind {
+        AskKind::WriteAccess => (words::WRITE_ACCESS, words::ACCESS_SCOPE),
+        AskKind::NewDependencies => (words::NEW_DEPENDENCIES, words::CHANGE_SCOPE),
+        AskKind::DeletedFiles => (words::DELETED_FILES, words::CHANGE_SCOPE),
+    }
 }
 
 /// A goblin asks before it does something.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates images through OpenRouter: key images and turnaround sheets for the studio characters.
+"""Generates images through OpenRouter: key images and turnaround sheets.
 
 Each image is written as OUT.png (OUT-<n>.png for several), each with its sidecar `<file>.json` in the
 Sidecar format. The spend of the step is checked against its cap before the call and recorded after it,

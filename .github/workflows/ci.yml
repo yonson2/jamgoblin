@@ -13,7 +13,7 @@ env:
   LINUX_PACKAGES: >-
     gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev
     libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev
-    libudev-dev vulkan-validationlayers libvulkan1 mesa-vulkan-drivers xvfb bubblewrap nasm
+    libudev-dev vulkan-validationlayers libvulkan1 mesa-vulkan-drivers xvfb bubblewrap
 
 jobs:
   check:
@@ -27,12 +27,6 @@ jobs:
       - name: Linux packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
-      # The assembler for the AV1 decoder of the studio clips.
-      - name: Windows packages
-        if: runner.os == 'Windows'
-        run: |
-          choco install nasm -y --no-progress
-          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
       # Ubuntu 24.04 AppArmor stops unprivileged user namespaces, so bwrap fails until this is off.
       - name: Allow bubblewrap
         if: runner.os == 'Linux'
@@ -78,12 +72,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      # The assembler for the AV1 decoder of the studio clips.
-      - name: Windows packages
-        if: runner.os == 'Windows'
-        run: |
-          choco install nasm -y --no-progress
-          echo "C:\Program Files\NASM" >> $env:GITHUB_PATH
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2

@@ -12,40 +12,14 @@ pub const NEWER_FORMAT: &str =
     "This project was made with a newer Jam Goblin. Update Jam Goblin to open it.";
 pub const OPEN_FAILED: &str = "Cannot open the project";
 
-// Status lines (design file 38).
-pub const IDLE: &str = "Idle";
-pub const WORKING: &str = "Working";
-pub const NEEDS_YOU: &str = "Needs you";
-pub const PAUSED: &str = "Paused";
-pub const PAUSED_UNTIL: &str = "Paused until";
-pub const STOPPED: &str = "Stopped";
-pub const CANCELLED: &str = "Cancelled";
-pub const DONE: &str = "Done";
-pub const MORE: &str = "more";
 pub const CHAT_WITH_YOU: &str = "Chat with you";
-pub const EARLIER_TALKS: [&str; 2] = ["earlier talk is in Chat", "earlier talks are in Chat"];
-pub const NO_REASON: &str = "no reason given";
-pub const AND: &str = "and";
-pub const OR: &str = "or";
 pub const NO: &str = "No";
-pub const YET: &str = "yet";
-pub const OPEN_NEEDS_YOU: &str = "Open Needs you";
 pub const START_AGAIN: &str = "Work starts again by itself.";
-pub const IS_PAUSED: &str = "is paused";
-pub const ARE_PAUSED: &str = "are paused";
 
-// Screens (the sidebar).
-pub const STUDIO: &str = "Studio";
-pub const CHAT: &str = "Chat";
-pub const NEEDS_YOU_SCREEN: &str = "Needs you";
-pub const TASKS: &str = "Tasks";
-pub const ASSETS: &str = "Assets";
-pub const USAGE_RIGHTS: &str = "Usage rights";
 pub const SETTINGS: &str = "Settings";
 
 // Departments. Qa is the second-opinion desk.
 pub const PEC: &str = "Pec";
-pub const TALK_TO_PEC: &str = "Talk to Pec";
 pub const PRODUCER: &str = "Producer";
 pub const ART: &str = "Art";
 pub const AUDIO: &str = "Audio";
@@ -53,34 +27,8 @@ pub const STORY: &str = "Story";
 pub const CODE: &str = "Code";
 pub const SECOND_OPINION: &str = "Second opinion";
 
-// Board columns.
-pub const READY: &str = "Ready";
-pub const BLOCKED: &str = "Blocked";
-pub const ACTIVE: &str = "Active";
-
 // Usage-rights badges (design file 19).
-pub const SELLABLE: &str = "Can be sold";
-pub const RIGHTS_NOT_CONFIRMED: &str = "Not confirmed";
 pub const PLACEHOLDER: &str = "Not for sale";
-
-// Department screen.
-pub const RUNS: &str = "Runs";
-pub const STARTED: &str = "Started";
-pub const NO_TASKS: &str = "No tasks yet";
-pub const NO_ASSETS: &str = "No files yet";
-pub const NO_WORK: &str = "No work yet";
-pub const NO_WORK_TEXT: &str =
-    "The producer gives this department tasks when your game needs them.";
-pub const NO_WORK_TEXT_PRODUCER: &str =
-    "Tell the producer what game you want in Chat, and it plans the work.";
-pub const NO_WORK_TEXT_PRODUCER_PLANNED: &str =
-    "The producer plans in Chat. Its tasks go to the other departments.";
-pub const NO_WORK_TEXT_QA: &str = "The second opinion checks work when a task is ready for review.";
-pub const OPEN_CHAT: &str = "Open Chat";
-pub const LOOKED_AT: &str = "Looked at";
-pub const CHANGED: &str = "Changed";
-pub const RAN: &str = "Ran";
-pub const STARTS_AGAIN: &str = "It starts again by itself.";
 
 // Chat.
 pub const YOU: &str = "You";
@@ -88,122 +36,26 @@ pub const SEND: &str = "Send";
 pub const NO_MESSAGES: &str = "What should we make?";
 pub const NO_MESSAGES_TEXT: &str =
     "What does the player do? Start with one idea and we can work out the rest.";
-pub const CHAT_PLACEHOLDER: &str = "Tell Pec about your game…";
 
-// Needs you.
-pub const DECISIONS: &str = "Decisions";
-pub const FIX_SECTION: &str = "To fix";
-pub const APPROVALS: &str = "To approve";
-pub const APPROVE_NEXT: &str = "Read the problems, then approve the task";
-pub const OPEN_TASKS: &str = "Open Tasks";
-pub const OPEN_ASSETS: &str = "Open Assets";
-pub const AGENT_TOOL: &str = "Agent tool";
-pub const OPEN_SETTINGS: &str = "Open Settings";
-pub const BLOCKED_FROM_SALE: &str = "Blocked from sale";
-pub const NOTHING_NEEDS_YOU: &str = "Nothing needs you right now";
-pub const DECIDE: &str = "Decide";
-pub const RECOMMENDED: &str = "Recommended";
-pub const NO_RECOMMENDATION: &str = "No option is recommended. The choice is yours.";
-pub const LINE: &str = "line";
-pub const CHECK_ACTION: &str = "Ask the producer to fix this file";
-pub const CHECK_ACTION_TASK: &str = "Ask the producer to fix this task";
-pub const CHECK_ACTION_RECORD: &str = "Ask the producer to fix this record";
-pub const NEXT: &str = "Next";
-pub const NOTHING_NEEDS_YOU_TEXT: &str = "Decisions, approvals and files to fix appear here.";
-pub const OPEN_STUDIO: &str = "Open Studio";
-pub const TASK: &str = "Task";
-pub const TASK_UNREADABLE: &str = "The studio cannot read this task";
-pub const DEPARTMENT_UNKNOWN: &str = "Department unknown";
-pub const DECISION: &str = "Decision";
-pub const TASK_UNREADABLE_SENTENCE: &str =
-    "The studio cannot read this task, so no one can work on it.";
-pub const TASK_WAITS_MISSING: &str =
-    "It waits for a task that is not in this game, so it cannot start.";
-pub const TASK_BROKEN: &str = "The studio cannot work on this task until its file is fixed.";
-pub const DECISION_BROKEN: &str = "The studio cannot use this decision until its file is fixed.";
-pub const RIGHTS_RECORD: &str = "A usage-rights record";
-pub const RECORD_UNREADABLE: &str = "usage-rights record cannot be read";
-pub const RECORDS_UNREADABLE: &str = "usage-rights records cannot be read";
-pub const RIGHTS_RECORD_BROKEN: &str =
-    "The studio cannot read this record, so the file it covers cannot be checked.";
-pub const RECORD_FILE_UNCHECKED: &str = "Its file cannot be checked until the record is fixed.";
-pub const RECORDS_FILES_UNCHECKED: &str =
-    "Their files cannot be checked until the records are fixed. Needs you lists them.";
-pub const RECORD: &str = "Record";
-pub const SOURCE_FIX_EFFECT: &str = "Files made from it cannot be checked.";
-pub const NO_TOOL_NO_WORK: &str = "No agent tool, so no task can start";
+// Files that Pec must repair.
+pub const RIGHTS_RECORD_NAME: &str = "Usage-rights record";
 pub const WORK_LOG: &str = "A work log";
-pub const WORK_LOG_BROKEN: &str = "Part of the studio's work history cannot be read.";
-pub const NO_RECORD_SENTENCE: &str = "Nobody recorded where this file came from.";
 
-// Why a file cannot be sold, and what to do (design file 19).
-pub const NO_RECORD: &str = "Nobody recorded where this file came from";
-pub const NO_RECORD_ACTION: &str = "Ask the producer to record its source and plan";
-pub const STALE_RECORD: &str = "The file changed after its usage rights were recorded";
-pub const STALE_RECORD_ACTION: &str = "Ask the producer to check the usage rights again";
-pub const NOT_COMMERCIAL: &str = "The plan it was made with does not allow selling";
-pub const NOT_COMMERCIAL_ACTION: &str = "Replace the file, or make it again on a paid plan";
-pub const RIGHTS_UNKNOWN: &str = "Nobody knows yet whether this file may be sold";
-pub const RIGHTS_UNKNOWN_ACTION: &str = "Ask the producer to read the provider's terms";
-pub const SOURCE_BLOCKED: &str = "A file it was made from cannot be sold";
-pub const SOURCE_BLOCKED_ACTION: &str = "Fix that file first";
-
-// Tasks board.
-pub const APPROVE: &str = "Approve";
+// The second opinion.
 pub const NO_FINDINGS: &str = "Second opinion found no problems";
 pub const HAS_FINDINGS: &str = "Second opinion found problems";
 pub const FOUND: &str = "Second opinion found";
 pub const PROBLEM: &str = "problem";
 pub const PROBLEMS: &str = "problems";
 pub const REVIEW_BLOCKED: &str = "Second opinion could not finish";
-pub const WAITS_FOR: &str = "Waits for";
-pub const YOUR_DECISION: &str = "your decision";
-pub const MISSING_TASK: &str = "a task that is not in this game";
-pub const MISSING_DECISION: &str = "a decision that is not in this game";
-pub const NO_COLUMN_TASKS: &str = "No tasks";
-pub const NO_TASKS_DECIDE_TEXT: &str =
-    "The producer plans the tasks after you decide what game to make.";
-pub const NO_TASKS_TEXT: &str = "The producer plans tasks from your talks in Chat.";
 
-// Assets and audio.
-pub const IN_THE_GAME: &str = "In the game";
-pub const NO_GAME_FILES_YET: &str = "No files are in the game yet. Source files are not sold.";
-pub const SOURCE_FILES: &str = "Source files";
-pub const SOURCE_ONLY: &str = "Source only";
-pub const SOURCE_NOTE: &str = "These files do not go in the game, so they cannot block a sale.";
-pub const FILE_TO_FIX: &str = "File to fix";
-pub const TASK_TO_FIX: &str = "Task to fix";
-pub const TO_FIX: &str = "to fix";
-pub const FIX_TEXT: &str = "Needs you says what is wrong.";
-pub const RIGHTS_RECORD_NAME: &str = "Usage-rights record";
-pub const IMAGES: &str = "Images";
-pub const SHOW_ON_EASEL: &str = "Show on easel";
-pub const CLEAR_EASEL: &str = "Clear easel";
-pub const EASEL_FAILED: &str = "Could not change the easel image.";
+// Sounds.
 pub const SOUNDS: &str = "Sounds";
-pub const OPEN_USAGE_RIGHTS: &str = "Open Usage rights";
-pub const NO_ASSETS_TEXT: &str = "The Art and Audio departments put their images and sounds here.";
 pub const PLAY: &str = "Play";
 pub const PAUSE: &str = "Pause";
 pub const AUDIO_READY: &str = "Audio ready";
 pub const NO_AUDIO_DEVICE: &str = "No audio device";
 pub const CANNOT_PLAY: &str = "This sound cannot be played";
-
-// Usage rights.
-pub const READY_TO_SELL: &str = "Ready to sell";
-pub const BLOCKED_FILE: &str = "file";
-pub const BLOCKED_FILES: &str = "files";
-pub const FILE: &str = "File";
-pub const SOURCES: &str = "Made from";
-pub const PLAN: &str = "Plan";
-pub const CAN_BE_SOLD: &str = "Can be sold";
-pub const SALE: &str = "For sale";
-pub const NONE: &str = "None";
-pub const NO_GAME_FILES: &str = "No files in the game yet";
-pub const NO_GAME_FILES_TEXT: &str =
-    "Only files in the game are checked, because only they are sold. Source files stay in Assets.";
-pub const BLOCKED_TEXT: &str = "These files cannot be in a game you sell.";
-pub const READY_TEXT: &str = "Every file in the game can be sold.";
 
 // Settings and tools.
 pub const CLAUDE_CODE: &str = "Claude Code";
@@ -213,22 +65,10 @@ pub const CHECKING: &str = "Checking…";
 
 // No agent tool.
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
-pub const WORK_CANNOT_START: &str = "Work cannot start until you install one.";
 pub const NEEDS_AGENT_TOOL: &str = "Install one, then open Jam Goblin again.";
-pub const INSTALL_TOOL_NEXT: &str = "Install Claude Code or Codex, then open Jam Goblin again";
 
 /// Shown on every action that needs agents (Decide, Approve, Send).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
-pub const NEEDS_AGENTS_HINT: &str =
-    "You can draft a message now. Sending is unavailable in this version.";
-pub const NOTHING_RUNNING: &str = "Nobody is working right now";
-pub const WAIT_FOR_YOU: &str = "wait for you";
-pub const ARE_BLOCKED_FROM_SALE: &str = "are blocked from sale";
-pub const KIND_DECISION: [&str; 2] = ["decision", "decisions"];
-pub const KIND_APPROVAL: [&str; 2] = ["approval", "approvals"];
-pub const KIND_TASK: [&str; 2] = ["task", "tasks"];
-pub const KIND_FILE: [&str; 2] = ["file", "files"];
-pub const KIND_TOOL: [&str; 2] = ["agent tool", "agent tools"];
 
 // Game setup and web builds.
 pub const BUILD_TOOLS: &str = "Game tools";
@@ -270,16 +110,8 @@ pub const RETRY_INSTALL: &str = "Try again";
 pub const CHECK_MANUALLY: &str = "Follow the instructions above, then check again.";
 pub const CHOOSE_FOLDER: &str = "Choose folder";
 pub const PLAY_WEB: &str = "Play in browser";
-pub const NO_BUILD: &str = "A web build is needed to play.";
-pub const BUILDING: &str = "Building for the web…";
-pub const BUILD_READY: &str = "Web build ready";
-pub const BUILD_FAILED: &str = "Web build failed";
 
 // Producer and workers.
-pub const PEC_CHAT: &str = "Chat with Pec";
-pub const CHAT_HINT: &str = "Press Enter to send";
-pub const REQUEST: &str = "Review request";
-pub const REQUESTS: &str = "Requests";
 pub const ITEMS_WAITING: &str = "items need you";
 pub const WRITE_ACCESS: &str = "Write access";
 pub const NEW_DEPENDENCIES: &str = "New dependencies";
@@ -289,11 +121,6 @@ pub const CHANGE_SCOPE: &str =
     "Allow once adds these changes to your game. Deny keeps them separate.";
 pub const ALLOW_ONCE: &str = "Allow once";
 pub const DENY: &str = "Deny";
-pub const STOP: &str = "Stop";
-pub const RESUME: &str = "Resume";
-pub const CHECK_FAILED_AGAIN: &str = "Check failed after retry";
-pub const OPEN_RUN: &str = "Open department";
-pub const ANSWER_UNAVAILABLE: &str = "Replies are unavailable in this version.";
 
 // The Play screen.
 pub const PARTS: &str = "Parts";
@@ -340,6 +167,8 @@ pub const TRY_EACH: &str = "Try each one here";
 pub const STILL_BREAKS: &str = "I tried and it still breaks.";
 pub const STUCK_TEXT: &str = "The version that you play is safe. Tell me more, or I leave it out.";
 pub const LEAVE_OUT: &str = "Leave it out";
+pub const GOBLIN_WORKS: &str = "A goblin works on it now.";
+pub const STOP_IT: &str = "Stop it";
 pub const NOBODY_WORKS: &str = "Nobody works now.";
 pub const START_AGAIN_AT: &str = "The goblins start again at";
 pub const START_NOW: &str = "Start now";
