@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 5 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
+* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 6 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
@@ -128,9 +128,9 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 
 ### Before and now (step 6)
 
-20. **`crates/jg-domain/src/version.rs` (create), `crates/jg-service/src/versions.rs` (create), `git.rs` (modify).** The version files, `KeepVersion` and `GoBack`.
-21. **`crates/jg-app/src/views/compare.rs` (create).** Two game processes get the same touches. It shows the two trails of the thing in the note, or the two games side by side when there is no thing. When the two takes cannot be compared (another start, another size), it shows only "Try it".
-22. **`crates/jg-app/src/views/away.rs` (create).** One card for each new version. "Play the clip" plays the take in the real game, so there is no video file.
+20. **`crates/jg-domain/src/version.rs` (create), `crates/jg-service/src/versions.rs` (create), `git.rs` (modify).** The version files, `KeepVersion` and `GoToVersion`.
+21. **`crates/jg-app/src/views/compare.rs` (create).** Two game processes get the same touches. The two games play side by side on two phones, one time, and each shows the trail of the thing in the note. The touches come from the note, or from the director's last run. When there are none, the two games play for 5 seconds with nobody.
+22. **`crates/jg-app/src/views/away.rs` (create).** It shows when the director comes back and there are new versions. One card for each. "See what changed" plays the take in the real game, so there is no video file.
 
 ### The rest of the screens (step 7)
 

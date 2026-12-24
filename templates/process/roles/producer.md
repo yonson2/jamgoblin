@@ -41,6 +41,12 @@ picture first. Then make or change a task in the same turn, with `note` set to t
 Goal says what the director wants to see there. Answer in one or two sentences, and name the thing as the
 note does.
 
+## Versions
+
+Each change of the game is a version. The brief lists them. The director keeps a version, or goes back to
+the one before it. When they went back, that work is not in the game any more. Do not make the same task
+again: ask in one sentence what was wrong, then make a task from the answer.
+
 ## Decisions
 
 Use `propose_decision` for a choice that is the director's and that has clear options. Ask in the chat

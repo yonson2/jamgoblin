@@ -302,7 +302,11 @@ impl LoadedProject {
         let play = self.lock_play_build().clone();
         web.map(|build| self.web_build_push(build))
             .into_iter()
-            .chain(play.map(|build| self.play_build_push(build)))
+            .chain(play.map(|build| PushEvent::PlayBuild {
+                project: self.id.clone(),
+                version: None,
+                build,
+            }))
             .collect()
     }
 
@@ -347,26 +351,32 @@ impl LoadedProject {
         true
     }
 
-    pub fn set_play_build(&self, build: PlayBuild) {
-        *self.lock_play_build() = Some(build.clone());
-        self.push_play_build(build);
+    pub fn waits_for_play(&self) -> bool {
+        matches!(*self.lock_play_build(), Some(PlayBuild::Building { .. }))
     }
 
-    pub fn push_play_build(&self, build: PlayBuild) {
-        let _ = self.events.send(self.play_build_push(build));
+    pub fn set_play_build(&self, build: PlayBuild) {
+        *self.lock_play_build() = Some(build.clone());
+        self.push_play_build(None, build);
+    }
+
+    /// The program of `main` is not the one of its files any more.
+    pub fn forget_play_build(&self) {
+        *self.lock_play_build() = None;
+    }
+
+    pub fn push_play_build(&self, version: Option<u32>, build: PlayBuild) {
+        let _ = self.events.send(PushEvent::PlayBuild {
+            project: self.id.clone(),
+            version,
+            build,
+        });
     }
 
     fn lock_play_build(&self) -> std::sync::MutexGuard<'_, Option<PlayBuild>> {
         self.play_build
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn play_build_push(&self, build: PlayBuild) -> PushEvent {
-        PushEvent::PlayBuild {
-            project: self.id.clone(),
-            build,
-        }
     }
 
     /// Replay mode: starts the replay at the first `Subscribe`, once.
@@ -461,12 +471,26 @@ impl LoadedProject {
         &self,
         change: impl FnOnce(&ProjectSnapshot) -> Result<(RelPath, String, String), String>,
     ) -> Result<String, String> {
+        self.write_items(|snapshot| {
+            change(snapshot).map(|(path, text, answer)| (vec![(path, text)], answer))
+        })
+    }
+
+    /// As [`Self::write_item`], for any number of files.
+    pub fn write_items<T>(
+        &self,
+        change: impl FnOnce(&ProjectSnapshot) -> Result<(Vec<(RelPath, String)>, T), String>,
+    ) -> Result<T, String> {
         let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = jg_store::load_project(&self.root).map_err(|error| error.to_string())?;
-        let (path, text, answer) = change(&snapshot)?;
-        jg_store::write_file(&self.root, &path, &text)
-            .map_err(|error| format!("cannot write {path}: {error}"))?;
-        self.reload();
+        let (files, answer) = change(&snapshot)?;
+        for (path, text) in &files {
+            jg_store::write_file(&self.root, path, text)
+                .map_err(|error| format!("cannot write {path}: {error}"))?;
+        }
+        if !files.is_empty() {
+            self.reload();
+        }
         Ok(answer)
     }
 
@@ -548,12 +572,13 @@ fn glance(snapshot: &ProjectSnapshot, picture: Vec<u8>, live: bool) -> Glance {
         .filter(|decision| decision.status() == DecisionStatus::Waiting)
         .count()
         + runs().filter(|run| run.ask.is_some()).count();
-    let done = runs().filter(|run| run.state == RunState::Done).count();
+    let versions = snapshot.versions.iter().filter_map(Entry::ok);
+    let made = versions.filter(|version| version.run.is_some()).count();
     Glance {
         title: config.map_or(String::new(), |config| config.title.clone()),
         colours: card.map_or(Vec::new(), |card| card.colours.clone()),
         picture,
-        versions: u32::try_from(done).unwrap_or(u32::MAX),
+        versions: u32::try_from(made).unwrap_or(u32::MAX),
         works_on,
         waits: u32::try_from(waits).unwrap_or(u32::MAX),
     }

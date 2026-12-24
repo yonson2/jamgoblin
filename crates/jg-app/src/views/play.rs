@@ -7,18 +7,21 @@ use gpui_kit::{
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled as _, TestSupportExt as _, Window, div, px,
 };
-use jg_protocol::PlayBuild;
-use jg_protocol::jg_domain::common::{ProjectId, RunId};
+use jg_protocol::jg_domain::common::ProjectId;
 use jg_protocol::jg_domain::event::Role as RunRole;
 use jg_protocol::jg_domain::snapshot::{RunState, RunSummary};
 use jg_protocol::jg_domain::task::Column;
+use jg_protocol::jg_domain::version::VersionState;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::{ProjectModel, short_title};
-use crate::models::stage::{StageModel, Version};
+use crate::models::compare::CompareModel;
+use crate::models::project::{ProjectModel, short_title, version_title};
+use crate::models::stage::{Program, StageModel};
 use crate::theme::{FONT, Look};
 use crate::views::Screen;
+use crate::views::away::AwayView;
+use crate::views::compare::CompareView;
 use crate::views::director::{Bindings, WebBuild};
 use crate::views::kit::{Fill, Ink, InkButton, shelf, title, version_jar};
 use crate::views::notes::NotesView;
@@ -35,10 +38,32 @@ pub struct PlayView {
     state: Entity<AppState>,
     bindings: Bindings,
     model: Entity<StageModel>,
-    /// The version on the stage at the last render.
-    version: Option<Version>,
+    /// The program on the stage at the last render.
+    program: Option<Program>,
     stage: Entity<StageView>,
     notes: Entity<NotesView>,
+    compare: Option<Entity<CompareView>>,
+    away: Option<Entity<AwayView>>,
+    /// The director comes from another screen.
+    arrives: bool,
+    /// The newest version when the director was here last.
+    seen: u32,
+    sound: bool,
+}
+
+/// What the director wants to do with a version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// See it beside the one before it.
+    See(u32),
+    Keep(u32),
+    /// Go to the one before it.
+    GoBack(u32),
+    /// Play this version.
+    Try(u32),
+    /// Play the game as it is now.
+    Play,
+    Close,
 }
 
 impl PlayView {
@@ -54,9 +79,9 @@ impl PlayView {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         // Not at each picture: only the lid of the version in play is on this view.
         cx.observe(&model, |view, model, cx| {
-            let version = model.read(cx).version();
-            if view.version.as_ref() != version {
-                view.version = version.cloned();
+            let program = model.read(cx).program();
+            if view.program.as_ref() != program {
+                view.program = program.cloned();
                 cx.notify();
             }
         })
@@ -64,20 +89,137 @@ impl PlayView {
         let game = cx.new(|cx| StageView::new(state.clone(), model.clone(), window, cx));
         let notes = cx
             .new(|cx| NotesView::new(state.clone(), project.clone(), bindings.clone(), window, cx));
+        cx.subscribe(&notes, |view, _, choice, cx| view.on_choice(*choice, cx))
+            .detach();
         Self {
             project,
             state,
             bindings,
             model,
-            version: None,
+            program: None,
             stage: game,
             notes,
+            compare: None,
+            away: None,
+            arrives: true,
+            seen: 0,
+            sound,
         }
     }
 
     /// The director goes to another screen.
-    pub fn pause(&self, cx: &mut App) {
+    pub fn pause(&mut self, cx: &mut App) {
+        self.arrives = true;
         self.model.update(cx, StageModel::pause);
+        if let Some(compare) = &self.compare {
+            compare.clone().update(cx, |compare, cx| compare.pause(cx));
+        }
+    }
+
+    /// Shows what came while the director was on another screen.
+    fn arrive(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.state.read(cx).project.clone() else {
+            return;
+        };
+        let project = project.read(cx);
+        let newest = project.versions().last().map_or(0, |v| v.number);
+        let seen = std::mem::replace(&mut self.seen, newest);
+        if !std::mem::take(&mut self.arrives) {
+            return;
+        }
+        let new = project.new_versions().into_iter().map(|v| v.number);
+        let new: Vec<u32> = new.filter(|number| *number > seen).collect();
+        if !new.is_empty() {
+            let state = self.state.clone();
+            state.update(cx, |state, cx| state.played(cx));
+            let away = cx.new(|cx| AwayView::new(state, new, cx));
+            cx.subscribe(&away, |view, _, choice, cx| view.on_choice(*choice, cx))
+                .detach();
+            self.away = Some(away);
+        }
+    }
+
+    fn on_choice(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        let compares = self.compare.is_some();
+        match choice {
+            Choice::See(number) => self.compare(number, cx),
+            Choice::Keep(number) => {
+                self.state
+                    .update(cx, |state, cx| state.keep_version(number, cx));
+                self.close(cx);
+                if compares && self.away.is_none() {
+                    self.play_newest(cx);
+                }
+            }
+            Choice::GoBack(number) => {
+                let state = self.state.read(cx).project.as_ref();
+                let version = state.and_then(|project| project.read(cx).version(number)?.before);
+                self.close(cx);
+                if let Some(before) = version {
+                    let plays = self.away.is_none();
+                    self.stage
+                        .update(cx, |stage, cx| stage.go_to(before, plays, cx));
+                }
+            }
+            Choice::Try(number) => {
+                self.away = None;
+                self.take_jar(number, cx);
+            }
+            Choice::Play => {
+                self.away = None;
+                self.close(cx);
+                self.play_newest(cx);
+            }
+            Choice::Close => self.close(cx),
+        }
+        cx.notify();
+    }
+
+    fn compare(&mut self, number: u32, cx: &mut Context<Self>) {
+        let project = self.state.read(cx).project.clone();
+        let before = project.and_then(|project| project.read(cx).version(number)?.before);
+        let Some(before) = before else { return };
+        self.model.update(cx, StageModel::pause);
+        let last = self.model.read(cx).last_take().cloned();
+        let (state, sound) = (self.state.clone(), self.sound);
+        let model =
+            cx.new(|cx| CompareModel::new(state.clone(), (before, number), last, sound, cx));
+        let view = cx.new(|cx| CompareView::new(state, model, cx));
+        cx.subscribe(&view, |view, _, choice, cx| view.on_choice(*choice, cx))
+            .detach();
+        self.compare = Some(view);
+        self.notes
+            .update(cx, |notes, cx| notes.compares(Some(number), cx));
+    }
+
+    fn close(&mut self, cx: &mut Context<Self>) {
+        self.compare = None;
+        self.notes.update(cx, |notes, cx| notes.compares(None, cx));
+    }
+
+    /// Starts the game as it is now, when it is not on the stage.
+    fn play_newest(&mut self, cx: &mut Context<Self>) {
+        let model = self.model.read(cx);
+        let project = self.state.read(cx).project.as_ref();
+        let build = project.and_then(|project| project.read(cx).play_build.clone());
+        if !model.is_live() || model.wanted().is_some() || model.newer(build.as_ref()) {
+            self.stage.update(cx, |stage, cx| stage.play(None, cx));
+        }
+    }
+
+    /// The director takes a jar from the shelf: its version plays.
+    fn take_jar(&mut self, number: u32, cx: &mut Context<Self>) {
+        self.close(cx);
+        let on_stage = self.program.as_ref().and_then(|program| program.version);
+        if on_stage != Some(number) || !self.model.read(cx).is_live() {
+            let project = self.state.read(cx).project.as_ref();
+            let current = project.and_then(|project| project.read(cx).current_version());
+            // The demo of the template has no version.
+            let is_old = current.is_some_and(|version| version.number != number);
+            self.stage
+                .update(cx, |stage, cx| stage.play(is_old.then_some(number), cx));
+        }
+        cx.notify();
     }
 
     fn bar(&self, name: String, look: &Look, cx: &App) -> Div {
@@ -168,35 +310,43 @@ pub struct Jar {
     pub fill: Fill,
     pub number: Option<u32>,
     pub in_play: bool,
+    /// The director went back from it.
+    pub left: bool,
 }
 
 /// The versions that are done, what a goblin makes now, and what comes next. `on_stage` is the
-/// newest run of the program on the stage.
-pub fn jars(project: &ProjectModel, on_stage: Option<Option<&RunId>>) -> Vec<Jar> {
+/// number of the version on the stage.
+pub fn jars(project: &ProjectModel, on_stage: Option<u32>) -> Vec<Jar> {
     let name = |run: &RunSummary| {
         let task = project.tasks().find(|task| Some(task.id) == run.task)?;
         Some(short_title(run.department, &task.title))
     };
-    // A game with a card started empty: the demo of the template is not a version of it.
-    let demo = project.card().is_none().then(|| Jar {
-        name: words::FIRST_VERSION.to_owned(),
-        fill: Fill::Full,
-        number: Some(1),
-        in_play: on_stage == Some(None),
-    });
-    let first = if demo.is_some() { 2 } else { 1 };
-    let mut jars: Vec<Jar> = demo.into_iter().collect();
-    let done = project.done_runs().into_iter().zip(first..);
-    jars.extend(done.filter_map(|(run, number)| {
-        Some(Jar {
-            name: name(run)?,
+    let versions = project.versions();
+    // The game in play is always on the shelf.
+    let last = versions.len().saturating_sub(DONE_JARS);
+    let current = project.current_version().map(|version| version.number);
+    let here = versions.iter().position(|v| Some(v.number) == current);
+    let first = here.map_or(last, |here| here.min(last));
+    let done = versions.iter().skip(first).take(DONE_JARS);
+    let mut jars: Vec<Jar> = done
+        .map(|version| Jar {
+            name: version_title(version),
             fill: Fill::Full,
-            number: Some(number),
-            in_play: on_stage == Some(Some(&run.run)),
+            number: Some(version.number),
+            in_play: on_stage == Some(version.number),
+            left: version.state == VersionState::Left,
         })
-    }));
-    let old = jars.len().saturating_sub(DONE_JARS);
-    jars.drain(..old);
+        .collect();
+    // A game with a card started empty: the demo of the template is not a version of it.
+    if versions.is_empty() && project.card().is_none() {
+        jars.push(Jar {
+            name: words::FIRST_VERSION.to_owned(),
+            fill: Fill::Full,
+            number: Some(1),
+            in_play: true,
+            left: false,
+        });
+    }
     let active = project
         .runs
         .iter()
@@ -214,6 +364,7 @@ pub fn jars(project: &ProjectModel, on_stage: Option<Option<&RunId>>) -> Vec<Jar
         fill: Fill::Part(0.5),
         number: None,
         in_play: false,
+        left: false,
     }));
     let next = project.column(Column::Ready);
     let words = [words::NEXT_VERSION, words::THEN_VERSION];
@@ -226,12 +377,63 @@ pub fn jars(project: &ProjectModel, on_stage: Option<Option<&RunId>>) -> Vec<Jar
                 fill: Fill::Empty,
                 number: None,
                 in_play: false,
+                left: false,
             }),
     );
     jars
 }
 
-fn versions(jars: Vec<Jar>, look: &Look) -> Div {
+fn versions(jars: Vec<Jar>, look: &Look, cx: &Context<PlayView>) -> Div {
+    let jar = |(index, jar): (usize, Jar)| {
+        let id = SharedString::from(ids::version(index));
+        let focus = look.jam_text;
+        let look_of = |element: Div| {
+            element
+                .w_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(20.))
+                .text_center()
+                .text_size(px(13.))
+                .line_height(px(16.))
+                .text_color(if jar.in_play { look.text } else { look.soft })
+                .font_weight(if jar.in_play {
+                    FontWeight::EXTRA_BOLD
+                } else {
+                    FontWeight::SEMIBOLD
+                })
+                .when(jar.left && !jar.in_play, |jar| jar.opacity(0.5))
+                .child(version_jar(jar.fill, jar.number, jar.in_play, JAR, look))
+                .child(div().w_full().line_clamp(2).child(jar.name.clone()))
+        };
+        let place = div().flex_1().min_w_0().max_w(px(128.));
+        match jar.number {
+            Some(number) => place.child(
+                Button::new(id)
+                    .accessibility_label(jar.name.clone())
+                    .rounded(px(12.))
+                    .border_2()
+                    .mx(px(-4.))
+                    .border_color(gpui_kit::transparent_black())
+                    .focus_visible(move |style| style.border_color(focus))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |view, _, _, cx| view.take_jar(number, cx)))
+                    .child(look_of(div())),
+            ),
+            None => place.child(
+                div()
+                    .id(id)
+                    .role(Role::ListItem)
+                    .test_support()
+                    .aria_label(jar.name.clone())
+                    .border_2()
+                    .mx(px(-4.))
+                    .border_color(gpui_kit::transparent_black())
+                    .child(look_of(div())),
+            ),
+        }
+    };
     div()
         .relative()
         .flex_none()
@@ -240,58 +442,32 @@ fn versions(jars: Vec<Jar>, look: &Look) -> Div {
         .child(
             div()
                 .absolute()
-                .inset_0()
+                .top(px(-2.))
+                .left_0()
+                .right_0()
                 .px(px(20.))
                 .flex()
+                .items_start()
                 .gap(px(10.))
-                .children(jars.into_iter().enumerate().map(|(index, jar)| {
-                    div()
-                        .id(SharedString::from(ids::version(index)))
-                        .role(Role::ListItem)
-                        .test_support()
-                        .aria_label(jar.name.clone())
-                        .flex_1()
-                        .min_w_0()
-                        .max_w(px(128.))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(20.))
-                        .text_center()
-                        .text_size(px(13.))
-                        .line_height(px(16.))
-                        .text_color(if jar.in_play { look.text } else { look.soft })
-                        .font_weight(if jar.in_play {
-                            FontWeight::EXTRA_BOLD
-                        } else {
-                            FontWeight::SEMIBOLD
-                        })
-                        .child(version_jar(jar.fill, jar.number, jar.in_play, JAR, look))
-                        .child(div().w_full().line_clamp(2).child(jar.name))
-                })),
+                .children(jars.into_iter().enumerate().map(jar)),
         )
 }
 
 impl Render for PlayView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.arrive(cx);
         let look = Look::of(cx);
         let Some(project) = self.state.read(cx).project.clone() else {
             return div();
         };
         let project = project.read(cx);
         // With no game on the stage, the lid shows the version that Play starts.
-        let newest = match &project.play_build {
-            Some(PlayBuild::Ready { run, .. }) => Some(run.as_ref()),
-            _ => None,
-        };
-        let on_stage = self
-            .version
-            .as_ref()
-            .map_or(newest, |version| Some(version.run.as_ref()));
+        let current = project.current_version().map(|version| version.number);
+        let on_stage = self.program.as_ref().map_or(current, |it| it.version);
         // The stage of the first minutes shows what comes.
-        let versions = (!project.is_first()).then(|| versions(jars(project, on_stage), &look));
+        let jars = (!project.is_first()).then(|| jars(project, on_stage));
         let name = project.title().to_owned();
-        div()
+        let page = div()
             .size_full()
             .flex()
             .flex_col()
@@ -301,32 +477,40 @@ impl Render for PlayView {
             .line_height(px(21.))
             .font_family(FONT)
             .font_weight(FontWeight::MEDIUM)
-            .child(self.bar(name, &look, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .gap(px(24.))
-                    .px(px(24.))
-                    .pb(px(22.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(14.))
-                            .child(div().flex_1().min_h_0().child(self.stage.clone()))
-                            .children(versions),
-                    )
-                    .child(
-                        div().flex_none().w(px(340.)).h_full().child(
-                            self.notes
-                                .clone()
-                                .cached(StyleRefinement::default().size_full()),
-                        ),
+            .child(self.bar(name, &look, cx));
+        if let Some(away) = self.away.as_ref().filter(|_| self.compare.is_none()) {
+            return page.child(div().flex_1().min_h_0().child(away.clone()));
+        }
+        let stage = match &self.compare {
+            Some(compare) => compare.clone().into_any_element(),
+            None => self.stage.clone().into_any_element(),
+        };
+        let versions = jars.map(|jars| versions(jars, &look, cx));
+        page.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .gap(px(24.))
+                .px(px(24.))
+                .pb(px(22.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(14.))
+                        .child(div().flex_1().min_h_0().child(stage))
+                        .children(versions),
+                )
+                .child(
+                    div().flex_none().w(px(340.)).h_full().child(
+                        self.notes
+                            .clone()
+                            .cached(StyleRefinement::default().size_full()),
                     ),
-            )
+                ),
+        )
     }
 }

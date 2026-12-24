@@ -20,10 +20,11 @@ use jg_app::views::Screen;
 use jg_app::views::director::{Bindings, Controls, WebBuild};
 use jg_app::views::play::{Jar, jars};
 use jg_app::views::root::RootView;
-use jg_protocol::jg_domain::common::{ProjectId, RelPath, RunId};
-use jg_protocol::jg_domain::event::{EventLine, Role, parse_line};
-use jg_protocol::jg_domain::snapshot::{LogRef, RunState, replay_start};
+use jg_protocol::jg_domain::common::{Entry, ProjectId, RelPath, RunId};
+use jg_protocol::jg_domain::event::{EventLine, parse_line};
+use jg_protocol::jg_domain::snapshot::{LogRef, replay_start};
 use jg_protocol::jg_domain::task::Department;
+use jg_protocol::jg_domain::version::{VersionState, version_path};
 use jg_protocol::toolchain::{
     InstallStep, Part, PartState, PartStatus, StepState, ToolchainStatus,
 };
@@ -1510,22 +1511,99 @@ fn the_jars_are_the_versions() {
     let first = ("First version".to_owned(), Some(1), true);
     let working = |name: &str| (name.to_owned(), None, false);
     assert_eq!(
-        names(jars(&busy, Some(None)))[..2],
+        names(jars(&busy, None))[..2],
         [first, working("Knight sprite")]
     );
 
-    let mut done = project("studio-busy");
-    let runs: Vec<RunId> = done
-        .runs
-        .iter()
-        .filter(|run| run.summary.role == Role::Worker)
-        .map(|run| run.summary.run.clone())
-        .collect();
-    for run in &runs {
-        done.run_mut(run).unwrap().summary.state = RunState::Done;
+    let mut done = common::with_versions(project("studio-busy"));
+    let shelf = jars(&done, Some(5));
+    assert!(shelf[1].left, "the director went back from it");
+    let shelf = names(shelf);
+    let jar = |name: &str, number, in_play| (name.to_owned(), Some(number), in_play);
+    assert_eq!(
+        shelf[..4],
+        [
+            jar("Red cape", 3, false),
+            jar("Night fog", 4, false),
+            jar("Longer glide", 5, true),
+            jar("Night music", 6, false),
+        ],
+        "the shelf shows the last four"
+    );
+
+    for entry in &mut done.snapshot.versions {
+        if let Ok(version) = &mut entry.parsed
+            && version.number > 1
+        {
+            version.state = VersionState::Left;
+        }
     }
-    let shelf = names(jars(&done, Some(runs.last())));
-    let last = u32::try_from(runs.len()).unwrap() + 1;
-    assert_eq!(shelf.iter().filter(|jar| jar.2).count(), 1);
-    assert_eq!(shelf[3].1, Some(last), "the shelf shows the last four");
+    assert_eq!(
+        jars(&done, None)[0].number,
+        Some(1),
+        "the game now is always there"
+    );
+}
+
+#[gpui_kit::test]
+fn the_director_sees_what_came_while_they_were_away(cx: &mut TestAppContext) {
+    let model = common::with_versions(project("studio-busy"));
+    let also: Vec<u32> = model.also_leave(3, 5).iter().map(|v| v.number).collect();
+    assert_eq!(also, [6], "the music stands on the glide");
+    let (window, state) = open(cx, "studio-busy");
+    state.update(cx, |state, cx| {
+        state.set_project(model, cx);
+        state.show(Screen::Play, cx);
+    });
+    let there = |cx: &mut TestAppContext, id: &str| {
+        let id = SharedString::from(id.to_owned());
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            w.try_find(id).is_some()
+        })
+        .unwrap()
+    };
+    let click = |cx: &mut TestAppContext, id: &str| {
+        let id = SharedString::from(id.to_owned());
+        cx.update_window(window, |_, w, cx| w.click(id, cx))
+            .unwrap();
+        cx.run_until_parked();
+    };
+    assert!(there(cx, &ids::away("card", 5)) && there(cx, &ids::away("card", 6)));
+    assert!(!there(cx, &ids::away("card", 4)), "it is not new");
+    click(cx, ids::PLAY_THE_GAME);
+    assert!(!there(cx, ids::AWAY));
+    assert!(there(cx, ids::NEW_VERSION) && there(cx, ids::SEE_CHANGE));
+
+    // No service here, so there is no program. The director can still play the new version.
+    click(cx, ids::SEE_CHANGE);
+    assert!(there(cx, ids::COMPARE) && there(cx, ids::KEEP_IT));
+    assert!(there(cx, ids::STAGE_MESSAGE), "it says why");
+    click(cx, ids::COMPARE_CLOSE);
+    assert!(!there(cx, ids::COMPARE) && there(cx, ids::STAGE));
+
+    // Only what is newer than the last visit shows again.
+    let go = |cx: &mut TestAppContext, screen| {
+        state.update(cx, |state, cx| state.show(screen, cx));
+        cx.run_until_parked();
+        cx.update_window(window, |_, w, cx| w.render_frame(cx))
+            .unwrap();
+    };
+    go(cx, Screen::Settings);
+    go(cx, Screen::Play);
+    assert!(!there(cx, ids::AWAY));
+    go(cx, Screen::Settings);
+    state.update(cx, |state, cx| {
+        let project = state.project.clone().unwrap();
+        project.update(cx, |project, _| {
+            let mut next = project.version(6).unwrap().clone();
+            (next.number, next.before) = (7, Some(6));
+            project.snapshot.versions.push(Entry {
+                path: version_path(7),
+                parsed: Ok(next),
+            });
+        });
+    });
+    go(cx, Screen::Play);
+    assert!(there(cx, &ids::away("card", 7)) && !there(cx, &ids::away("card", 6)));
 }

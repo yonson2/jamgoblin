@@ -15,6 +15,7 @@ pub mod review;
 pub mod rules;
 pub mod snapshot;
 pub mod task;
+pub mod version;
 
 pub const SCHEMA_VERSION: u32 = 0;
 pub const EVENT_VERSION: u32 = 0;

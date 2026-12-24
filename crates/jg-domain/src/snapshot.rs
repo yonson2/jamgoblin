@@ -13,6 +13,7 @@ use crate::event::{AskKind, Event, EventLine, Outcome, Role, StateKind};
 use crate::project::ProjectConfig;
 use crate::review::Review;
 use crate::task::{Department, Task};
+use crate::version::Version;
 
 /// The latest game screenshot from a passed check. Only the service writes it.
 pub const GAME_PREVIEW: &str = ".jamgoblin/preview.png";
@@ -25,6 +26,7 @@ pub struct ProjectSnapshot {
     pub tasks: Vec<Entry<Task>>,
     pub decisions: Vec<Entry<Decision>>,
     pub reviews: Vec<Entry<Review>>,
+    pub versions: Vec<Entry<Version>>,
     pub assets: Vec<AssetEntry>,
     pub runs: Vec<RunSummary>,
     pub chat: Vec<LogCursor>,

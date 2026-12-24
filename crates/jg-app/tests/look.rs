@@ -31,9 +31,10 @@ use jg_app::views::root::RootView;
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath};
 use jg_protocol::jg_domain::event::EventLine;
-use jg_protocol::jg_domain::note::{Note, NoteId, Point, picture_path};
+use jg_protocol::jg_domain::note::{Note, NoteId, Point, picture_path, take_path};
 use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::task::Department;
+use jg_stage::{Phase, Take};
 
 mod common;
 
@@ -435,7 +436,7 @@ fn game() -> Option<PlayBuild> {
     std::env::var_os("JG_GAME").map(|program| PlayBuild::Ready {
         program: program.into(),
         denied: Vec::new(),
-        run: None,
+        version: None,
     })
 }
 
@@ -567,15 +568,77 @@ fn main() {
         let (game, root) = with_note(project("studio-busy").0);
         app(Some((game, root)), Screen::Play, cx)
     });
+    for (size, name) in [(large, "large"), (small, "small")] {
+        let mode = if size == large { day } else { night };
+        let versions = |cx: &mut Context<RootView>| {
+            let (game, root) = project("studio-busy");
+            app(Some((common::with_versions(game), root)), Screen::Play, cx)
+        };
+        draw(&format!("away-{name}"), mode, size, &[], versions);
+        draw(
+            &format!("versions-{name}"),
+            mode,
+            size,
+            &["away-keep-6", "play-the-game"],
+            versions,
+        );
+    }
     if game().is_some() {
         with_a_game();
     }
+}
+
+/// A run where the finger goes from side to side.
+fn waves() -> Take {
+    let mut take = Take::new(4, (780, 1688));
+    for step in 0..300_u32 {
+        take.steps = step;
+        let across = (f64::from(step) / 40.).sin() * 260. + 390.;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "in the picture"
+        )]
+        let across = across as u32;
+        let phase = if step == 0 { Phase::Down } else { Phase::Move };
+        take.touch(phase, across, 1400 - step);
+    }
+    take
 }
 
 /// The pictures with the game of `JG_GAME`.
 fn with_a_game() {
     let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
     let (large, small) = ((1280., 800.), (1000., 640.));
+    for (mode, size, name) in [
+        (day, large, "game-compare-day"),
+        (night, small, "game-compare-night"),
+    ] {
+        draw(name, mode, size, &["away-see-5"], |cx| {
+            let (project, root) = with_note(project("studio-busy").0);
+            let mut project = common::with_versions(with_thing(project, "Player"));
+            for task in &mut project.snapshot.tasks {
+                if let Ok(task) = &mut task.parsed {
+                    task.note = Some("n-1".parse().unwrap());
+                }
+            }
+            std::fs::write(
+                root.join(take_path(&"n-1".parse().unwrap()).as_str()),
+                serde_json::to_vec(&waves()).unwrap(),
+            )
+            .unwrap();
+            for number in [3, 5] {
+                let mut build = game();
+                if let Some(PlayBuild::Ready { version, .. }) = &mut build {
+                    *version = Some(number);
+                }
+                project
+                    .old_builds
+                    .extend(build.map(|build| (number, build)));
+            }
+            app(Some((project, root)), Screen::Play, cx)
+        });
+    }
     let stops = ["stage-start", "stage", "stop-and-point"];
     draw("game-stop", day, small, &stops, |cx| {
         play_screen("studio-busy", game(), cx)

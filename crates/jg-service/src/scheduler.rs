@@ -2,10 +2,10 @@
 //! looks, it reads the tasks and the run logs, so a crash, a quit and a limit all go on the same
 //! way.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -27,14 +27,17 @@ pub struct Work {
     pub build: PathBuf,
     /// Held while a task's work goes into `main`, so no other commit comes between.
     pub main: tokio::sync::Mutex<()>,
+    /// Held while something moves or commits to `main` (`head`), only for a moment. The director
+    /// can go to another version during a check, and the check then begins again.
+    head: Mutex<()>,
     /// Exists when the director did something in this game on this computer. To open a downloaded
     /// game must not start an agent.
     mark: PathBuf,
     changed: Notify,
     live: Mutex<Option<Live>>,
     started: Once,
-    /// The director waits for the program of `main`.
-    play: AtomicBool,
+    /// The director waits for these programs. `None` is the one of `main`.
+    plays: Mutex<BTreeSet<Option<u32>>>,
 }
 
 struct Live {
@@ -53,13 +56,22 @@ impl Work {
             changed: Notify::new(),
             live: Mutex::default(),
             started: Once::new(),
-            play: AtomicBool::new(false),
+            plays: Mutex::default(),
+            head: Mutex::default(),
         }
     }
 
-    pub fn ask_play(&self) {
-        self.play.store(true, Ordering::Release);
+    pub fn ask_play(&self, version: Option<u32>) {
+        self.plays().insert(version);
         self.wake();
+    }
+
+    fn plays(&self) -> MutexGuard<'_, BTreeSet<Option<u32>>> {
+        self.plays.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn head(&self) -> MutexGuard<'_, ()> {
+        self.head.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Something changed that can give the scheduler work.
@@ -91,7 +103,7 @@ impl Work {
         self.live().is_some()
     }
 
-    fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {
+    fn live(&self) -> MutexGuard<'_, Option<Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -188,11 +200,10 @@ async fn run(service: Arc<Service>, project: Arc<LoadedProject>) {
     loop {
         presence.mark_unchanged();
         // Between two runs, because it needs their work folder.
-        if service.takes_work()
-            && service.toolchain.can_build()
-            && project.work.play.swap(false, Ordering::AcqRel)
-        {
-            plays::make(&service, &project).await;
+        while service.takes_work() && service.toolchain.can_build() {
+            let asked = project.work.plays().pop_first();
+            let Some(version) = asked else { break };
+            plays::make(&service, &project, version).await;
         }
         let job = if failed || !can_work(&service, &project) {
             Job::Nothing

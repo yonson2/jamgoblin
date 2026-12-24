@@ -1,6 +1,7 @@
 //! The app state that views read. Only `ServiceClient` events and user actions change it.
 
 pub mod chat;
+pub mod compare;
 pub mod project;
 pub mod run;
 pub mod shelf;
@@ -17,7 +18,7 @@ use jg_protocol::jg_domain::card::CardLine;
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
-use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PushEvent, ReplyBody, WebBuild};
+use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PlayBuild, PushEvent, ReplyBody, WebBuild};
 
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
@@ -202,6 +203,7 @@ impl AppState {
                     project.update(cx, |project, _| {
                         project.web_build = None;
                         project.play_build = None;
+                        project.old_builds.clear();
                     });
                 }
             }
@@ -246,9 +248,16 @@ impl AppState {
             PushEvent::WebBuild { project, build } => {
                 self.update_project(&project, cx, |model| model.web_build = Some(build));
             }
-            PushEvent::PlayBuild { project, build } => {
-                self.update_project(&project, cx, |model| model.play_build = Some(build));
-            }
+            PushEvent::PlayBuild {
+                project,
+                version,
+                build,
+            } => self.update_project(&project, cx, |model| match version {
+                None => model.play_build = Some(build),
+                Some(number) => {
+                    model.old_builds.insert(number, build);
+                }
+            }),
             PushEvent::RuntimeStatus { .. } | PushEvent::AgentTools { .. } => {
                 self.tools.apply(&push);
             }
@@ -401,7 +410,7 @@ impl AppState {
     /// The director plays the newest version, so it is not new any more.
     pub fn played(&mut self, cx: &App) {
         if let (Some(path), Some(project)) = (&self.path, &self.project) {
-            let versions = project.read(cx).versions();
+            let versions = project.read(cx).versions_made();
             let game = path.to_string_lossy().into_owned();
             if self.settings.played.insert(game, versions) != Some(versions) {
                 self.save_settings();
@@ -487,10 +496,51 @@ impl AppState {
         )
     }
 
-    /// Asks for the program of the game, for the stage. It arrives in `ProjectModel::play_build`.
-    /// An error is the service's reason.
-    pub fn ask_play(&self, cx: &mut Context<Self>) -> Task<Result<(), String>> {
-        self.project_command(|project| CommandBody::Play { project }, cx)
+    /// Asks for the program of a version for the stage, or of the game as it is now. It arrives in
+    /// `ProjectModel::build`. An error is the service's reason.
+    pub fn ask_play(
+        &self,
+        version: Option<u32>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), String>> {
+        if let Some(project) = &self.project {
+            // An old reason is not the answer to this ask.
+            project.update(cx, |project, _| {
+                let failed = |build: &PlayBuild| matches!(build, PlayBuild::Failed { .. });
+                project.play_build.take_if(|build| failed(build));
+                project.old_builds.retain(|_, build| !failed(build));
+            });
+        }
+        self.project_command(|project| CommandBody::Play { project, version }, cx)
+    }
+
+    /// The director likes a version. A refusal shows as the notice.
+    pub fn keep_version(&self, version: u32, cx: &mut Context<Self>) {
+        self.submit(|project| CommandBody::KeepVersion { project, version }, cx);
+    }
+
+    /// Gives the game the files of a version. The task gives true when the game has them. A refusal
+    /// shows as the notice.
+    pub fn go_to_version(&self, version: u32, cx: &mut Context<Self>) -> Task<bool> {
+        let body = |project| CommandBody::GoToVersion { project, version };
+        let answer = self.project_command(body, cx);
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let moved = answer.is_ok();
+            let _ = this.update(cx, |this, cx| {
+                match answer {
+                    // The program of `main` was the one of another version.
+                    Ok(()) => {
+                        if let Some(project) = &this.project {
+                            project.update(cx, |project, _| project.play_build = None);
+                        }
+                    }
+                    Err(reason) => this.notice = Some(reason),
+                }
+                cx.notify();
+            });
+            moved
+        })
     }
 
     /// Opens the ready web build in the browser. Does nothing when no build is ready.

@@ -17,6 +17,7 @@ const RUNS_REF: &str = "refs/heads/jamgoblin/runs";
 const RUNS_SOURCES: [&str; 2] = [RUNS_REF, "refs/remotes/origin/jamgoblin/runs"];
 /// What the service writes on `main`. The run and chat logs go to their own branch.
 pub const RECORDS: [&str; 2] = [".jamgoblin", "jamgoblin.toml"];
+const RIGHTS: &str = ".jamgoblin/rights";
 const LOG_FOLDERS: [&str; 2] = [".jamgoblin/runs", ".jamgoblin/chat"];
 const NO_HOOKS: &str = if cfg!(windows) {
     "core.hooksPath=NUL"
@@ -307,7 +308,64 @@ impl Repo {
         Ok(None)
     }
 
-    /// Moves `main` to the task branch, which already holds `main`.
+    /// The commit that added this file to `main`.
+    pub fn added_in(&self, path: &str) -> Result<Option<String>> {
+        let added = ["log", "-1", "--diff-filter=A", "--format=%H", MAIN, "--"];
+        let commit = self.main.git(added.into_iter().chain([path]))?;
+        Ok(Some(commit.trim().to_owned()).filter(|commit| !commit.is_empty()))
+    }
+
+    /// Makes a commit on top of `main` with the game's files of `tree`, and with the usage-rights
+    /// records of the commit `rights` that `main` does not have. `main` does not move.
+    pub fn with_game(&self, tree: &str, rights: Option<&str>, message: &str) -> Result<String> {
+        let index = self.common.join("jamgoblin-game.index");
+        let _ = fs::remove_file(&index);
+        let made = self.write_game_commit(&index, tree, rights, message);
+        let _ = fs::remove_file(&index);
+        made
+    }
+
+    fn write_game_commit(
+        &self,
+        index: &Path,
+        tree: &str,
+        rights: Option<&str>,
+        message: &str,
+    ) -> Result<String> {
+        let git = |args: &[&str], input: Option<&str>| {
+            let mut command = self.main.command();
+            command.env("GIT_INDEX_FILE", index).args(args);
+            output_with(command, input)
+        };
+        let main = self.main_commit()?;
+        git(&["read-tree", &main], None)?;
+        git(
+            &["rm", "-r", "-f", "--cached", "--quiet", "--", "game"],
+            None,
+        )?;
+        git(&["read-tree", "--prefix=game/", tree], None)?;
+        if let Some(rights) = rights {
+            let records =
+                |commit: &str| self.main.git(["ls-tree", "-r", "-z", commit, "--", RIGHTS]);
+            let path = |entry: &str| entry.split_once('\t').map(|(_, path)| path.to_owned());
+            let here = records(&main)?;
+            let here: BTreeSet<String> = here.split('\0').filter_map(path).collect();
+            let mut gone = String::new();
+            for entry in records(rights)?.split('\0') {
+                if path(entry).is_some_and(|path| !here.contains(&path)) {
+                    let _ = write!(gone, "{entry}\0");
+                }
+            }
+            git(&["update-index", "-z", "--index-info"], Some(&gone))?;
+        }
+        let tree = git(&["write-tree"], None)?;
+        let mut command = self.main.command();
+        command.args(["commit-tree", tree.trim(), "-p", &main, "-m", message]);
+        self.main.director(&mut command)?;
+        Ok(output(command)?.trim().to_owned())
+    }
+
+    /// Moves `main` to a task branch or a commit, which already holds `main`.
     pub fn fast_forward(&self, branch: &str) -> Result<FastForward> {
         let touched = self.main.paths([
             "diff",
@@ -992,6 +1050,50 @@ mod tests {
         assert_eq!(changes.len(), 3, "{changes:?}");
         assert_eq!(rig.repo.text("task/0002-r2", "a.txt"), "one\n");
         assert_eq!(rig.repo.text(MAIN, "nothing.txt"), "");
+    }
+
+    #[test]
+    fn main_goes_to_the_files_of_an_older_game() {
+        let rig = rig();
+        let write = |path: &str, text: &str| {
+            let path = rig.root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        write("game/knight.txt", "old\n");
+        write("game/demo.png", "png");
+        write(".jamgoblin/rights/demo.toml", "demo\n");
+        write(".jamgoblin/rights/other.toml", "old\n");
+        let old = rig.repo.main.checkpoint("old").unwrap().unwrap();
+        let tree = rig.repo.game_tree().unwrap();
+        fs::remove_file(rig.root.join("game/demo.png")).unwrap();
+        fs::remove_file(rig.root.join(".jamgoblin/rights/demo.toml")).unwrap();
+        write(".jamgoblin/rights/other.toml", "new\n");
+        write("game/knight.txt", "new\n");
+        write("game/cape.txt", "new\n");
+        rig.repo.main.checkpoint("new").unwrap().unwrap();
+        let added = rig.repo.added_in(".jamgoblin/rights/demo.toml").unwrap();
+        assert_eq!(added, Some(old.clone()));
+        assert_eq!(rig.repo.added_in("nothing.txt").unwrap(), None);
+
+        // The director works on other files at the same time.
+        write("a.txt", "mine\n");
+        let commit = rig.repo.with_game(&tree, Some(&old), "Go back").unwrap();
+        assert_ne!(
+            rig.repo.game_tree().unwrap(),
+            tree,
+            "`main` did not move yet"
+        );
+        assert_eq!(rig.repo.fast_forward(&commit).unwrap(), FastForward::Done);
+        assert_eq!(rig.repo.game_tree().unwrap(), tree);
+        let read = |path: &str| fs::read_to_string(rig.root.join(path)).unwrap();
+        assert_eq!(read("game/knight.txt"), "old\n");
+        assert_eq!(read("a.txt"), "mine\n");
+        assert_eq!(read(".jamgoblin/rights/demo.toml"), "demo\n");
+        assert_eq!(read(".jamgoblin/rights/other.toml"), "new\n");
+        assert!(!rig.root.join("game/cape.txt").exists());
+        let status = rig.repo.main.git(["status", "--porcelain"]).unwrap();
+        assert_eq!(status, " M a.txt\n");
     }
 
     #[test]

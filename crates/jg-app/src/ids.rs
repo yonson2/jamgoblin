@@ -163,6 +163,23 @@ pub const NOTE_CANCEL: &str = "note-cancel";
 pub const NOTE_SEND: &str = "note-send";
 pub const PEC_WORKS: &str = "pec-works";
 pub const SHOW_ME: &str = "show-me";
+pub const USE_THIS_VERSION: &str = "use-this-version";
+pub const NEW_VERSION: &str = "new-version";
+pub const SEE_CHANGE: &str = "see-change";
+pub const KEEP_NEW: &str = "keep-new";
+pub const COMPARE: &str = "compare";
+pub const COMPARE_PLAY: &str = "compare-play";
+pub const COMPARE_AGAIN: &str = "compare-again";
+pub const COMPARE_CLOSE: &str = "compare-close";
+pub const KEEP_IT: &str = "keep-it";
+pub const GO_BACK: &str = "go-back";
+pub const AWAY: &str = "away";
+pub const PLAY_THE_GAME: &str = "play-the-game";
+
+/// A button on the card of a version, for what came while the director was away.
+pub fn away(action: &str, version: u32) -> String {
+    format!("away-{action}-{version}")
+}
 
 /// One name of a thing in the game, counted from 0.
 pub fn thing(index: usize) -> String {

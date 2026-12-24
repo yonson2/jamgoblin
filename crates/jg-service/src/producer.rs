@@ -24,7 +24,7 @@ use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, agents, notes, runs, scheduler, worker};
+use crate::{Service, agents, notes, runs, scheduler, versions, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -579,6 +579,7 @@ fn brief(root: &Path, draft: bool) -> Result<String> {
         }
         write_decisions(&mut text, &snapshot);
         write_tasks(&mut text, &snapshot);
+        write_versions(&mut text, &snapshot);
         write_runs(&mut text, &snapshot);
     }
     write_chat(&mut text, root, &snapshot)?;
@@ -620,6 +621,17 @@ fn write_tasks(text: &mut String, snapshot: &ProjectSnapshot) {
             let _ = write!(text, ", after {}", items.join(" and "));
         }
         text.push('\n');
+    }
+}
+
+fn write_versions(text: &mut String, snapshot: &ProjectSnapshot) {
+    text.push_str("\n## The versions of the game, oldest first\n\n");
+    let versions = versions::brief(snapshot);
+    if versions.is_empty() {
+        text.push_str("None yet.\n");
+    }
+    for version in versions {
+        let _ = writeln!(text, "- {version}");
     }
 }
 

@@ -18,6 +18,7 @@ use jg_domain::snapshot::{
     GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunSummary, summarize_run,
 };
 use jg_domain::task::parse_task;
+use jg_domain::version::parse_version;
 
 use crate::StoreError;
 use crate::logs::parse_log;
@@ -67,6 +68,8 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     let mut checks = rules::check(&data);
     let card = read_card(root)?;
     checks.extend(card.iter().filter_map(|card| card.parsed.clone().err()));
+    let versions = read_entries(root, ".jamgoblin/versions", "toml", parse_version)?;
+    checks.extend(versions.iter().filter_map(|v| v.parsed.clone().err()));
 
     let mut runs = Vec::new();
     for path in walk_ext(root, ".jamgoblin/runs", "jsonl")? {
@@ -118,6 +121,7 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
         tasks: data.tasks,
         decisions: data.decisions,
         reviews: data.reviews,
+        versions,
         assets,
         runs,
         chat,

@@ -222,7 +222,7 @@ fn fake_game() -> PlayBuild {
     PlayBuild::Ready {
         program: Path::new(env!("CARGO_BIN_EXE_jamgoblin")).with_file_name("examples/jg-fake-game"),
         denied: Vec::new(),
-        run: None,
+        version: None,
     }
 }
 

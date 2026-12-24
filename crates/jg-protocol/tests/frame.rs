@@ -52,6 +52,7 @@ fn snapshot() -> ProjectSnapshot {
         ],
         decisions: Vec::new(),
         reviews: Vec::new(),
+        versions: Vec::new(),
         assets: Vec::new(),
         runs: Vec::new(),
         chat: Vec::new(),
@@ -160,7 +161,24 @@ async fn every_client_message_round_trips() {
         },
         ClientMessage::Command {
             id: 30,
-            body: CommandBody::Play { project: p.clone() },
+            body: CommandBody::Play {
+                project: p.clone(),
+                version: Some(3),
+            },
+        },
+        ClientMessage::Command {
+            id: 21,
+            body: CommandBody::KeepVersion {
+                project: p.clone(),
+                version: 4,
+            },
+        },
+        ClientMessage::Command {
+            id: 22,
+            body: CommandBody::GoToVersion {
+                project: p.clone(),
+                version: 3,
+            },
         },
         ClientMessage::Command {
             id: 11,
@@ -336,10 +354,11 @@ async fn every_service_message_round_trips() {
         }),
         ServiceMessage::Push(PushEvent::PlayBuild {
             project: p.clone(),
+            version: Some(3),
             build: PlayBuild::Ready {
                 program: PathBuf::from("/plays/1/game"),
                 denied: vec![PathBuf::from("/home/.ssh")],
-                run: None,
+                version: Some(3),
             },
         }),
         ServiceMessage::Push(PushEvent::ReplayRestart { project: p }),

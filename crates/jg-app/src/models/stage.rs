@@ -8,13 +8,12 @@ use std::time::{Duration, Instant};
 use gpui_kit::{Context, RenderImage, Task};
 use image::{Frame, RgbaImage};
 use jg_protocol::PlayBuild;
-use jg_protocol::jg_domain::common::RunId;
 use jg_protocol::jg_domain::note::{Point, STEPS};
 use jg_stage::{End, Event, Game, Launch, Phase, Picture, Take, Thing};
 
 /// The picture of an upright game, two pixels for each point of a phone. The size never follows the
 /// window: a take needs the size it was made with.
-const PHONE: (u32, u32) = (780, 1688);
+pub(super) const PHONE: (u32, u32) = (780, 1688);
 const SMALL_PHONE: (u32, u32) = (750, 1334);
 /// The most steps between two pictures. A slower computer plays the game slower.
 const MAX_STEPS: f64 = 6.;
@@ -24,6 +23,7 @@ const UNSEEN: Duration = Duration::from_millis(500);
 /// every second one.
 const BAR_GAP: u32 = 6;
 const BAR_MAX: usize = 300;
+const LONG: u32 = 2 * STEPS;
 /// A picture of the bar has one of this many pixels, in each direction.
 const BAR_SCALE: u32 = 6;
 /// The director points at the nearest thing that is at most this many pixels away.
@@ -31,27 +31,56 @@ const NEAR: i32 = 60;
 
 /// A program of the game, from `PlayBuild::Ready`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Version {
+pub struct Program {
     pub program: PathBuf,
     pub denied: Vec<PathBuf>,
-    /// The run whose work is the newest in it.
-    pub run: Option<RunId>,
+    /// The newest version in it. A game with no version of its own yet has none.
+    pub version: Option<u32>,
 }
 
-impl Version {
-    fn of(build: Option<&PlayBuild>) -> Option<Self> {
+impl Program {
+    pub fn of(build: Option<&PlayBuild>) -> Option<Self> {
         match build {
             Some(PlayBuild::Ready {
                 program,
                 denied,
-                run,
+                version,
             }) => Some(Self {
                 program: program.clone(),
                 denied: denied.clone(),
-                run: run.clone(),
+                version: *version,
             }),
             _ => None,
         }
+    }
+}
+
+/// When the next steps are due, at `STEPS` in each second.
+pub(super) struct Pace {
+    from: Instant,
+    /// The steps since `from`.
+    asked: u32,
+}
+
+impl Pace {
+    pub(super) fn new(from: Instant) -> Self {
+        Self { from, asked: 0 }
+    }
+
+    /// The steps that are due now. The caller asks for them.
+    pub(super) fn due(&mut self, now: Instant) -> u32 {
+        let steps = now.saturating_duration_since(self.from).as_secs_f64() * f64::from(STEPS);
+        // Rounded, so a frame that is a little early or late still gets its one step.
+        let due = (steps - f64::from(self.asked)).round();
+        if due < 1. {
+            return 0;
+        }
+        if due > MAX_STEPS {
+            *self = Self::new(now);
+            return whole(MAX_STEPS);
+        }
+        self.asked += whole(due);
+        whole(due)
     }
 }
 
@@ -98,7 +127,9 @@ pub enum Problem {
 )]
 pub struct StageModel {
     status: Status,
-    version: Option<Version>,
+    /// The version that the director wants on the stage. `None`: the game as it is now.
+    wanted: Option<u32>,
+    program: Option<Program>,
     game: Option<Game>,
     /// Reads what the game sends. A new game replaces it, so an old one is never heard.
     events: Task<()>,
@@ -112,9 +143,7 @@ pub struct StageModel {
     plays_on: bool,
     /// A picture is on its way.
     waits: bool,
-    /// The steps asked since `from`.
-    from: Instant,
-    asked: u32,
+    pace: Pace,
     ticked: Instant,
     /// The run in play: its number, its step, and its last step that the bar knows.
     run: u32,
@@ -124,6 +153,8 @@ pub struct StageModel {
     replay: Option<Take>,
     bar: Vec<(u32, Arc<RenderImage>)>,
     bar_gap: u32,
+    /// The last run of at least `LONG` steps, for a comparison of two versions.
+    last_take: Option<Take>,
     /// Where the director holds the bar.
     held: Option<u32>,
     finger: Option<(u32, u32)>,
@@ -141,7 +172,8 @@ impl StageModel {
         let now = Instant::now();
         Self {
             status: Status::Off,
-            version: None,
+            wanted: None,
+            program: None,
             game: None,
             events: Task::ready(()),
             watch: Task::ready(()),
@@ -150,8 +182,7 @@ impl StageModel {
             pointing: None,
             plays_on: true,
             waits: false,
-            from: now,
-            asked: 0,
+            pace: Pace::new(now),
             ticked: now,
             run: 0,
             step: 0,
@@ -159,6 +190,7 @@ impl StageModel {
             replay: None,
             bar: Vec::new(),
             bar_gap: BAR_GAP,
+            last_take: None,
             held: None,
             finger: None,
             fresh: false,
@@ -172,9 +204,32 @@ impl StageModel {
         &self.status
     }
 
+    /// There is a game to play, or it starts now.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self.status,
+            Status::Starting | Status::Playing | Status::Paused
+        )
+    }
+
     /// The program on the stage.
-    pub fn version(&self) -> Option<&Version> {
-        self.version.as_ref()
+    pub fn program(&self) -> Option<&Program> {
+        self.program.as_ref()
+    }
+
+    /// The version that is on the stage in place of the game as it is now.
+    pub fn wanted(&self) -> Option<u32> {
+        self.wanted
+    }
+
+    /// The version on the stage is the game now.
+    pub fn is_the_game(&mut self, cx: &mut Context<Self>) {
+        self.wanted = None;
+        cx.notify();
+    }
+
+    pub fn last_take(&self) -> Option<&Take> {
+        self.last_take.as_ref()
     }
 
     /// The last picture, or the one where the director holds the bar.
@@ -284,7 +339,7 @@ impl StageModel {
                 y,
                 size: self.size(),
                 step: self.step,
-                version: self.version.as_ref()?.run.clone(),
+                version: self.program.as_ref()?.version,
             },
             picture: self.picture.clone()?,
             take: take.map(|take| take.until(self.step)),
@@ -302,20 +357,27 @@ impl StageModel {
     /// A newer program than the one on the stage.
     pub fn newer(&self, build: Option<&PlayBuild>) -> bool {
         self.game.is_some()
-            && Version::of(build)
-                .is_some_and(|new| self.version.as_ref().map(|v| &v.program) != Some(&new.program))
+            && self.wanted.is_none()
+            && Program::of(build)
+                .is_some_and(|new| self.program.as_ref().map(|p| &p.program) != Some(&new.program))
     }
 
-    /// Starts the game from its title. Returns false when there is no program: then the caller asks
-    /// the service, and [`Self::on_build`] starts it.
-    pub fn begin(&mut self, build: Option<&PlayBuild>, cx: &mut Context<Self>) -> bool {
-        let Some(version) = Version::of(build) else {
+    /// Starts a version from its title: `wanted` is `None` for the game as it is now. Returns false
+    /// when there is no program: then the caller asks the service, and [`Self::on_build`] starts it.
+    pub fn begin(
+        &mut self,
+        wanted: Option<u32>,
+        build: Option<&PlayBuild>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.wanted = wanted;
+        let Some(program) = Program::of(build) else {
             self.stop();
             self.status = Status::Building;
             cx.notify();
             return false;
         };
-        self.start(version, None, cx);
+        self.start(program, None, cx);
         true
     }
 
@@ -327,7 +389,7 @@ impl StageModel {
         match build {
             Some(PlayBuild::Failed { reason }) => self.no_build(reason.clone(), cx),
             Some(PlayBuild::Ready { .. }) => {
-                self.begin(build, cx);
+                self.begin(self.wanted, build, cx);
             }
             Some(PlayBuild::Building { .. }) | None => {}
         }
@@ -341,8 +403,8 @@ impl StageModel {
 
     /// The same program again, from its title.
     pub fn from_the_start(&mut self, cx: &mut Context<Self>) {
-        if let Some(version) = self.version.clone() {
-            self.start(version, None, cx);
+        if let Some(program) = self.program.clone() {
+            self.start(program, None, cx);
         }
     }
 
@@ -375,17 +437,17 @@ impl StageModel {
     }
 
     /// Starts a program, at its title or at a step of a take.
-    fn start(&mut self, version: Version, place: Option<(Take, u32)>, cx: &mut Context<Self>) {
+    fn start(&mut self, program: Program, place: Option<(Take, u32)>, cx: &mut Context<Self>) {
         self.stop();
         let (size, seed) = match &place {
             Some((take, _)) => (take.size, take.seed),
             None => (self.size(), new_seed()),
         };
         let (game, mut events) = Game::start(Launch {
-            program: version.program.clone(),
+            program: program.program.clone(),
             size,
             seed,
-            denied: version.denied.clone(),
+            denied: program.denied.clone(),
             env: Vec::new(),
         });
         self.plays_on = place.is_none();
@@ -417,7 +479,7 @@ impl StageModel {
             }
         });
         self.game = Some(game);
-        self.version = Some(version);
+        self.program = Some(program);
         self.status = Status::Starting;
         cx.notify();
     }
@@ -475,6 +537,9 @@ impl StageModel {
             if due {
                 self.bar
                     .extend(small(&picture).map(|small| (self.step, small)));
+                if self.step >= LONG {
+                    self.last_take = self.game.as_ref().and_then(Game::take);
+                }
             }
             if self.bar.len() > BAR_MAX {
                 self.bar_gap *= 2;
@@ -519,9 +584,8 @@ impl StageModel {
         self.status = Status::Playing;
         self.held = None;
         self.pointing = None;
-        self.from = Instant::now();
-        self.ticked = self.from;
-        self.asked = 0;
+        self.ticked = Instant::now();
+        self.pace = Pace::new(self.ticked);
         self.watch = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(UNSEEN).await;
@@ -552,21 +616,12 @@ impl StageModel {
         if self.waits {
             return;
         }
-        let steps = now.saturating_duration_since(self.from).as_secs_f64() * f64::from(STEPS);
-        // Rounded, so a frame that is a little early or late still gets its one step.
-        let mut due = (steps - f64::from(self.asked)).round();
-        if due < 1. {
+        let due = self.pace.due(now);
+        if due == 0 {
             return;
         }
-        if due > MAX_STEPS {
-            due = MAX_STEPS;
-            self.from = now;
-            self.asked = 0;
-        } else {
-            self.asked += whole(due);
-        }
-        if due > 1. {
-            game.skip(whole(due) - 1);
+        if due > 1 {
+            game.skip(due - 1);
         }
         game.step();
         self.waits = true;
@@ -634,7 +689,7 @@ impl StageModel {
             .replay
             .clone()
             .or_else(|| self.game.as_ref().and_then(Game::take));
-        let (Some(take), Some(version)) = (take, self.version.clone()) else {
+        let (Some(take), Some(program)) = (take, self.program.clone()) else {
             return;
         };
         if step == self.step {
@@ -645,7 +700,7 @@ impl StageModel {
             self.picture = Some(near);
         }
         let pointing = self.pointing.take();
-        self.start(version, Some((take, step)), cx);
+        self.start(program, Some((take, step)), cx);
         self.pointing = pointing;
     }
 }
@@ -669,7 +724,7 @@ fn whole(steps: f64) -> u32 {
 }
 
 /// Each start is another game. The take keeps the seed.
-fn new_seed() -> u64 {
+pub(super) fn new_seed() -> u64 {
     let mut bytes = [0; 4];
     // With no random numbers, every start is the same game.
     let _ = getrandom::fill(&mut bytes);
@@ -677,7 +732,7 @@ fn new_seed() -> u64 {
 }
 
 /// GPUI's pictures are BGRA too.
-fn image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
+pub(super) fn image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
     let pixels = RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
 }

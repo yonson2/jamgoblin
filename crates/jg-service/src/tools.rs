@@ -29,6 +29,8 @@ use crate::recorder::Secrets;
 
 const MAX_TITLE: usize = 80;
 const LOG: &str = "## Work log";
+/// The start of the entry in the log that `close_task` writes.
+pub const DONE: &str = "Done: ";
 
 /// The run that a tool call acts for. A call can only touch this run's project and task.
 pub struct Run {
@@ -213,7 +215,8 @@ fn of_role(role: Role) -> Vec<Tool> {
                 "close_task",
                 "Says that your task is done. Jam Goblin then runs its own check.",
                 &["summary"],
-                &json!({ "summary": text("What the player or the director gets") }),
+                &json!({ "summary": text("What the player gets, in one or two short sentences. The director reads \
+                    it on the card of the new version") }),
             ),
         ],
         Role::Reviewer => Vec::new(),
@@ -572,7 +575,7 @@ impl Run {
 
     fn finish_task(&self, args: Value) -> Answer {
         let args: FinishTask = self.args(args)?;
-        self.log_in_task(&format!("Done: {}", args.summary))?;
+        self.log_in_task(&format!("{DONE}{}", args.summary))?;
         self.send(Request::TaskClosed)?;
         Ok("Closed. End your turn: Jam Goblin checks the work now.".to_owned())
     }

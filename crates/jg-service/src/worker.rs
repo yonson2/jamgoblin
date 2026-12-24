@@ -13,6 +13,7 @@ use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
 use jg_domain::note::picture_path;
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
+use jg_domain::version::version_picture;
 use jg_drivers::{Session, SessionSpec, Tools};
 use jg_engine_bevy::{Engine, Failure};
 use jg_sandbox::SandboxSpec;
@@ -26,7 +27,7 @@ use crate::projects::LoadedProject;
 use crate::recorder::Recorder;
 use crate::runs::{self, Next, Past};
 use crate::tools::{Request, Run, WorkFolder, ask_question, find, set_status};
-use crate::{Service, builds, notes, plays, producer};
+use crate::{Service, builds, notes, plays, producer, versions};
 
 /// The role, its rules and the engine's notes, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -56,6 +57,14 @@ const PREVIEW_SIZE: (u32, u32) = (540, 960);
 enum Stop {
     Director,
     Quit,
+}
+
+/// What the work of a run became.
+struct Made {
+    /// `None` when the game's files are the same.
+    version: Option<u32>,
+    /// The game's files on `main` then.
+    tree: String,
 }
 
 struct Worker<'a> {
@@ -171,8 +180,10 @@ impl Worker<'_> {
         let (task, branch) = (self.task, self.branch.clone());
         let message = self.message("Save the work");
         self.blocking(move |project| {
+            let _head = project.work.head();
             set_status(project, task, TaskStatus::Active).map_err(anyhow::Error::msg)?;
             let repo = Repo::open(&project.root)?;
+            versions::add_own(project, &repo.game_tree()?).map_err(anyhow::Error::msg)?;
             repo.commit_records("Update the plan")?;
             if let Some(parent) = project.work.folder.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -365,7 +376,10 @@ impl Worker<'_> {
         let main = project.work.main.lock().await;
         for _ in 0..LANDINGS {
             let answers = self.past.answers.clone();
-            let prepared = self.on_branch(move |branch| branch.prepare(&answers));
+            let prepared = self.on_branch(move |branch, project| {
+                let _head = project.work.head();
+                branch.prepare(&answers)
+            });
             let (at, changed) = match prepared.await? {
                 Prepared::Ready { main, changed } => (main, changed),
                 Prepared::Ask(ask) => return self.ask(ask),
@@ -391,17 +405,17 @@ impl Worker<'_> {
                     Err(Failure::Engine(error)) => return Err(error),
                 }
             }
-            match self.on_branch(move |branch| branch.land(&at)).await? {
-                Landed::Moved => {}
-                Landed::Blocked(paths) => anyhow::bail!(
+            match self.land(at).await? {
+                (Landed::Moved, _) => {}
+                (Landed::Blocked(paths), _) => anyhow::bail!(
                     "Your edits to these files are not saved in the game yet: {}. Save them with \
                      git, then resume this work",
                     paths.join(", ")
                 ),
-                Landed::Done => {
+                (Landed::Done, made) => {
                     self.recorder.record(result(true, "Passed".to_owned()))?;
                     self.end(Outcome::Done, None)?;
-                    self.finish(changed, main).await?;
+                    self.finish(changed, made, main).await?;
                     return Ok(false);
                 }
             }
@@ -409,15 +423,37 @@ impl Worker<'_> {
         anyhow::bail!("the game changed again and again during the check")
     }
 
+    /// Moves `main` to the work, and writes the version that it makes. Also returns the version
+    /// and the game's files of `main`.
+    async fn land(&self, main: String) -> Result<(Landed, Made)> {
+        let (task, run) = (self.task, self.run.clone());
+        self.on_branch(move |branch, project| {
+            let _head = project.work.head();
+            let before = branch.repo.game_tree()?;
+            let landed = branch.land(&main)?;
+            let tree = branch.repo.game_tree()?;
+            let mut version = None;
+            if landed == Landed::Done && tree != before {
+                match versions::add(project, &before, &tree, task, &run) {
+                    Ok(number) => version = Some(number),
+                    // The work is in the game. Only its jar is missing.
+                    Err(reason) => tracing::warn!(reason, "cannot write the version"),
+                }
+            }
+            Ok((landed, Made { version, tree }))
+        })
+        .await
+    }
+
     /// Runs git work for this run's branch.
     async fn on_branch<T: Send + 'static>(
         &self,
-        work: impl FnOnce(&Branch<'_>) -> Result<T> + Send + 'static,
+        work: impl FnOnce(&Branch<'_>, &LoadedProject) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let (name, label, run) = (self.branch.clone(), self.label.clone(), self.run.clone());
         self.blocking(move |project| {
             let (repo, git) = open(project)?;
-            work(&Branch {
+            let branch = Branch {
                 repo: &repo,
                 work: &git,
                 folder: &project.work.folder,
@@ -425,7 +461,8 @@ impl Worker<'_> {
                 name: &name,
                 label: &label,
                 run: &run,
-            })
+            };
+            work(&branch, project)
         })
         .await
     }
@@ -442,30 +479,35 @@ impl Worker<'_> {
 
     /// The work is in the game: closes the task, keeps the program, takes the picture and starts the web
     /// build.
-    async fn finish(&self, changed: bool, main: tokio::sync::MutexGuard<'_, ()>) -> Result<()> {
+    async fn finish(
+        &self,
+        changed: bool,
+        made: Made,
+        main: tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<()> {
         let task = self.task;
         let message = format!("Finish {}: {}", self.task, self.title);
         let finished = self.blocking(move |project| {
+            let _head = project.work.head();
             set_status(project, task, TaskStatus::Done).map_err(anyhow::Error::msg)?;
             project.tidy_rights()?;
             let repo = Repo::open(&project.root)?;
-            repo.commit_records(&message)?;
-            repo.game_tree()
+            repo.commit_records(&message)
         });
-        let tree = finished.await?;
+        finished.await?;
         drop(main);
         if changed {
-            plays::keep(self.service, self.project, &tree).await;
+            plays::keep(self.service, self.project, None, &made.tree).await;
             builds::start_web_build(self.service, self.project);
             // Without a new picture the studio shows the last one.
-            if let Err(error) = self.take_picture().await {
+            if let Err(error) = self.take_picture(made.version).await {
                 tracing::warn!(?error, "no picture of the game");
             }
         }
         Ok(())
     }
 
-    async fn take_picture(&self) -> Result<()> {
+    async fn take_picture(&self, version: Option<u32>) -> Result<()> {
         let temp = tempfile::tempdir()?;
         let folder = temp.path().canonicalize()?;
         let picture = folder.join("preview.png");
@@ -477,6 +519,10 @@ impl Worker<'_> {
                 Failure::Engine(error) => error,
             })?,
             () = self.service.quit() => return Ok(()),
+        }
+        if let Some(version) = version {
+            let own = self.project.root.join(version_picture(version).as_str());
+            tokio::fs::copy(&picture, own).await?;
         }
         // A rename, so nothing reads half a picture.
         let target = self.project.root.join(GAME_PREVIEW);
@@ -771,6 +817,7 @@ pub async fn save_records(project: &Arc<LoadedProject>, message: &'static str) {
             return Ok(());
         }
         let repo = Repo::open(&saved.root)?;
+        let _head = saved.work.head();
         if commit {
             repo.commit_records(message)?;
         }

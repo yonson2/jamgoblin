@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Corners, Div, Entity, FocusHandle,
-    FontWeight, Image, ImageFormat, ImageSource, InteractiveElement as _, IntoElement,
+    FontWeight, Image, ImageFormat, ImageSource, Img, InteractiveElement as _, IntoElement,
     KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    Pixels, Point, Render, RenderImage, Rgba, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
+    Pixels, Point, Render, RenderImage, Rgba, Role, StatefulInteractiveElement as _, Styled as _,
+    Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
 };
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
@@ -105,7 +105,7 @@ impl StageView {
         self.load_preview(cx);
         let state = self.state.read(cx);
         let lost = state.connection == Connection::Reconnecting;
-        let build = play_build(state, cx);
+        let build = play_build(state, self.model.read(cx).wanted(), cx);
         self.model.update(cx, |model, cx| {
             // The build ended with its service.
             if lost && *model.status() == Status::Building {
@@ -152,27 +152,20 @@ impl StageView {
         .detach();
     }
 
-    /// Starts the newest version. With no program, the service builds it first.
-    fn start(&mut self, cx: &mut Context<Self>) {
-        let build = play_build(self.state.read(cx), cx);
+    /// Plays a version, or the game as it is now. With no program, the service builds it first.
+    pub fn play(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
+        if version.is_none() {
+            self.state.update(cx, |state, cx| state.played(cx));
+        }
+        let build = play_build(self.state.read(cx), version, cx);
         if self
             .model
-            .update(cx, |model, cx| model.begin(build.as_ref(), cx))
+            .update(cx, |model, cx| model.begin(version, build.as_ref(), cx))
         {
             return;
         }
-        let answer = self.state.update(cx, |state, cx| {
-            if let Some(project) = &state.project {
-                // The old reason is not the answer to this start.
-                project.update(cx, |project, _| {
-                    project
-                        .play_build
-                        .take_if(|build| matches!(build, PlayBuild::Failed { .. }));
-                });
-            }
-            state.ask_play(cx)
-        });
-        self.state.update(cx, |state, cx| state.played(cx));
+        let state = self.state.clone();
+        let answer = state.update(cx, |state, cx| state.ask_play(version, cx));
         cx.spawn(async move |this, cx| {
             if let Err(reason) = answer.await {
                 let _ = this.update(cx, |view, cx| {
@@ -180,6 +173,30 @@ impl StageView {
                         .update(cx, |model, cx| model.no_build(reason, cx));
                 });
             }
+        })
+        .detach();
+    }
+
+    /// The game takes the files of a version. The run in play goes on when it is that version.
+    pub fn go_to(&mut self, version: u32, plays: bool, cx: &mut Context<Self>) {
+        let state = self.state.clone();
+        let moved = state.update(cx, |state, cx| state.go_to_version(version, cx));
+        cx.spawn(async move |this, cx| {
+            if !moved.await {
+                return;
+            }
+            let _ = this.update(cx, |view, cx| {
+                let model = view.model.read(cx);
+                let on_stage = model.program().and_then(|program| program.version);
+                if on_stage == Some(version) && model.is_live() {
+                    view.model.update(cx, StageModel::is_the_game);
+                    state
+                        .update(cx, |state, cx| state.ask_play(None, cx))
+                        .detach();
+                } else if plays {
+                    view.play(None, cx);
+                }
+            });
         })
         .detach();
     }
@@ -281,10 +298,10 @@ impl StageView {
         let model = self.model.read(cx);
         let (width, height) = model.size();
         let shown = f32::from(self.screen.get().size.width);
-        let radius = if shown > 0. { shown * ROUND } else { RADIUS };
+        let radius = corner(shown);
         let corners = Corners::all(px(radius));
         let status = model.status();
-        let live = matches!(status, Status::Starting | Status::Playing | Status::Paused);
+        let live = model.is_live();
         let can_play = first.is_none();
         let preview = self.preview.clone().map(ImageSource::from).or(first);
         let screen = div()
@@ -338,7 +355,7 @@ impl StageView {
                                     .icon(Ink::Play)
                                     .big()
                                     .jam()
-                                    .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
+                                    .on_click(cx.listener(|view, _, _, cx| view.play(None, cx))),
                             )
                         }),
                 )
@@ -346,33 +363,9 @@ impl StageView {
         let mark = model
             .pointing()
             .and_then(|pointing| point::mark(pointing, (width, height), shown, &Look::of(cx)));
-        let body = |inset: f32, colour: u32, width: f32| {
-            div()
-                .absolute()
-                .top(px(inset))
-                .bottom(px(inset))
-                .left(px(inset))
-                .right(px(inset))
-                .rounded(px(radius + BODY + EDGE - inset))
-                .border(px(width))
-                .border_color(rgb(colour))
-        };
-        div()
-            .relative()
-            .flex_none()
-            .h_full()
-            .p(px(BODY + EDGE))
-            .child(screen)
-            .child(body(EDGE, PHONE, BODY + 1.))
-            .child(body(0., PHONE_EDGE, EDGE))
+        body(screen, radius)
             // A name can be wider than the phone.
-            .child(
-                div()
-                    .absolute()
-                    .inset(px(BODY + EDGE))
-                    .children(goblin)
-                    .children(mark),
-            )
+            .child(on_top().children(goblin).children(mark))
     }
 
     fn side(&self, look: &Look, cx: &mut Context<Self>) -> Div {
@@ -392,7 +385,7 @@ impl StageView {
                 .child(
                     InkButton::new(ids::STAGE_AGAIN, words::FROM_THE_START)
                         .icon(Ink::Loop)
-                        .disabled(model.version().is_none())
+                        .disabled(model.program().is_none())
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.model.update(cx, StageModel::from_the_start);
                         })),
@@ -517,6 +510,7 @@ impl StageView {
         let ready = plays || off || *model.status() == Status::Paused;
         let (step, length) = (model.step(), model.length());
         let points = model.pointing().is_some();
+        let old = model.wanted();
         let can_point = plays || *model.status() == Status::Paused;
         let time = |steps: u32| {
             div()
@@ -540,7 +534,7 @@ impl StageView {
                 .disabled(!ready)
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if off {
-                        view.start(cx);
+                        view.play(None, cx);
                         return;
                     }
                     view.model.update(cx, |model, cx| {
@@ -560,10 +554,17 @@ impl StageView {
                     InkButton::new(ids::TRY_IT, words::TRY_IT)
                         .icon(Ink::Play)
                         .mint()
-                        .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
+                        .on_click(cx.listener(|view, _, _, cx| view.play(None, cx))),
                 )
             })
-            .child(if points {
+            .child(if let Some(version) = old.filter(|_| !points) {
+                InkButton::new(ids::USE_THIS_VERSION, words::USE_THIS_VERSION)
+                    .icon(Ink::Undo)
+                    .disabled(!can_point)
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.go_to(version, true, cx);
+                    }))
+            } else if points {
                 InkButton::new(ids::STOP_AND_POINT, words::PLAY_ON)
                     .icon(Ink::Play)
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -647,7 +648,6 @@ impl StageView {
             _ => return None,
         };
         let failed = *self.model.read(cx).status() != Status::Building;
-        let words: SharedString = format!("{heading}. {detail}").into();
         Some(
             div()
                 .absolute()
@@ -656,51 +656,107 @@ impl StageView {
                 .items_center()
                 .justify_center()
                 .child(
-                    card(look)
-                        .id(ids::STAGE_MESSAGE)
-                        .role(Role::Group)
-                        .test_support()
-                        .aria_label(words)
-                        .w(px(400.))
-                        .max_w_full()
-                        .px(px(24.))
-                        .pt(px(18.))
-                        .pb(px(22.))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(10.))
-                        .text_center()
-                        .child(goblin)
-                        .child(title(heading, 21.))
-                        .children(text)
-                        .when(!detail.is_empty(), |card| {
-                            card.child(
-                                div()
-                                    .w_full()
-                                    .text_size(px(13.))
-                                    .line_height(px(17.))
-                                    .text_color(look.soft)
-                                    .line_clamp(if failed { 4 } else { 1 })
-                                    .child(detail),
-                            )
-                        })
-                        .when(failed, |card| {
-                            card.child(
-                                InkButton::new(ids::STAGE_START, words::TRY_AGAIN)
-                                    .icon(Ink::Loop)
-                                    .jam()
-                                    .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
-                            )
-                        }),
+                    notice(
+                        goblin,
+                        heading,
+                        text,
+                        detail,
+                        if failed { 4 } else { 1 },
+                        look,
+                    )
+                    .when(failed, |card| {
+                        card.child(
+                            InkButton::new(ids::STAGE_START, words::TRY_AGAIN)
+                                .icon(Ink::Loop)
+                                .jam()
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    let wanted = view.model.read(cx).wanted();
+                                    view.play(wanted, cx);
+                                })),
+                        )
+                    }),
                 )
                 .into_any_element(),
         )
     }
 }
 
-fn play_build(state: &AppState, cx: &gpui_kit::App) -> Option<PlayBuild> {
-    state.project.as_ref()?.read(cx).play_build.clone()
+fn play_build(state: &AppState, version: Option<u32>, cx: &App) -> Option<PlayBuild> {
+    let project = state.project.as_ref()?.read(cx);
+    project.build(version).cloned()
+}
+
+/// Pec or a goblin says why there is nothing to play. `detail` is what the tools said.
+pub fn notice(
+    goblin: Img,
+    heading: &'static str,
+    text: Option<&'static str>,
+    detail: String,
+    lines: usize,
+    look: &Look,
+) -> impl gpui_kit::ParentElement + IntoElement + use<> {
+    card(look)
+        .id(ids::STAGE_MESSAGE)
+        .role(Role::Group)
+        .test_support()
+        .aria_label(format!("{heading}. {detail}"))
+        .w(px(400.))
+        .max_w_full()
+        .px(px(24.))
+        .pt(px(18.))
+        .pb(px(22.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(10.))
+        .text_center()
+        .child(goblin)
+        .child(title(heading, 21.))
+        .children(text)
+        .when(!detail.is_empty(), |card| {
+            card.child(
+                div()
+                    .w_full()
+                    .text_size(px(13.))
+                    .line_height(px(17.))
+                    .text_color(look.soft)
+                    .line_clamp(lines)
+                    .child(detail),
+            )
+        })
+}
+
+/// The corners of a picture, for its width on the screen. That is 0 before the first layout.
+pub fn corner(width: f32) -> f32 {
+    if width > 0. { width * ROUND } else { RADIUS }
+}
+
+/// The phone around a picture. The picture has the corners of `radius`.
+pub fn body(screen: impl IntoElement, radius: f32) -> Div {
+    let line = |inset: f32, colour: u32, width: f32| {
+        div()
+            .absolute()
+            .top(px(inset))
+            .bottom(px(inset))
+            .left(px(inset))
+            .right(px(inset))
+            .rounded(px(radius + BODY + EDGE - inset))
+            .border(px(width))
+            .border_color(rgb(colour))
+    };
+    div()
+        .relative()
+        .flex_none()
+        .h_full()
+        .p(px(BODY + EDGE))
+        .child(screen)
+        .child(line(EDGE, PHONE, BODY + 1.))
+        .child(line(0., PHONE_EDGE, EDGE))
+}
+
+/// The place of the picture, on top of the phone.
+pub fn on_top() -> Div {
+    div().absolute().inset(px(BODY + EDGE))
 }
 
 /// The goblin that changes the game now.
@@ -743,7 +799,7 @@ fn at_edge(work: Work, ms: Option<u64>, look: &Look) -> Div {
 }
 
 /// Keeps where an element is, for the mouse.
-fn measure(place: &Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement + use<> {
+pub fn measure(place: &Rc<Cell<Bounds<Pixels>>>) -> impl IntoElement + use<> {
     let place = place.clone();
     canvas(move |bounds, _, _| place.set(bounds), |_, (), _, _| {})
         .absolute()
@@ -774,7 +830,7 @@ fn pixel(at: f64, last: u32) -> u32 {
 }
 
 #[expect(clippy::cast_precision_loss, reason = "a place on the screen")]
-fn ratio(part: u32, whole: u32) -> f32 {
+pub fn ratio(part: u32, whole: u32) -> f32 {
     part as f32 / whole as f32
 }
 
@@ -809,7 +865,7 @@ impl Render for StageView {
         let project = project.read(cx);
         let name = project.title().to_owned();
         let newer = self.model.read(cx).newer(project.play_build.as_ref());
-        let line = match &project.play_build {
+        let line = match project.build(self.model.read(cx).wanted()) {
             Some(PlayBuild::Building { line }) => line.clone(),
             _ => None,
         };

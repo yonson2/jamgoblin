@@ -1,7 +1,9 @@
 //! The window views. They read the models and never touch files.
 
 pub mod assets;
+pub mod away;
 pub mod chat;
+pub mod compare;
 pub mod department;
 pub mod director;
 mod first_minutes;

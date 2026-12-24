@@ -321,6 +321,9 @@ my-game/
 │   ├── chat/               # ignored by the main branch; committed to jamgoblin/runs
 │   │   ├── 2026-12-16.jsonl  # producer chat, same event format
 │   │   └── notes/<id>/     # picture.png and take.json of a director's note; stays on this computer
+│   ├── versions/
+│   │   ├── 0003.toml       # one change of the game on main: name, task, run, game tree, state
+│   │   └── 0003.png        # ignored; its picture
 │   └── preview.png         # ignored; the latest game screenshot from a passed check
 ├── game/                   # the Bevy game crate (Cargo.toml, src/, assets/, mobile/)
 ├── art-src/               # generated and source images and models; one sidecar .json per file

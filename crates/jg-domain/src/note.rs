@@ -30,9 +30,9 @@ pub struct Point {
     pub size: (u32, u32),
     /// The step of the run: 60 for each second.
     pub step: u32,
-    /// The version of the game: the run that changed it last. The first version has none.
+    /// The number of the version. A game with no version of its own yet has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<RunId>,
+    pub version: Option<u32>,
 }
 
 pub fn picture_path(id: &NoteId) -> RelPath {

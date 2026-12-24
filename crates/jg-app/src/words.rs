@@ -351,6 +351,37 @@ pub const PEC_WORKS: &str = "Pec works on an answer…";
 pub const SHOW_ME: &str = "Show me";
 pub const TRY_AGAIN: &str = "Try again";
 
+// Before and now.
+pub const USE_THIS_VERSION: &str = "Use this version";
+pub const SEE_WHAT_CHANGED: &str = "See what changed";
+pub const KEEP_IT: &str = "Keep it";
+pub const GO_BACK: &str = "Go back";
+pub const BEFORE: &str = "Before";
+pub const NOW: &str = "Now";
+pub const CLOSE: &str = "Close";
+pub const PLAY_AGAIN: &str = "Play again";
+pub const SAME_TOUCHES: &str = "Same touches in both";
+pub const YOUR_RUN_FROM: &str = "Your run from";
+pub const TO: &str = "to";
+pub const NOBODY_PLAYS: &str = "Nobody touches the game";
+pub const RUN_IS_OVER: &str = "The run ends here";
+pub const GOBLINS_FETCH: &str = "The goblins fetch both versions";
+pub const NOTHING_TO_SEE: &str = "The goblins cannot show both versions";
+pub const ALSO_LEAVE: &str = "“Go back” also takes out";
+pub const IS_READY: &str = "is ready.";
+pub const VERSION: &str = "Version";
+pub const YOU_KEPT: &str = "You kept";
+pub const YOU_WENT_BACK: &str = "You went back from";
+
+// While you were away.
+pub const AWAY: &str = "While you were away";
+pub const ONE_IS_READY: &str = "One thing is ready.";
+pub const THINGS_ARE_READY: &str = "things are ready.";
+pub const YOU_DECIDED: &str = "You looked at all of it.";
+pub const PLAY_THE_GAME: &str = "Play the game";
+pub const YOU_KEPT_IT: &str = "You kept it";
+pub const NOT_IN_THE_GAME: &str = "Not in the game any more";
+
 // The shelf.
 pub const YOUR_GAMES: &str = "Your games";
 pub const NEW_GAME: &str = "New game";

@@ -2,6 +2,7 @@
 .jamgoblin/runs/
 .jamgoblin/chat/
 .jamgoblin/preview.png
+.jamgoblin/versions/*.png
 
 # Keys never go into git.
 .env

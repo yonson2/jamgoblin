@@ -8,23 +8,28 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, RenderImage, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderImage, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    Window, div, px,
 };
 use jg_protocol::jg_domain::common::ProjectId;
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::note::{Note, NoteId, picture_path, time_text};
-use jg_protocol::jg_domain::snapshot::RunSummary;
+use jg_protocol::jg_domain::snapshot::{LogRef, RunSummary};
+use jg_protocol::jg_domain::version::{Version, VersionState};
+
+use time::OffsetDateTime;
 
 use crate::ids;
 use crate::models::AppState;
-use crate::models::project::ProjectModel;
+use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
 use crate::views::Screen;
 use crate::views::director::{Bindings, Controls};
-use crate::views::kit::{Ink, InkButton, apron, note, say, say_more};
+use crate::views::kit::{Ink, InkButton, apron, note, old, say, say_more};
 use crate::views::needs_you::ask_words;
+use crate::views::play::Choice;
 use crate::views::point::strip;
 use crate::words;
 
@@ -44,7 +49,11 @@ pub struct NotesView {
     shown: usize,
     /// The view goes to the start of the newest item, until the director scrolls.
     follows: bool,
+    /// The version that stands beside the one before it now.
+    compares: Option<u32>,
 }
+
+impl EventEmitter<Choice> for NotesView {}
 
 impl NotesView {
     pub fn new(
@@ -76,7 +85,13 @@ impl NotesView {
             pictures: HashMap::new(),
             shown: 0,
             follows: true,
+            compares: None,
         }
+    }
+
+    pub fn compares(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
+        self.compares = version;
+        cx.notify();
     }
 
     fn send(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -121,15 +136,59 @@ impl NotesView {
         }
     }
 
+    /// The change that stands beside the one before it now, or the newest one that the director did
+    /// not decide about.
+    fn new_version(&self, project: &ProjectModel, look: &Look, cx: &Context<Self>) -> Option<Div> {
+        let compared = self.compares.and_then(|number| project.version(number));
+        let version = compared.or_else(|| project.new_versions().pop())?;
+        let number = version.number;
+        let what = version.what.as_deref().unwrap_or_default();
+        let text = format!("**{}** {} {what}", version_title(version), words::IS_READY);
+        let buttons = div().flex().flex_wrap().gap(px(8.));
+        let buttons = if self.compares == Some(number) {
+            buttons.child(
+                InkButton::new(ids::TRY_IT, words::TRY_IT)
+                    .icon(Ink::Play)
+                    .mint()
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(Choice::Try(number)))),
+            )
+        } else {
+            buttons
+                .child(
+                    InkButton::new(ids::SEE_CHANGE, words::SEE_WHAT_CHANGED)
+                        .icon(Ink::Eye)
+                        .mint()
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Choice::See(number)))),
+                )
+                .child(
+                    InkButton::new(ids::KEEP_NEW, words::KEEP_IT)
+                        .icon(Ink::Check)
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(Choice::Keep(number)))),
+                )
+        };
+        let words = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(spoken(ids::NEW_VERSION, "agent", text.trim(), false))
+            .child(buttons);
+        Some(say(words, look))
+    }
+
     /// What was said, then what Pec does now, then what waits for the director.
-    fn items(&self, project: &ProjectModel, controls: &Controls, cx: &App) -> Vec<Div> {
+    fn items(&self, project: &ProjectModel, controls: &Controls, cx: &Context<Self>) -> Vec<Div> {
         let look = Look::of(cx);
         let state = self.state.read(cx);
         let mut items = Vec::new();
         let mut streams = false;
         if let Some(chat) = &project.chat {
             let mut before = "";
+            let mut decided = decided(project, &chat.cursor.log).into_iter().peekable();
             for (index, said) in chat.messages.iter().enumerate() {
+                while let Some(version) = decided.next_if(|v| v.decided < Some(said.at)) {
+                    items.push(old_version(version, &look));
+                    before = "";
+                }
                 let words = spoken(&ids::message(index), &said.role, &said.text, false);
                 items.push(if said.role == "director" {
                     let picture = said.note.as_ref().and_then(|note| {
@@ -144,6 +203,7 @@ impl NotesView {
                 });
                 before = &said.role;
             }
+            items.extend(decided.map(|version| old_version(version, &look)));
             streams = !chat.streaming.is_empty();
             if streams {
                 let words = spoken(ids::CHAT_STREAMING, "agent", &chat.streaming, true);
@@ -154,6 +214,7 @@ impl NotesView {
             let hello = format!("**{}** {}", words::NO_MESSAGES, words::NO_MESSAGES_TEXT);
             items.push(say(spoken("chat-empty", "agent", &hello, false), &look));
         }
+        items.extend(self.new_version(project, &look, cx));
         if project.producer_is_working() && !streams {
             items.push(say(
                 div()
@@ -203,6 +264,30 @@ impl NotesView {
         }
         items
     }
+}
+
+/// What the director decided about the versions on the day of the chat, the oldest first.
+fn decided<'a>(project: &'a ProjectModel, log: &LogRef) -> Vec<&'a Version> {
+    let mut versions = project.versions();
+    versions.retain(|version| {
+        let day = version.decided.map(OffsetDateTime::date);
+        matches!(log, LogRef::Chat(chat) if day == Some(*chat))
+    });
+    versions.sort_by_key(|version| version.decided);
+    versions
+}
+
+fn old_version(version: &Version, look: &Look) -> Div {
+    let did = if version.state == VersionState::Left {
+        words::YOU_WENT_BACK
+    } else {
+        words::YOU_KEPT
+    };
+    old(
+        &format!("{} {}", words::VERSION, version.number),
+        &format!("{did} {}", version_title(version)),
+        look,
+    )
 }
 
 /// The words of a note, as Markdown.

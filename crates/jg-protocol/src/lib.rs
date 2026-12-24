@@ -140,11 +140,24 @@ pub enum CommandBody {
         project: ProjectId,
         target: Target,
     },
-    /// Asks for the program of `main`, for the stage. The reply comes at once; the service pushes
-    /// `PlayBuild` to the project's subscribers, and again after each run that changes the game.
-    /// With no program yet, the build waits until no worker runs.
+    /// Asks for the program of `main`, for the stage, or of one version. The reply comes at once;
+    /// the service pushes `PlayBuild` to the project's subscribers, and for `main` again after each
+    /// change of the game. With no program yet, the build waits until no worker runs.
     Play {
         project: ProjectId,
+        version: Option<u32>,
+    },
+    /// The director likes a version. The new ones that it stands on stay too.
+    KeepVersion {
+        project: ProjectId,
+        version: u32,
+    },
+    /// Gives the game the files of a version, an older one or one that the director left before.
+    /// The versions that it does not stand on leave the game. Ask for the program again with
+    /// `Play`.
+    GoToVersion {
+        project: ProjectId,
+        version: u32,
     },
     /// The agent tool of every new session. Rejected when it cannot work now. The service pushes
     /// `AgentTools`.
@@ -267,9 +280,11 @@ pub enum PushEvent {
         project: ProjectId,
         build: WebBuild,
     },
-    /// Sent after `Subscribe` when there is one, and on every change.
+    /// `version` is `None` for the program of `main`: this is sent after `Subscribe` when there is
+    /// one, and on every change. The program of a version is sent only after `Play`.
     PlayBuild {
         project: ProjectId,
+        version: Option<u32>,
         build: PlayBuild,
     },
     /// Replay mode: sent just before the replay starts again.
@@ -304,7 +319,7 @@ pub struct Glance {
     /// A PNG: the last picture from a check.
     #[serde(with = "base64_bytes")]
     pub picture: Vec<u8>,
-    /// How many tasks changed the game so far.
+    /// How many versions the goblins made so far.
     pub versions: u32,
     /// What a goblin does in the game now.
     pub works_on: Option<(Department, String)>,
@@ -342,7 +357,7 @@ pub enum WebBuild {
     },
 }
 
-/// The program of a project's `main` for the stage.
+/// The program of a game for the stage.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayBuild {
@@ -351,11 +366,11 @@ pub enum PlayBuild {
         line: Option<String>,
     },
     /// The app runs `program` itself, in the run sandbox, where it cannot read the `denied` paths.
-    /// `run` is as in `WebBuild`.
+    /// `version` is the newest version in it. A game with no version of its own yet has none.
     Ready {
         program: PathBuf,
         denied: Vec<PathBuf>,
-        run: Option<RunId>,
+        version: Option<u32>,
     },
     Failed {
         reason: String,

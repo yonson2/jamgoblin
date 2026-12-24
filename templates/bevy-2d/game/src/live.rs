@@ -34,7 +34,8 @@ use bevy::{
     picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
     prelude::*,
     render::{
-        RenderApp,
+        Render, RenderApp, RenderSystems,
+        camera::SortedCameras,
         render_asset::RenderAssets,
         render_resource::{
             Buffer, BufferDescriptor, BufferUsages, CommandEncoderDescriptor, MapMode, PollType,
@@ -82,6 +83,16 @@ struct LiveRun {
     seed: u64,
     count: u32,
     step: u32,
+}
+
+/// In the render world: the step has no picture, so no camera draws.
+#[derive(Resource, Default)]
+struct NoPicture(bool);
+
+fn draw_nothing(no_picture: Res<NoPicture>, mut cameras: ResMut<SortedCameras>) {
+    if no_picture.0 {
+        cameras.0.clear();
+    }
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -307,6 +318,11 @@ fn play_live(mut app: App) -> AppExit {
     }
     app.finish();
     app.cleanup();
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        render
+            .init_resource::<NoPicture>()
+            .add_systems(Render, draw_nothing.in_set(RenderSystems::Prepare));
+    }
     // A game this small is two times as fast on one thread, and its systems run in one order.
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
@@ -342,6 +358,9 @@ fn play_live(mut app: App) -> AppExit {
                     pause_sounds(app.world_mut(), false);
                 }
                 let steps = if command == "s" { 1 } else { number() as u32 };
+                if let Some(render) = app.get_sub_app_mut(RenderApp) {
+                    render.insert_resource(NoPicture(command == "f"));
+                }
                 for _ in 0..steps {
                     app.update();
                     step += 1;

@@ -9,7 +9,8 @@ use jg_protocol::Glance;
 use jg_protocol::jg_domain::card::{GAME_CARD, GameCard};
 use jg_protocol::jg_domain::common::{Entry, RelPath};
 use jg_protocol::jg_domain::snapshot::{LogCursor, LogRef};
-use jg_protocol::jg_domain::task::Department;
+use jg_protocol::jg_domain::task::{Department, TaskId};
+use jg_protocol::jg_domain::version::{Version, VersionState, version_path};
 
 pub const IDEA: &str =
     "A tiny rocket brings the mail to small planets. Slow and cosy. I want to play it on my phone.";
@@ -42,10 +43,49 @@ pub fn with_chat(mut project: ProjectModel, said: &[(&str, &str)]) -> ProjectMod
         .map(|(role, text)| ChatMessage {
             role: (*role).to_owned(),
             text: (*text).to_owned(),
+            at: time::macros::datetime!(2026-12-24 12:00 UTC),
             note: None,
         })
         .collect();
     project.chat = Some(chat);
+    project
+}
+
+/// Name, task, the version before, and state.
+type Row = (&'static str, Option<u32>, Option<u32>, VersionState);
+
+/// Six versions of `studio-busy`: the director kept the third one, left the fourth one, and did not
+/// see the last ones. The numbers count from 1.
+pub fn with_versions(mut project: ProjectModel) -> ProjectModel {
+    use VersionState::{Kept, Left, New};
+    let all = [
+        ("First version", None, None, Kept),
+        ("Core movement", Some(6), Some(1), Kept),
+        ("Code: red cape", Some(4), Some(2), Kept),
+        ("Night fog", Some(2), Some(3), Left),
+        ("Code: longer glide", Some(4), Some(3), New),
+        ("Audio: night music", Some(3), Some(5), New),
+    ];
+    let version = |(number, (name, task, before, state)): (u32, Row)| Version {
+        number,
+        name: name.to_owned(),
+        what: task.map(|_| "The knight now glides from the first stone to the gate.".to_owned()),
+        task: task.map(TaskId),
+        run: task.map(|task| format!("r-{task}").parse().unwrap()),
+        tree: number.to_string(),
+        before,
+        state,
+        made: time::macros::datetime!(2026-12-24 11:00 UTC),
+        decided: (state != New && number > 2)
+            .then_some(time::macros::datetime!(2026-12-24 11:30 UTC)),
+    };
+    let versions = (1..).zip(all).map(version);
+    project.snapshot.versions = versions
+        .map(|version| Entry {
+            path: version_path(version.number),
+            parsed: Ok(version),
+        })
+        .collect();
     project
 }
 

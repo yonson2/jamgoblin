@@ -23,6 +23,7 @@ use crate::plays;
 use crate::producer;
 use crate::projects::{LoadedProject, rejected};
 use crate::scheduler;
+use crate::versions;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 const OUTBOX: usize = 256;
@@ -182,8 +183,16 @@ impl Session {
                 Ok(_) => rejected("Jam Goblin can only build for the web for now"),
                 Err(rejected) => rejected,
             },
-            CommandBody::Play { project } => match self.project(&project) {
-                Ok(loaded) => plays::play(&self.service, &loaded).await,
+            CommandBody::Play { project, version } => match self.project(&project) {
+                Ok(loaded) => plays::play(&self.service, &loaded, version).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::KeepVersion { project, version } => match self.project(&project) {
+                Ok(loaded) => versions::keep(&loaded, version).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::GoToVersion { project, version } => match self.project(&project) {
+                Ok(loaded) => versions::go(&self.service, &loaded, version).await,
                 Err(rejected) => rejected,
             },
             CommandBody::Subscribe { project } => match self.project(&project) {

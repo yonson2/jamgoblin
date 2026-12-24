@@ -24,6 +24,7 @@ mod socket_windows;
 mod tokens;
 mod toolchain;
 mod tools;
+mod versions;
 mod watch;
 mod worker;
 

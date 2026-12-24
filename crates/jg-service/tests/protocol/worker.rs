@@ -5,6 +5,7 @@ use jg_domain::common::{RunId, TaskId};
 use jg_domain::event::{Outcome, Role, StateKind};
 use jg_domain::snapshot::{RunState, RunSummary};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
+use jg_domain::version::{Version, VersionState, sorted, version_picture};
 use jg_protocol::PlayBuild;
 use time::macros::date;
 
@@ -204,11 +205,18 @@ impl Studio {
         lines.into_iter().map(|line| line.event).collect()
     }
 
-    /// Asks for the program of `main` and waits for it.
-    async fn play(&mut self) -> (PathBuf, Option<RunId>) {
+    /// Asks for the program of `main` and waits for it. Also returns its newest version.
+    async fn play(&mut self) -> (PathBuf, Option<u32>) {
+        self.play_version(None).await
+    }
+
+    async fn play_version(&mut self, wanted: Option<u32>) -> (PathBuf, Option<u32>) {
         let project = self.project.clone();
         let mut pushed = Vec::new();
-        let play = CommandBody::Play { project };
+        let play = CommandBody::Play {
+            project,
+            version: wanted,
+        };
         let reply = self.client.command_with(play, &mut pushed).await;
         assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
         let mut pushed = pushed.into_iter();
@@ -217,14 +225,24 @@ impl Studio {
                 Some(push) => push,
                 None => self.client.push().await,
             };
-            if let PushEvent::PlayBuild { build, .. } = push {
+            if let PushEvent::PlayBuild { build, version, .. } = push
+                && version == wanted
+            {
                 match build {
-                    PlayBuild::Ready { program, run, .. } => return (program, run),
+                    PlayBuild::Ready {
+                        program, version, ..
+                    } => return (program, version),
                     PlayBuild::Failed { reason } => panic!("{reason}"),
                     PlayBuild::Building { .. } => {}
                 }
             }
         }
+    }
+
+    fn versions(&self) -> Vec<(u32, String, VersionState)> {
+        let versions = self.snapshot().versions;
+        let state = |version: &Version| (version.number, version.name.clone(), version.state);
+        sorted(&versions).into_iter().map(state).collect()
     }
 
     fn git(&self, args: &[&str]) -> String {
@@ -333,9 +351,102 @@ async fn a_task_becomes_a_new_version_of_the_game() {
 
     // The stage has the program of this version.
     let (program, by) = studio.play().await;
-    assert_eq!(by, Some(run));
+    assert_eq!(by, Some(1));
+    let versions = studio.snapshot().versions;
+    let version = versions[0].ok().unwrap();
+    assert_eq!(version.run, Some(run));
+    assert_eq!(version.what.as_deref(), Some("It is fixed"));
+    assert_eq!(version.before, None);
+    let picture = studio.root.join(version_picture(1).as_str());
+    assert!(picture.is_file());
     assert!(std::fs::read_to_string(&program).unwrap().contains("fixed"));
     assert!(program.with_file_name("assets").is_dir());
+}
+
+#[tokio::test]
+async fn the_director_goes_back_and_forward() {
+    use VersionState::{Kept, Left, New};
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    for (task, title) in [(1, "Knight"), (2, "Cape"), (3, "Moon")] {
+        studio.add_task(task, title);
+        studio.until_done(task).await;
+    }
+    let version = |number: u32, name: &str, state| (number, name.to_owned(), state);
+    assert_eq!(
+        studio.versions(),
+        [
+            version(1, "Knight", Kept),
+            version(2, "Cape", New),
+            version(3, "Moon", New)
+        ]
+    );
+    let game = |studio: &Studio| studio.git(&["rev-parse", "main:game"]);
+    let newest = game(&studio);
+    let has = |studio: &Studio| {
+        let has = |name: &str| studio.root.join(format!("game/{name}.txt")).is_file();
+        [has("knight"), has("cape"), has("moon")]
+    };
+    // The director's own work in another file, not in git yet.
+    let mine = studio.root.join("game/mine.txt");
+    std::fs::write(&mine, "mine").unwrap();
+
+    let project = studio.project.clone();
+    let go = |version: u32| CommandBody::GoToVersion {
+        project: project.clone(),
+        version,
+    };
+    studio.client.done(go(1)).await;
+    assert_eq!(has(&studio), [true, false, false]);
+    assert_eq!(
+        studio.versions(),
+        [
+            version(1, "Knight", Kept),
+            version(2, "Cape", Left),
+            version(3, "Moon", Left)
+        ]
+    );
+    let first = studio.play().await;
+    assert_eq!(first.1, Some(1));
+    // An older program is built again.
+    std::fs::remove_dir_all(first.0.parent().unwrap()).unwrap();
+    assert_eq!(studio.play_version(Some(1)).await, first);
+    assert!(first.0.is_file());
+
+    studio.client.done(go(3)).await;
+    assert_eq!(game(&studio), newest);
+    assert_eq!(has(&studio), [true, true, true]);
+    assert_eq!(studio.play().await.1, Some(3));
+    assert!(
+        is_rejected(&studio.client.command(go(3)).await),
+        "it is there"
+    );
+    assert!(is_rejected(&studio.client.command(go(9)).await));
+
+    // The next work stands on what the director chose.
+    studio.client.done(go(2)).await;
+    studio.add_task(4, "Sun");
+    studio.until_done(4).await;
+    assert_eq!(has(&studio), [true, true, false]);
+    let keep = |version: u32| CommandBody::KeepVersion {
+        project: project.clone(),
+        version,
+    };
+    studio.client.done(keep(4)).await;
+    assert!(is_rejected(&studio.client.command(keep(3)).await));
+    assert_eq!(
+        studio.versions()[1..],
+        [
+            version(2, "Cape", Kept),
+            version(3, "Moon", Left),
+            version(4, "Sun", Kept)
+        ]
+    );
+    let versions = studio.snapshot().versions;
+    assert_eq!(versions[3].ok().unwrap().before, Some(2));
+    assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+    assert_eq!(studio.git(&["status", "--porcelain"]), "?? game/mine.txt\n");
 }
 
 #[tokio::test]

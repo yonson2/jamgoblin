@@ -1,5 +1,6 @@
 //! One open project: the latest snapshot, its runs, the producer chat, and what the views derive.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use jg_protocol::jg_domain::asset::{
@@ -14,13 +15,14 @@ use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine, Outcome, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
-    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
+    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, department,
 };
 use jg_protocol::jg_domain::task::{
     Column, Department, Task, TaskStatus, board_column, is_finished,
 };
+use jg_protocol::jg_domain::version::{self, Version, VersionState};
 use jg_protocol::{PlayBuild, WebBuild};
-use time::UtcOffset;
+use time::{OffsetDateTime, UtcOffset};
 
 use crate::models::chat::ChatModel;
 use crate::models::run::RunModel;
@@ -91,7 +93,10 @@ pub struct ProjectModel {
     pub chat: Option<ChatModel>,
     /// `None`: there is no build of the current `main`. `AppState::build_web` makes one.
     pub web_build: Option<WebBuild>,
+    /// The program of `main`.
     pub play_build: Option<PlayBuild>,
+    /// The programs of the versions that the director asked for.
+    pub old_builds: BTreeMap<u32, PlayBuild>,
 }
 
 impl ProjectModel {
@@ -107,6 +112,7 @@ impl ProjectModel {
             chat: None,
             web_build: None,
             play_build: None,
+            old_builds: BTreeMap::new(),
         };
         model.apply_snapshot(snapshot);
         model
@@ -123,23 +129,66 @@ impl ProjectModel {
         self.snapshot.card.as_ref()?.ok()
     }
 
-    /// The tasks that changed the game, oldest first.
-    pub fn done_runs(&self) -> Vec<&RunSummary> {
-        let runs = self.runs.iter().map(|run| &run.summary);
-        let mut done: Vec<_> = runs
-            .filter(|run| run.role == Role::Worker && run.state == RunState::Done)
-            .collect();
-        done.sort_by_key(|run| run.ended);
-        done
+    /// Every version of the game, the oldest first.
+    pub fn versions(&self) -> Vec<&Version> {
+        version::sorted(&self.snapshot.versions)
     }
 
-    pub fn versions(&self) -> u32 {
-        u32::try_from(self.done_runs().len()).unwrap_or(u32::MAX)
+    pub fn version(&self, number: u32) -> Option<&Version> {
+        let mut versions = self.snapshot.versions.iter().filter_map(Entry::ok);
+        versions.find(|version| version.number == number)
+    }
+
+    /// The version that is in the game now.
+    pub fn current_version(&self) -> Option<&Version> {
+        version::current(&self.snapshot.versions)
+    }
+
+    /// What the goblins changed and the director did not decide about, the oldest first.
+    pub fn new_versions(&self) -> Vec<&Version> {
+        let mut new = self.versions();
+        new.retain(|version| version.state == VersionState::New && version.before.is_some());
+        new
+    }
+
+    /// The other versions that also leave the game when it goes to `number`.
+    pub fn also_leave(&self, number: u32, from: u32) -> Vec<&Version> {
+        // The time is not in the answer.
+        version::go_to(&self.snapshot.versions, number, OffsetDateTime::UNIX_EPOCH)
+            .iter()
+            .filter(|version| version.state == VersionState::Left && version.number != from)
+            .filter_map(|version| self.version(version.number))
+            .collect()
+    }
+
+    /// How many versions the goblins made.
+    pub fn versions_made(&self) -> u32 {
+        let made = self.versions().iter().filter(|v| v.run.is_some()).count();
+        u32::try_from(made).unwrap_or(u32::MAX)
+    }
+
+    /// The program of a version, or of `main` when `version` is `None`.
+    pub fn build(&self, version: Option<u32>) -> Option<&PlayBuild> {
+        let Some(number) = version else {
+            return self.play_build.as_ref();
+        };
+        // A program that was not in use for a long time is gone from the disk.
+        let here = |build: &&PlayBuild| match build {
+            PlayBuild::Ready {
+                program, version, ..
+            } => *version == Some(number) && program.is_file(),
+            _ => false,
+        };
+        let main = self.play_build.as_ref().filter(here);
+        main.or_else(|| {
+            let old = self.old_builds.get(&number);
+            old.filter(|build| !matches!(build, PlayBuild::Ready { .. }) || here(build))
+        })
     }
 
     /// The game has no version of its own yet: `main` still has the demo of the template.
     pub fn is_first(&self) -> bool {
-        self.card().is_some() && self.versions() == 0
+        self.card().is_some() && self.snapshot.versions.is_empty()
     }
 
     /// The tasks of the first version, when the producer has made them.
@@ -854,6 +903,16 @@ pub fn kind_count(items: &[NeedsYou<'_>], tool_missing: bool) -> String {
 
 /// A task title without its department's own name: "Second opinion on movement" is "Movement"
 /// under the Second opinion figure.
+/// The name of a version. A task starts with its department, and a version does not need it.
+pub fn version_title(version: &Version) -> String {
+    let parts = DEPARTMENTS
+        .iter()
+        .map(|who| short_title(*who, &version.name));
+    parts
+        .min_by_key(String::len)
+        .unwrap_or_else(|| version.name.clone())
+}
+
 pub fn short_title(department: Department, title: &str) -> String {
     let name = crate::views::department_name(department);
     let rest = title

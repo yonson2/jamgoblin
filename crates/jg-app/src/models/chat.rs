@@ -1,5 +1,6 @@
 //! The producer chat of one chat log: the lines loaded with `ReadLog`, then the live chat runs.
 
+use jg_protocol::jg_domain::common::DateTime;
 use jg_protocol::jg_domain::event::{Event, EventLine};
 use jg_protocol::jg_domain::note::Note;
 use jg_protocol::jg_domain::snapshot::LogCursor;
@@ -9,6 +10,7 @@ pub struct ChatMessage {
     /// `director` (the person) or `agent` (the producer).
     pub role: String,
     pub text: String,
+    pub at: DateTime,
     /// What the director points at.
     pub note: Option<Note>,
 }
@@ -66,6 +68,7 @@ fn message(line: &EventLine) -> Option<ChatMessage> {
         Event::Message { role, text, note } => Some(ChatMessage {
             role: role.clone(),
             text: text.clone(),
+            at: line.ts,
             note: note.clone(),
         }),
         _ => None,
