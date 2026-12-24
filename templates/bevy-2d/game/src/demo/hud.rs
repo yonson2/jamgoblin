@@ -45,7 +45,7 @@ fn spawn_hud() -> impl Scene {
             #Bar
             Node {
                 width: percent(100),
-                padding: {UiRect::all(px(12))},
+                padding: {UiRect::all(rem(12))},
                 justify_content: JustifyContent::SpaceBetween,
                 align_items: AlignItems::Center,
             }
@@ -62,7 +62,7 @@ fn spawn_hud() -> impl Scene {
             --
             #Hint
             Hint
-            Node { margin: {UiRect::bottom(px(220))} }
+            Node { margin: {UiRect::bottom(rem(220))} }
             Pickable::IGNORE
             Children [
                 Text(hint)

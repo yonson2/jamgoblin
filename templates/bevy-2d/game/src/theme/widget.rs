@@ -1,4 +1,5 @@
-//! Widgets as BSN scenes, from bevy_new_2d (`src/theme/widget.rs`).
+//! Widgets as BSN scenes, from bevy_new_2d (`src/theme/widget.rs`). Sizes are in canvas
+//! pixels (`rem`), as the fonts are, so a text fits its button on every screen.
 
 use std::borrow::Cow;
 
@@ -29,7 +30,7 @@ pub fn ui_root(name: impl Into<Cow<'static, str>>) -> impl Scene {
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             flex_direction: FlexDirection::Column,
-            row_gap: px(20),
+            row_gap: rem(20),
         }
         // Other UI roots still get the picking events.
         Pickable::IGNORE
@@ -59,7 +60,7 @@ pub fn label(text: impl Into<String>) -> impl Scene {
     }
 }
 
-/// A small rounded button with text, for a bar: 44 logical pixels tall, the touch
+/// A small rounded button with text, for a bar: 44 canvas pixels tall, the touch
 /// minimum; a press and a release on it run `action`, as [`button`].
 pub fn chip<E, M, I>(text: impl Into<String>, action: I) -> impl Scene
 where
@@ -71,8 +72,8 @@ where
     bsn! {
         #Chip
         Node {
-            height: px(44),
-            padding: {UiRect::horizontal(px(14))},
+            height: rem(44),
+            padding: {UiRect::horizontal(rem(14))},
             align_items: AlignItems::Center,
             border: {BUTTON_BORDER},
             border_radius: {BorderRadius::all(BUTTON_RADIUS)},
@@ -113,9 +114,10 @@ where
     bsn! {
         #Row
         Node {
-            width: px(340),
-            height: px(60),
-            padding: {UiRect::horizontal(px(22))},
+            width: rem(340),
+            max_width: percent(92),
+            height: rem(60),
+            padding: {UiRect::horizontal(rem(22))},
             align_items: AlignItems::Center,
             justify_content: JustifyContent::SpaceBetween,
             border: {BUTTON_BORDER},
@@ -147,7 +149,7 @@ where
 }
 
 /// A rounded button with text; a press and a release on it run `action`, an
-/// [`Observer`]. 260 x 72 logical pixels, well over the 44 pt touch minimum.
+/// [`Observer`]. 260 x 72 canvas pixels, well over the 44 pt touch minimum.
 pub fn button<E, M, I>(text: impl Into<String>, action: I) -> impl Scene
 where
     E: EventPattern<Event: EntityEvent>,
@@ -157,12 +159,13 @@ where
     let text = text.into();
     bsn! {
         #Button
-        Node
+        Node { max_width: percent(80) }
         Children [
             #ButtonInner
             Node {
-                width: px(260),
-                height: px(72),
+                width: rem(260),
+                max_width: percent(100),
+                height: rem(72),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: {BUTTON_BORDER},

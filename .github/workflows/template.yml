@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - templates/**
+      - tools/web_check.mjs
       - crates/jg-engine-bevy/**
       - crates/jg-sandbox/**
       - crates/jg-stage/**
@@ -49,3 +50,8 @@ jobs:
         with:
           tool: just
       - run: just template "$RUNNER_TEMP/jg"
+      - name: The browser draws the game
+        if: runner.os != 'Windows'
+        run: |
+          export CHROME="$([ "$RUNNER_OS" = macOS ] && echo '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || echo google-chrome)"
+          just web-check "$(echo "$RUNNER_TEMP"/jg/home/data/exports/*/web/*)" "$RUNNER_TEMP/web.png"

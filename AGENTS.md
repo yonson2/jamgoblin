@@ -47,6 +47,7 @@ Each step adds to `[workspace.dependencies]` only the crates it uses. Cargo warn
 | `just shots-compare [fixture]` | As `shots`, then writes `shots/<os>/changed.txt`: screens new or changed against `shots-baseline/macos/` (more than 0.1% of pixels off by more than 8). CI macOS only |
 | `just shots-accept <run-id>` | Downloads the `shots-macos` artifact of a CI run and copies it over `shots-baseline/macos/`. Only after the owner approves the screens |
 | `just template <work>` | Installs the real toolchain in `<work>/home`, makes a game, builds it for the web, then runs the engine check, replay and screenshot (`JG_NO_GPU=1` skips the screenshot), and plays one take two times on the stage. Minutes, the network and about 10 GB. CI: `template.yml` |
+| `just web-check <folder> <picture>` | Opens the web build of a new game in headless Chrome (`CHROME=<program>`), presses Play, and fails when the browser does not draw the world. CI: `template.yml` |
 | `cargo test -p jg-app --test look` | Draws the small elements (`crates/jg-app/src/views/kit/`) the crew, and each screen in each state with no window, by day and night, to `target/tmp/look-*.png`. With `JG_GAME=<program>` a real game plays there (`game-*.png`). `-- <word>` draws only the pictures with that word in the name. Not on Windows |
 | `just probe claude`, `just probe codex <data>/codex` | The sandbox probes with a real agent CLI. Needs a login, and uses the subscription for one short turn |
 | `just coverage` | `cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store` |

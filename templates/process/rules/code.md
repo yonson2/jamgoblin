@@ -26,3 +26,6 @@
 - **code-10. Ways to try.** When a task asks for more than one way, read `GAME_CHOICE` one time, at the
   start: `std::env::var("GAME_CHOICE")`. Each value that the task names plays its way. With no value, or
   another one, the game plays as before. The replay runs with no value.
+- **code-11. Sizes on the screen are in canvas pixels.** Give the sizes and gaps of buttons, bars and
+  menus with `rem(..)` or `percent(..)`, as the fonts have, and never with `px(..)`. A `px` size does not
+  grow with the screen, so a text does not fit its button on another screen.

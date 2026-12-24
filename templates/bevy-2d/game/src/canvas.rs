@@ -14,7 +14,7 @@ use bevy::{
     camera::{RenderTarget, ScalingMode, visibility::RenderLayers},
     image::{ImageLoaderSettings, ImageSampler},
     prelude::*,
-    render::render_resource::{Extent3d, TextureFormat},
+    render::render_resource::TextureFormat,
     text::RemSize,
 };
 
@@ -164,12 +164,16 @@ fn spawn_canvas(
         return;
     }
     // 1 x 1 until `fit_canvas` knows the screen.
-    let mut image = Image::new_target_texture(1, 1, TextureFormat::Rgba8UnormSrgb, None);
-    image.sampler = ImageSampler::nearest();
-    canvas.image = images.add(image);
+    canvas.image = images.add(canvas_image(UVec2::ONE));
     commands.spawn_scene(canvas_camera(canvas.image.clone()));
     commands.spawn_scene(canvas_sprite(canvas.image.clone()));
     commands.spawn_scene(screen_camera());
+}
+
+fn canvas_image(size: UVec2) -> Image {
+    let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
+    image.sampler = ImageSampler::nearest();
+    image
 }
 
 fn canvas_camera(image: Handle<Image>) -> impl Scene {
@@ -234,6 +238,7 @@ fn fit_canvas(
     mut canvas: ResMut<Canvas>,
     mut images: ResMut<Assets<Image>>,
     sprite: Option<Single<(&mut Sprite, &mut Transform), With<CanvasSprite>>>,
+    mut world: Single<&mut RenderTarget, With<WorldCamera>>,
     mut rem: ResMut<RemSize>,
 ) {
     let (Some(target), Some(scale_factor)) = (
@@ -253,15 +258,9 @@ fn fit_canvas(
         canvas.target = target;
     }
     let fit = fit(canvas.style, target);
-    if fit != canvas.fit {
+    let resized = fit != canvas.fit;
+    if resized {
         canvas.fit = fit;
-        if let Some(mut image) = images.get_mut(&canvas.image) {
-            image.resize(Extent3d {
-                width: fit.size.x as u32,
-                height: fit.size.y as u32,
-                ..default()
-            });
-        }
     }
     // The fonts' unit: a canvas pixel's side, in logical pixels.
     let pixel = fit.scale / scale_factor;
@@ -277,6 +276,12 @@ fn fit_canvas(
     let size = fit.size * fit.scale / scale_factor;
     let center = Vec2::new(-((border.x % 2) as f32), (border.y % 2) as f32) / (2. * scale_factor);
     let (mut sprite, mut transform) = sprite.into_inner();
+    if resized {
+        // A new image, not `Image::resize`: in the browser the screen keeps the old one.
+        canvas.image = images.add(canvas_image(fit.size.as_uvec2()));
+        sprite.image = canvas.image.clone();
+        **world = RenderTarget::Image(canvas.image.clone().into());
+    }
     if sprite.custom_size != Some(size) {
         sprite.custom_size = Some(size);
     }

@@ -16,7 +16,7 @@ fn spawn_title_screen() -> impl Scene {
         Children [
             @widget::header(strings().game_name)
             --
-            Node { height: px(40) }
+            Node { height: rem(40) }
             --
             @widget::button(strings().play, enter_gameplay)
             --

@@ -36,7 +36,7 @@ fn spawn_pause_menu() -> impl Scene {
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             flex_direction: FlexDirection::Column,
-            row_gap: px(20),
+            row_gap: rem(20),
         }
         GlobalZIndex(5)
         BackgroundColor(palette::OVERLAY)
