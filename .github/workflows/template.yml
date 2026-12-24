@@ -34,7 +34,7 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y
           g++ pkg-config libx11-dev libasound2-dev libudev-dev libxkbcommon-x11-0
-          libwayland-dev libxkbcommon-dev bubblewrap mesa-vulkan-drivers
+          libwayland-dev libxkbcommon-dev bubblewrap libvulkan1 mesa-vulkan-drivers
       # As in ci.yml. The screenshot opens a window, and these machines have no screen. The stage
       # has no window: lavapipe draws its pictures in software.
       - name: Allow bubblewrap, skip the screenshot
