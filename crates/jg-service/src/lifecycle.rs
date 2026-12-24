@@ -162,8 +162,13 @@ mod tests {
         assert!(three.is_file(), "it has not started yet");
         drop(first);
         drop(second);
-        let _second = hold_version(&two, &versions).unwrap();
-        assert!(!one.exists());
+        // A program that another test starts now holds the lock too, for an instant.
+        let deleted = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            let _second = hold_version(&two, &versions).unwrap();
+            !one.exists()
+        });
+        assert!(deleted);
         assert!(two.is_file() && three.is_file());
     }
 }
