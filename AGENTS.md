@@ -125,4 +125,4 @@ gcc g++ clang libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommo
 
 Ubuntu 24.04 AppArmor blocks bubblewrap for normal users. CI turns that off with `sysctl kernel.apparmor_restrict_unprivileged_userns=0`. With `JG_SANDBOX_REQUIRED=1` (set in CI), the `jg-sandbox` probe test fails when the sandbox does not work. Without it, the test is skipped.
 
-CI adds `mesa-vulkan-drivers` and `xvfb`, runs under `xvfb-run -a`, and uses lavapipe with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`.
+CI adds `mesa-vulkan-drivers` and `xvfb`, runs under `xvfb-run -a`, and uses lavapipe with `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json`.

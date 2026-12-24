@@ -1040,7 +1040,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     - **Only the macOS job compares:** it runs `just shots-compare` in place of `just shots`, and it also uploads `changed.txt`. A changed screen does not fail the job; the owner reviews the list.
     - **Graphics backend for each OS:**
       - **macOS:** Metal.
-      - **Linux:** WGPU on Vulkan, under `xvfb-run -a`. `VK_DRIVER_FILES` is the path of the lavapipe ICD file from `mesa-vulkan-drivers` (step 1 records it, for example `/usr/share/vulkan/icd.d/lvp_icd.x86_64.json`), so it renders with no GPU.
+      - **Linux:** WGPU on Vulkan, under `xvfb-run -a`. `VK_DRIVER_FILES` is the path of the lavapipe ICD file from `mesa-vulkan-drivers` (step 1 records it, for example `/usr/share/vulkan/icd.d/lvp_icd.json`), so it renders with no GPU.
       - **Windows:** Direct3D 11. With no hardware adapter, Windows falls back to the WARP software renderer (UNVERIFIED for GPUI).
     - Step 1 proves each backend. If one fails, that OS leaves the `shots` matrix, and the owner is told.
     - If a renderer cannot render a screen, the job fails with the screen's name. It does not skip the screen.
