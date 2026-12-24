@@ -53,6 +53,7 @@ use crate::{
     PHONE,
     audio::Silent,
     canvas::{Canvas, ScreenCamera, WorldCamera, ZOOM},
+    platform::SafeArea,
     rng::GameRng,
     save::Save,
     screens::Screen,
@@ -113,6 +114,12 @@ pub(super) fn plugin(app: &mut App) {
     app.insert_resource(Live { target, size })
         .insert_resource(LiveRun { seed, ..default() })
         .insert_resource(Silent)
+        // The stage shows a phone: its round corners cut nothing.
+        .insert_resource(SafeArea {
+            top: 28.,
+            bottom: 20.,
+            ..default()
+        })
         .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
         .add_observer(draw_into_picture)
         .add_systems(OnEnter(Screen::Gameplay), |mut run: ResMut<LiveRun>| {
