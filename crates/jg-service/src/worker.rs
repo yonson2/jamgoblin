@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use jg_domain::card::write_card;
 use jg_domain::common::{Entry, RunId, TaskId};
 use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
@@ -732,8 +733,12 @@ fn instructions(task: &Task, snapshot: &ProjectSnapshot) -> String {
             Some(format!("- {}: {choice}. {about}\n", decision.title))
         })
         .collect();
+    let card = snapshot.card.as_ref().and_then(Entry::ok);
+    let game = card.map_or(String::new(), |card| {
+        format!("# The game\n\n{}\n", write_card(card))
+    });
     format!(
-        "{}\n# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
+        "{}\n{game}# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
          # Your task\n\n{}",
         INSTRUCTIONS.join("\n"),
         department(task.department),
@@ -778,7 +783,7 @@ mod tests {
     #[test]
     fn the_instructions_end_with_the_task() {
         let home = tempfile::tempdir().unwrap();
-        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let root = crate::new_game::tests::moss_knight(home.path());
         let mut snapshot = jg_store::load_project(&root).unwrap();
         if let Ok(decision) = &mut snapshot.decisions[0].parsed {
             decision.choice = Some("Make this game".into());

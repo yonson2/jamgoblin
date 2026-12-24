@@ -45,7 +45,7 @@ def exchange(message):
     return json.loads(jg.recv(size, socket.MSG_WAITALL))
 
 
-def tool(name, **values):
+def tool(name, /, **values):
     reply = exchange({"command": {"id": 1, "body": {"jg_call": {"tool": name, "args": values}}}})
     if "ok" not in reply["reply"]["result"]:
         end(json.dumps(reply))
@@ -102,6 +102,25 @@ if not worker:
             context="The worker asks.",
             options=[{"label": word, "description": word} for word in ("High", "Low")],
             recommendation="High",
+        )
+    if "The card\\n\\nNone yet." in prompt:
+        tool(
+            "describe_game",
+            name="Comet Post" if "comet" in prompt else "Moss Knight",
+            you_are="A small one",
+            you_do="Tap to jump",
+            you_win="You reach the top",
+            it_feels="Calm",
+            you_play_it="On a phone",
+            colours=["#1d1b4c", "#ff8a5c"],
+        )
+    elif "says\\n\\nMake it" in prompt and "Comet Post" in prompt:
+        tool(
+            "create_task",
+            title="The rocket flies",
+            department="code",
+            milestone="First playable",
+            body="## Goal\n\nIt flies.",
         )
     end()
 

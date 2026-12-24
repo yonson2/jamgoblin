@@ -82,6 +82,15 @@ impl Work {
         self.mark.is_file()
     }
 
+    /// What must go when the game goes.
+    pub fn forget(&self) {
+        let _ = fs::remove_file(&self.mark);
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.live().is_some()
+    }
+
     fn live(&self) -> std::sync::MutexGuard<'_, Option<Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -156,7 +165,7 @@ fn next(snapshot: &ProjectSnapshot, now: DateTime) -> Job {
 
 /// Starts the scheduler of an open game, once.
 pub fn start(service: &Arc<Service>, project: &Arc<LoadedProject>) {
-    if project.is_replayed() {
+    if project.is_replayed() || project.draft {
         return;
     }
     project.work.started.call_once(|| {
@@ -441,7 +450,7 @@ mod tests {
 
     fn game(tasks: Vec<Entry<Task>>, runs: Vec<RunSummary>) -> ProjectSnapshot {
         let home = tempfile::tempdir().unwrap();
-        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let root = crate::new_game::tests::moss_knight(home.path());
         ProjectSnapshot {
             tasks,
             runs,

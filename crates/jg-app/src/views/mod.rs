@@ -4,16 +4,19 @@ pub mod assets;
 pub mod chat;
 pub mod department;
 pub mod director;
+mod first_minutes;
 pub mod first_run;
 pub mod kit;
 pub mod nav;
 pub mod needs_you;
+pub mod new_game;
 pub mod notes;
 pub mod parts;
 pub mod play;
 pub mod rights;
 pub mod root;
 pub mod settings;
+pub mod shelf;
 pub mod stage;
 pub mod tasks;
 
@@ -23,7 +26,9 @@ use crate::words;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Screen {
-    /// The whole window, with no sidebar.
+    // These have the whole window, with no sidebar.
+    Shelf,
+    NewGame,
     Play,
     #[default]
     Studio,
@@ -51,6 +56,8 @@ impl Screen {
     /// The screen id of design file 46.
     pub fn id(self) -> String {
         match self {
+            Self::Shelf => "shelf".into(),
+            Self::NewGame => "new-game".into(),
             Self::Play => "play".into(),
             Self::Studio => "studio".into(),
             Self::Chat => "chat".into(),
@@ -65,6 +72,8 @@ impl Screen {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Shelf => words::YOUR_GAMES,
+            Self::NewGame => words::NEW_GAME,
             Self::Play => words::PLAY,
             Self::Studio => words::STUDIO,
             Self::Chat => words::CHAT,

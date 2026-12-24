@@ -100,11 +100,7 @@ pub fn tool(runtime: &str) -> String {
     format!("tool-{runtime}")
 }
 
-pub const GAME_TITLE: &str = "game-title";
-pub const GAME_FOLDER: &str = "game-folder";
 pub const CHOOSE_FOLDER: &str = "choose-folder";
-pub const CREATE_GAME: &str = "create-game";
-pub const BACK_TO_SETUP: &str = "back-to-setup";
 pub const INSTALL: &str = "install-tools";
 pub const LICENCE: &str = "build-tools-licence";
 pub const CHECK_TOOLS: &str = "check-tools";
@@ -119,6 +115,34 @@ pub fn option(id: DecisionId, index: usize) -> String {
 
 pub fn request(run: &RunId) -> String {
     format!("request-{run}")
+}
+
+// The shelf and a new game.
+pub const NEW_JAR: &str = "new-jar";
+pub const PLAY_NEWEST: &str = "play-newest";
+pub const TO_SHELF: &str = "to-shelf";
+pub const TO_SETTINGS: &str = "to-settings";
+pub const IDEA: &str = "idea";
+pub const TELL_THE_IDEA: &str = "tell-the-idea";
+pub const START_AGAIN: &str = "start-again";
+pub const CARD: &str = "game-card";
+pub const LINE: &str = "card-line";
+pub const LINE_DONE: &str = "card-line-done";
+pub const FIX: &str = "fix-the-card";
+pub const FIX_SEND: &str = "fix-send";
+pub const MAKE_IT: &str = "make-it";
+pub const GET_TOOLS: &str = "get-tools";
+
+pub fn jar(index: usize) -> String {
+    format!("jar-{index}")
+}
+
+pub fn change_line(line: &str) -> String {
+    format!("change-{line}")
+}
+
+pub fn coming(index: usize) -> String {
+    format!("coming-{index}")
 }
 
 // The Play screen.

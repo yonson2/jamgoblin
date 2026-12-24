@@ -10,7 +10,7 @@ use gpui_kit::{
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::common::{ProjectId, RunId};
 use jg_protocol::jg_domain::event::Role as RunRole;
-use jg_protocol::jg_domain::snapshot::RunState;
+use jg_protocol::jg_domain::snapshot::{RunState, RunSummary};
 use jg_protocol::jg_domain::task::Column;
 
 use crate::ids;
@@ -99,9 +99,9 @@ impl PlayView {
             .items_center()
             .gap(px(14.))
             .child(
-                InkButton::new("play-studio", words::STUDIO)
+                InkButton::new(ids::TO_SHELF, words::YOUR_GAMES)
                     .icon_only(Ink::Shelf)
-                    .on_click(go(Screen::Studio)),
+                    .on_click(go(Screen::Shelf)),
             )
             .child(
                 title(name, 25.)
@@ -173,40 +173,43 @@ pub struct Jar {
 /// The versions that are done, what a goblin makes now, and what comes next. `on_stage` is the
 /// newest run of the program on the stage.
 pub fn jars(project: &ProjectModel, on_stage: Option<Option<&RunId>>) -> Vec<Jar> {
-    let workers = |state: fn(RunState) -> bool| {
-        project
-            .runs
-            .iter()
-            .map(|run| &run.summary)
-            .filter(move |run| run.role == RunRole::Worker && state(run.state))
-            .filter_map(|run| {
-                let task = project.tasks().find(|task| Some(task.id) == run.task)?;
-                Some((run, short_title(run.department, &task.title)))
-            })
+    let name = |run: &RunSummary| {
+        let task = project.tasks().find(|task| Some(task.id) == run.task)?;
+        Some(short_title(run.department, &task.title))
     };
-    let mut done: Vec<_> = workers(|state| state == RunState::Done).collect();
-    done.sort_by_key(|(run, _)| run.ended);
-    let mut jars = vec![Jar {
+    // A game with a card started empty: the demo of the template is not a version of it.
+    let demo = project.card().is_none().then(|| Jar {
         name: words::FIRST_VERSION.to_owned(),
         fill: Fill::Full,
         number: Some(1),
         in_play: on_stage == Some(None),
-    }];
-    jars.extend(done.into_iter().zip(2..).map(|((run, name), number)| Jar {
-        name,
-        fill: Fill::Full,
-        number: Some(number),
-        in_play: on_stage == Some(Some(&run.run)),
+    });
+    let first = if demo.is_some() { 2 } else { 1 };
+    let mut jars: Vec<Jar> = demo.into_iter().collect();
+    let done = project.done_runs().into_iter().zip(first..);
+    jars.extend(done.filter_map(|(run, number)| {
+        Some(Jar {
+            name: name(run)?,
+            fill: Fill::Full,
+            number: Some(number),
+            in_play: on_stage == Some(Some(&run.run)),
+        })
     }));
     let old = jars.len().saturating_sub(DONE_JARS);
     jars.drain(..old);
-    let active = workers(|state| {
-        matches!(
-            state,
-            RunState::Working | RunState::Waiting | RunState::Paused
-        )
-    });
-    jars.extend(active.map(|(_, name)| Jar {
+    let active = project
+        .runs
+        .iter()
+        .map(|run| &run.summary)
+        .filter(|run| {
+            run.role == RunRole::Worker
+                && matches!(
+                    run.state,
+                    RunState::Working | RunState::Waiting | RunState::Paused
+                )
+        })
+        .filter_map(name);
+    jars.extend(active.map(|name| Jar {
         name,
         fill: Fill::Part(0.5),
         number: None,
@@ -285,7 +288,8 @@ impl Render for PlayView {
             .version
             .as_ref()
             .map_or(newest, |version| Some(version.run.as_ref()));
-        let versions = versions(jars(project, on_stage), &look);
+        // The stage of the first minutes shows what comes.
+        let versions = (!project.is_first()).then(|| versions(jars(project, on_stage), &look));
         let name = project.title().to_owned();
         div()
             .size_full()
@@ -314,7 +318,7 @@ impl Render for PlayView {
                             .flex_col()
                             .gap(px(14.))
                             .child(div().flex_1().min_h_0().child(self.stage.clone()))
-                            .child(versions),
+                            .children(versions),
                     )
                     .child(
                         div().flex_none().w(px(340.)).h_full().child(

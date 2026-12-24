@@ -1,7 +1,10 @@
 //! Jars: a small one for each version, a big one for each game.
 
+use std::sync::Arc;
+
 use gpui_kit::{
-    Corners, Div, ImageSource, Img, ParentElement as _, Rgba, SharedString, Styled as _, div, px,
+    Corners, Div, Image, ImageFormat, ImageSource, Img, ParentElement as _, Rgba, SharedString,
+    Styled as _, div, px, rgb,
 };
 
 use super::{drawing, framed, hex, title};
@@ -99,6 +102,48 @@ pub struct Cloth {
     pub second: Rgba,
 }
 
+/// For a game with no colours of its own.
+const PALETTES: [[u32; 4]; 5] = [
+    [0x0021_2f6b, 0x0035_7a5a, 0x006f_ae1d, 0x00ff_e08a],
+    [0x000e_4a5c, 0x001f_8a8c, 0x00f2_743b, 0x00ff_e3c2],
+    [0x001d_1b4c, 0x004a_37b0, 0x00ff_8a5c, 0x00ff_d9c9],
+    [0x0059_1a3a, 0x00b3_2d5c, 0x00f0_a45c, 0x00ff_edc9],
+    [0x0023_3b2a, 0x004e_7a3a, 0x00d9_b13b, 0x00f7_f0cf],
+];
+
+/// How the jar of a game looks: its cloth, and the place in it until there is a picture.
+pub fn game_look(name: &str, colours: &[String]) -> (Cloth, ImageSource) {
+    let seed = name.bytes().fold(7_usize, |sum, byte| {
+        sum.wrapping_mul(31).wrapping_add(usize::from(byte))
+    });
+    let mut world: Vec<Rgba> = colours
+        .iter()
+        .filter_map(|colour| Rgba::try_from(colour.as_str()).ok())
+        .collect();
+    if world.len() < 2 {
+        world = PALETTES[seed % PALETTES.len()].map(rgb).to_vec();
+    }
+    let light = |colour: &Rgba| colour.r * 0.3 + colour.g * 0.6 + colour.b * 0.1;
+    world.sort_by(|a, b| light(a).total_cmp(&light(b)));
+    let (dark, bright) = (world[0], world[world.len() - 1]);
+    let (hill, strong) = (world[1], world[world.len() / 2]);
+    let pattern = [Pattern::Check, Pattern::Dots, Pattern::Stripe][seed % 3];
+    let cloth = Cloth {
+        pattern,
+        colour: strong,
+        second: rgb(0x00ff_fdf8),
+    };
+    let place = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844"><rect width="390" height="844" fill="{dark}"/><circle cx="285" cy="300" r="62" fill="{bright}"/><g fill="{bright}" opacity=".7"><circle cx="70" cy="210" r="6"/><circle cx="150" cy="330" r="4"/><circle cx="205" cy="190" r="5"/><circle cx="60" cy="410" r="4"/></g><path d="M0 560q110-120 220-30t170-40v354H0z" fill="{hill}"/><path d="M0 650q90-70 190-20t200-30v244H0z" fill="{strong}"/></svg>"#,
+        dark = hex(dark),
+        bright = hex(bright),
+        hill = hex(hill),
+        strong = hex(strong),
+    );
+    let place = Image::from_bytes(ImageFormat::Svg, place.into_bytes());
+    (cloth, Arc::new(place).into())
+}
+
 const JAR: &str =
     "M22 92c0-9 6-13 13-19h170c7 6 13 10 13 19v176c0 16-10 26-26 26H48c-16 0-26-10-26-26z";
 const CLOTH: &str = "M46 60C30 74 16 84 10 100c10 6 16-4 26 0s14 9 26 5 16-10 28-6 18 9 30 6 18-9 30-6 16 10 28 6 16-9 26-5 16 6 26 0c-6-16-20-26-36-40z";
@@ -135,12 +180,18 @@ fn closed(cloth: Cloth, width: f32) -> Img {
             r#"<rect width="22" height="22" fill="{one}"/><circle cx="6" cy="6" r="3.4" fill="{two}"/><circle cx="17" cy="17" r="3.4" fill="{two}"/>"#
         ),
         Pattern::Stripe => format!(
-            r#"<rect width="22" height="22" fill="{one}"/><rect width="10" height="22" fill="{two}"/>"#
+            r#"<rect width="22" height="304" fill="{one}"/><rect width="10" height="304" fill="{two}"/>"#
         ),
+    };
+    // A stripe has no seams: its tile is as high as the jar.
+    let tile = if cloth.pattern == Pattern::Stripe {
+        304
+    } else {
+        22
     };
     let (ink, height) = (hex(INK), width * 304. / 240.);
     let source = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 240 304" stroke-linejoin="round" stroke-linecap="round"><defs><pattern id="p" width="22" height="22" patternUnits="userSpaceOnUse">{pattern}</pattern></defs><path d="{JAR}" fill="none" stroke="{ink}" stroke-width="5"/><path d="M38 116v96M38 232v8" stroke="#fff" stroke-width="9" opacity=".8"/><path d="M50 58c-4-22 24-40 70-40s74 18 70 40z" fill="url(#p)" stroke="{ink}" stroke-width="5"/><path d="{CLOTH}" fill="url(#p)" stroke="{ink}" stroke-width="5"/><path d="M44 100l8-24M88 98l4-22M150 98l-4-22M196 100l-8-24" stroke="{ink}" stroke-width="3" opacity=".55"/><g fill="#e9a25a" stroke="{ink}" stroke-width="4"><rect x="43" y="54" width="154" height="13" rx="6.5"/><path d="M120 60c-10-14-26-13-26-3s16 10 26 3c10-14 26-13 26-3s-16 10-26 3zM118 62l-10 22M122 62l12 20"/></g></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 240 304" stroke-linejoin="round" stroke-linecap="round"><defs><pattern id="p" width="22" height="{tile}" patternUnits="userSpaceOnUse">{pattern}</pattern></defs><path d="{JAR}" fill="none" stroke="{ink}" stroke-width="5"/><path d="M38 116v96M38 232v8" stroke="#fff" stroke-width="9" opacity=".8"/><path d="M50 58c-4-22 24-40 70-40s74 18 70 40z" fill="url(#p)" stroke="{ink}" stroke-width="5"/><path d="{CLOTH}" fill="url(#p)" stroke="{ink}" stroke-width="5"/><path d="M44 100l8-24M88 98l4-22M150 98l-4-22M196 100l-8-24" stroke="{ink}" stroke-width="3" opacity=".55"/><g fill="#e9a25a" stroke="{ink}" stroke-width="4"><rect x="43" y="54" width="154" height="13" rx="6.5"/><path d="M120 60c-10-14-26-13-26-3s16 10 26 3c10-14 26-13 26-3s-16 10-26 3zM118 62l-10 22M122 62l12 20"/></g></svg>"##
     );
     drawing(&source, width, height)
 }

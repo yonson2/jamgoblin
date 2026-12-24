@@ -106,6 +106,11 @@ impl ServiceClient {
         (Self { requests }, outbox)
     }
 
+    /// Sends a command whose reply says nothing new.
+    pub fn send(&self, body: CommandBody) {
+        let _ = self.requests.send((body, oneshot::channel().0));
+    }
+
     pub async fn command(&self, body: CommandBody) -> ReplyResult {
         let (reply, answer) = oneshot::channel();
         if self.requests.send((body, reply)).is_err() {

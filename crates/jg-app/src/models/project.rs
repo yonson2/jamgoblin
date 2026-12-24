@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use jg_protocol::jg_domain::asset::{
     AssetEntry, Badge, BlockerReason, artwork_asset, export_blockers,
 };
+use jg_protocol::jg_domain::card::GameCard;
 use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{
     ContentHash, DateTime, Entry, ItemRef, ProjectId, RelPath, RunId, TaskId,
@@ -13,7 +14,7 @@ use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
 use jg_protocol::jg_domain::event::{Event, EventLine, Outcome, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
-    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, department,
+    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
 };
 use jg_protocol::jg_domain::task::{
     Column, Department, Task, TaskStatus, board_column, is_finished,
@@ -116,6 +117,38 @@ impl ProjectModel {
             .config
             .ok()
             .map_or(words::APP_NAME, |config| config.title.as_str())
+    }
+
+    pub fn card(&self) -> Option<&GameCard> {
+        self.snapshot.card.as_ref()?.ok()
+    }
+
+    /// The tasks that changed the game, oldest first.
+    pub fn done_runs(&self) -> Vec<&RunSummary> {
+        let runs = self.runs.iter().map(|run| &run.summary);
+        let mut done: Vec<_> = runs
+            .filter(|run| run.role == Role::Worker && run.state == RunState::Done)
+            .collect();
+        done.sort_by_key(|run| run.ended);
+        done
+    }
+
+    pub fn versions(&self) -> u32 {
+        u32::try_from(self.done_runs().len()).unwrap_or(u32::MAX)
+    }
+
+    /// The game has no version of its own yet: `main` still has the demo of the template.
+    pub fn is_first(&self) -> bool {
+        self.card().is_some() && self.versions() == 0
+    }
+
+    /// The tasks of the first version, when the producer has made them.
+    pub fn first_tasks(&self) -> Vec<&Task> {
+        let mut tasks: Vec<_> = self.tasks().collect();
+        tasks.sort_by_key(|task| task.id);
+        let first = tasks.first().map(|task| task.milestone.clone());
+        tasks.retain(|task| Some(&task.milestone) == first.as_ref());
+        tasks
     }
 
     /// Replaces the snapshot. A run model that is ahead of the new summary keeps its state.

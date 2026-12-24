@@ -18,18 +18,23 @@ use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::director::{Bindings, Controls};
 use crate::views::first_run::FirstRunView;
+use crate::views::kit::{Ink, InkButton};
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
+use crate::views::new_game::NewGameView;
 use crate::views::play::PlayView;
 use crate::views::rights::RightsView;
 use crate::views::settings::SettingsView;
+use crate::views::shelf::ShelfView;
 use crate::views::tasks::TasksView;
-use crate::words;
+use crate::{ids, words};
 
 pub struct RootView {
     pub state: Entity<AppState>,
     pub audio: Audio,
     pub bindings: Bindings,
+    shelf: Option<Entity<ShelfView>>,
+    new_game: Option<Entity<NewGameView>>,
     /// It stays while its project is open, so the game waits for the director.
     play: Option<Entity<PlayView>>,
     studio: Option<Entity<StudioView>>,
@@ -45,6 +50,8 @@ impl RootView {
             state,
             audio,
             bindings: std::rc::Rc::new(|_, _| Controls::default()),
+            shelf: None,
+            new_game: None,
             play: None,
             studio: None,
             chat: None,
@@ -105,6 +112,7 @@ impl RootView {
     ) -> AnyElement {
         self.leave(screen, project, window, cx);
         match screen {
+            Screen::Shelf | Screen::NewGame => unreachable!("they need no game"),
             Screen::Play => {
                 let state = self.state.clone();
                 self.play
@@ -190,6 +198,56 @@ impl RootView {
     }
 }
 
+impl RootView {
+    /// The screens that need no open game.
+    fn home(
+        &mut self,
+        screen: Screen,
+        has_game: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if screen != Screen::Shelf {
+            self.shelf = None;
+        }
+        if screen != Screen::NewGame {
+            self.new_game = None;
+        }
+        let state = self.state.clone();
+        match screen {
+            Screen::Shelf => {
+                let view = &mut self.shelf;
+                let view = view.get_or_insert_with(|| cx.new(|cx| ShelfView::new(state, cx)));
+                Some(view.clone().into_any_element())
+            }
+            Screen::NewGame => {
+                let view = &mut self.new_game;
+                let view =
+                    view.get_or_insert_with(|| cx.new(|cx| NewGameView::new(state, window, cx)));
+                Some(view.clone().into_any_element())
+            }
+            Screen::Settings if !has_game => {
+                let back = InkButton::new(ids::TO_SHELF, words::YOUR_GAMES)
+                    .icon_only(Ink::Shelf)
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |state, cx| state.show(Screen::Shelf, cx));
+                    });
+                let settings = SettingsView {
+                    state: self.state.clone(),
+                };
+                let page = div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().flex_none().px_6().pt_4().child(back))
+                    .child(div().flex_1().min_h_0().child(settings));
+                Some(page.into_any_element())
+            }
+            _ => None,
+        }
+    }
+}
+
 fn message_screen(text: &'static str, action: &'static str) -> AnyElement {
     div()
         .size_full()
@@ -221,18 +279,34 @@ impl Render for RootView {
                 ErrorScreen::NewerFormat => message_screen(words::NEWER_FORMAT, words::UPDATE),
             });
         }
-        let Some(project) = state.project.clone() else {
-            if state.first_run {
+        let (screen, notice) = (state.screen, state.notice.clone());
+        let (project, first_run) = (state.game().cloned(), state.first_run);
+        let connection = state.connection;
+        if let Some(home) = self.home(screen, project.is_some(), window, cx) {
+            if let Some(play) = &self.play {
+                play.clone().update(cx, |play, cx| play.pause(cx));
+            }
+            return root.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .children(notice.map(|notice| banner(notice, &theme)))
+                    .child(div().flex_1().min_h_0().child(home)),
+            );
+        }
+        let state = self.state.read(cx);
+        let Some(project) = project else {
+            if first_run {
                 let mut main = div().size_full().flex().flex_col();
-                if let Some(notice) = state.notice.clone() {
+                if let Some(notice) = notice {
                     main = main.child(banner(notice, &theme));
                 }
                 return root.child(main.child(div().flex_1().min_h_0().child(FirstRunView {
-                    controls: (self.bindings)(&self.state, cx),
                     state: self.state.clone(),
                 })));
             }
-            let text = match state.connection {
+            let text = match connection {
                 Connection::Reconnecting => words::RECONNECTING,
                 _ => words::CONNECTING,
             };
@@ -245,9 +319,7 @@ impl Render for RootView {
                     .child(text),
             );
         };
-        let screen = state.screen;
-        let reconnecting = state.connection == Connection::Reconnecting;
-        let notice = state.notice.clone();
+        let reconnecting = connection == Connection::Reconnecting;
         let title = project.read(cx).title().to_owned();
         let controls = (self.bindings)(&self.state, cx);
         let (needs_you, _) = controls.attention(state, cx);

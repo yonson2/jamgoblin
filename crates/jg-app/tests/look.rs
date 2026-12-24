@@ -34,6 +34,8 @@ use jg_protocol::jg_domain::event::EventLine;
 use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::task::Department;
 
+mod common;
+
 struct LookPage;
 
 impl Render for LookPage {
@@ -327,25 +329,47 @@ impl DataSource for Files {
 
 /// The app on the Play screen. With `JG_GAME`, a game plays there.
 fn play_screen(name: &str, build: Option<PlayBuild>, cx: &mut Context<RootView>) -> RootView {
+    let (mut project, root) = project(name);
+    project.play_build = build;
+    app(Some((project, root)), Screen::Play, cx)
+}
+
+fn project(name: &str) -> (ProjectModel, PathBuf) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../fixtures")
         .join(name)
         .canonicalize()
         .unwrap();
-    let mut project = ProjectModel::from_snapshot(
+    let project = ProjectModel::from_snapshot(
         ProjectId::from_canonical_path(&root.to_string_lossy()),
         jg_store::load_project(&root).unwrap(),
     );
-    project.play_build = build;
+    (project, root)
+}
+
+/// The app with games on the shelf. A project on the `NewGame` screen is an idea.
+fn app(
+    project: Option<(ProjectModel, PathBuf)>,
+    screen: Screen,
+    cx: &mut Context<RootView>,
+) -> RootView {
     let state = cx.new(|cx| {
-        let source = Rc::new(Files(root));
+        let root = project.as_ref().map(|(_, root)| root.clone());
+        let source = Rc::new(Files(root.clone().unwrap_or_default()));
         let mut state = AppState::new(
             AnimationClock::pinned(60_000),
             AppSettings::default(),
             source,
         );
-        state.set_project(project, cx);
-        state.show(Screen::Play, cx);
+        let (shelf, recent) = common::shelf();
+        state.shelf = shelf;
+        state.settings.recent = recent;
+        state.settings.draft = root.clone().filter(|_| screen == Screen::NewGame);
+        state.path = root;
+        if let Some((project, _)) = project {
+            state.set_project(project, cx);
+        }
+        state.show(screen, cx);
         state
     });
     let mut view = RootView::new(state, Audio::new(AudioMode::Disabled), cx);
@@ -368,6 +392,13 @@ fn draw<V: Render + 'static>(
     clicks: &[&'static str],
     view: impl FnOnce(&mut Context<V>) -> V,
 ) {
+    // `cargo test -p jg-app --test look -- card` draws only the pictures with this name.
+    if std::env::args()
+        .nth(1)
+        .is_some_and(|only| !name.contains(&only))
+    {
+        return;
+    }
     let platform = gpui_kit::platform::current_platform(true);
     let mut cx = HeadlessAppContext::with_platform(
         platform.text_system(),
@@ -432,6 +463,51 @@ fn main() {
     });
     draw("play-builds", day, small, &["stage-start"], |cx| {
         play_screen("studio-busy", None, cx)
+    });
+    draw("shelf-day", day, large, &[], |cx| {
+        app(None, Screen::Shelf, cx)
+    });
+    draw("shelf-night", night, small, &[], |cx| {
+        app(None, Screen::Shelf, cx)
+    });
+    for (size, name) in [(large, "large"), (small, "small")] {
+        let mode = if size == large { day } else { night };
+        draw(&format!("idea-{name}"), mode, size, &[], |cx| {
+            app(None, Screen::NewGame, cx)
+        });
+        draw(&format!("asks-{name}"), mode, size, &[], |cx| {
+            let (idea, root) = project("new-project");
+            let said = [
+                ("director", common::IDEA),
+                (
+                    "agent",
+                    "Does the rocket fly by itself, or do you steer it all the time?",
+                ),
+            ];
+            let idea = common::with_chat(idea, &said);
+            app(Some((idea, root)), Screen::NewGame, cx)
+        });
+        draw(&format!("card-{name}"), mode, size, &[], |cx| {
+            let (idea, root) = project("new-project");
+            let said = [
+                ("director", common::IDEA),
+                (
+                    "agent",
+                    "A slow mail rocket. I chose one finger, because you play on a phone.",
+                ),
+            ];
+            let idea = common::with_card(common::with_chat(idea, &said));
+            app(Some((idea, root)), Screen::NewGame, cx)
+        });
+        draw(&format!("first-{name}"), mode, size, &[], |cx| {
+            let (game, root) = project("studio-busy");
+            app(Some((common::with_card(game), root)), Screen::Play, cx)
+        });
+    }
+    draw("card-line", day, small, &["change-you_do"], |cx| {
+        let (idea, root) = project("new-project");
+        let idea = common::with_chat(idea, &[("director", common::IDEA)]);
+        app(Some((common::with_card(idea), root)), Screen::NewGame, cx)
     });
     if game().is_some() {
         let clicks = ["stage-start", "stage-touches", "stage"];

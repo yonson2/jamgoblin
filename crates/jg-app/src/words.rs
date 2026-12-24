@@ -288,17 +288,7 @@ pub fn disk_usage(tools: u64, builds: u64) -> String {
 pub const INSTALL: &str = "Install";
 pub const RETRY_INSTALL: &str = "Try again";
 pub const CHECK_MANUALLY: &str = "Follow the instructions above, then check again.";
-pub const GAME_TITLE: &str = "Game title";
-pub const TITLE_EXAMPLE: &str = "Moss Knight";
-pub const GAME_FOLDER: &str = "Save in";
-pub const FOLDER_HINT: &str = "Choose a parent folder";
 pub const CHOOSE_FOLDER: &str = "Choose folder";
-pub const CREATE_GAME: &str = "Create game";
-pub const GAME_SETUP: &str = "Give your game a name and a home.";
-pub const BACK_SETUP: &str = "Back to setup";
-pub const INVALID_TITLE: &str = "Use a game name without folder separators.";
-pub const INVALID_FOLDER: &str = "Enter the full path to a folder.";
-pub const CANNOT_CREATE: &str = "Game creation is unavailable in this version.";
 pub const PLAY_WEB: &str = "Play in browser";
 pub const NO_BUILD: &str = "A web build is needed to play.";
 pub const BUILDING: &str = "Building for the web…";
@@ -315,7 +305,7 @@ pub const WRITE_ACCESS: &str = "Write access";
 pub const NEW_DEPENDENCIES: &str = "New dependencies";
 pub const DELETED_FILES: &str = "Files to delete";
 pub const ACCESS_SCOPE: &str = "Allow this run to write to the listed files once.";
-pub const MERGE_SCOPE: &str =
+pub const CHANGE_SCOPE: &str =
     "Allow once adds these changes to your game. Deny keeps them separate.";
 pub const ALLOW_ONCE: &str = "Allow once";
 pub const DENY: &str = "Deny";
@@ -351,9 +341,61 @@ pub const PEC_WORKS: &str = "Pec works on an answer…";
 pub const SHOW_ME: &str = "Show me";
 pub const TRY_AGAIN: &str = "Try again";
 
+// The shelf.
+pub const YOUR_GAMES: &str = "Your games";
+pub const NEW_GAME: &str = "New game";
+pub const SHELF_EMPTY: &str = "The first jar is empty. Fill it with an idea.";
+pub const SHELF_TEXT: &str = "Take a jar and play. The goblins go on with their work.";
+pub const HAS_NEW: &str = "has a new version. You can play while the goblins work.";
+pub const HAS_NEWS: &str = "has new versions. You can play while the goblins work.";
+pub const WAITS_FOR_YOU: &str = "waits for your answer.";
+pub const NEW_VERSION: &str = "New version ready";
+pub const WAITS: &str = "Waits for you";
+pub const GOBLINS_WORK: &str = "The goblins work on it";
+pub const NO_VERSION: &str = "No version yet";
+pub const READY_TO_PLAY: &str = "Ready to play";
+pub const NEW: &str = "new";
+
+// A new game.
+pub const WHAT_GAME: &str = "What is your game?";
+pub const WHAT_GAME_TEXT: &str =
+    "One idea is enough. Pec says back the game that you mean, and you change what is not right.";
+pub const YOUR_IDEA: &str = "Your idea";
+pub const IDEA_EXAMPLE: &str = "A tiny rocket brings the mail to small planets…";
+pub const TELL_THE_IDEA: &str = "Tell Pec";
+pub const IS_THIS_YOUR_GAME: &str = "Is this your game?";
+pub const WHAT_I_UNDERSTOOD: &str = "What I understood";
+pub const PEC_READS: &str = "Pec reads your idea…";
+pub const PEC_CHANGES: &str = "Pec changes the card…";
+pub const PEC_ASKS: &str = "Pec has a question";
+pub const CARD_COMES: &str = "The card of your game comes here.";
+pub const PEC_IS_SILENT: &str = "Pec did not answer.";
+pub const THE_NAME: &str = "The name";
+pub const YOU_ARE: &str = "You are";
+pub const YOU_DO: &str = "You do";
+pub const YOU_WIN: &str = "You win";
+pub const IT_FEELS: &str = "It feels";
+pub const YOU_PLAY_IT: &str = "You play it";
+pub const CHANGE: &str = "Change";
+pub const DONE_CHANGE: &str = "Done";
+pub const NOT_RIGHT: &str = "Answer me, or tell me what to change";
+pub const MAKE_IT: &str = "Make it";
+pub const MAKE_IT_TEXT: &str = "Simple shapes come first. You can change all of it later.";
+pub const GOES_IN: &str = "It goes in";
+pub const OTHER_FOLDER: &str = "Other folder";
+pub const NEW_IDEA: &str = "Start again";
+
+// The first minutes of a game.
+pub const PEC_PLANS: &str = "Pec plans the first version";
+pub const FIRST_COMES: &str = "The goblins make the first version";
+pub const FIRST_PART: &str = "The first thing that you can play comes here.";
+pub const NEEDS_TOOLS: &str = "The goblins need their game tools first";
+pub const NEEDS_TOOLS_TEXT: &str = "Jam Goblin installs them for you. It takes some minutes.";
+pub const GET_TOOLS: &str = "Get the tools";
+
 #[cfg(test)]
 mod tests {
-    const BANNED: &[&str] = &["issue", "gate", "ledger", "commit"];
+    const BANNED: &[&str] = &["issue", "gate", "ledger", "commit", "merge", "branch"];
 
     /// Scans the whole table, up to this test module.
     #[test]

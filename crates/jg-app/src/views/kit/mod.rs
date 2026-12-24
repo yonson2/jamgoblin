@@ -20,7 +20,7 @@ pub use apron::{Tool, apron, tool};
 pub use button::InkButton;
 pub use crew::{Pose, crew, crew_at_work, face};
 pub use icon::{Ink, icon};
-pub use jar::{Cloth, Fill, Pattern, game_jar, game_name, version_jar};
+pub use jar::{Cloth, Fill, Pattern, game_jar, game_look, game_name, version_jar};
 pub use note::{note, old, say, say_more};
 pub use shelf::{shelf, wall_paper};
 pub use tag::{Voice, tag};

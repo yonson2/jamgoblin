@@ -8,10 +8,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub use jg_domain;
+use jg_domain::card::CardLine;
 use jg_domain::common::{ContentHash, DecisionId, ProjectId, RelPath, RunId, TaskId};
 use jg_domain::event::{AskAnswer, EventLine};
 use jg_domain::project::Target;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot};
+use jg_domain::task::Department;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use toolchain::{InstallStep, StepState, ToolchainStatus};
@@ -107,11 +109,28 @@ pub enum CommandBody {
     /// The director quits the app: every run pauses, and the service exits when they have stopped
     /// and no app is connected. The runs go on when an app connects again.
     PauseAll,
-    /// Makes a game from the template in a new folder inside `parent`, opens it, and starts its
-    /// first web build. The reply is `Created`.
-    CreateProject {
+    /// Makes a draft from the director's idea, opens it, and gives the idea to the producer, who
+    /// writes the card (`ProjectSnapshot::card`). A draft is a project with no game, in Jam
+    /// Goblin's own data. A new idea deletes the drafts before it. The reply is `Created`.
+    StartIdea {
+        idea: String,
+    },
+    /// Changes one line of a draft's card, with no agent. Rejected while the producer works.
+    ChangeCard {
+        project: ProjectId,
+        line: CardLine,
+        text: String,
+    },
+    /// The director agrees to the card: makes the game in a new folder inside `parent`, takes the
+    /// talk there, opens it, and deletes the draft. The producer then makes the first tasks. The
+    /// reply is `Created`.
+    MakeGame {
+        draft: ProjectId,
         parent: PathBuf,
-        title: String,
+    },
+    /// What the shelf shows of a game. It does not open the game. The reply is `Glance`.
+    Glance {
+        path: PathBuf,
     },
     /// Builds `main` for a target. Only `Web` works in Milestone 2. The reply comes at once; the
     /// service pushes `WebBuild` to the project's subscribers. Rejected while a build runs.
@@ -191,6 +210,7 @@ pub enum ReplyBody {
         project: ProjectId,
         path: PathBuf,
     },
+    Glance(Box<Glance>),
     LogLines {
         lines: Vec<EventLine>,
     },
@@ -271,6 +291,23 @@ pub struct Tool {
     pub description: String,
     /// JSON Schema.
     pub input_schema: Value,
+}
+
+/// One game on the shelf.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Glance {
+    pub title: String,
+    /// The jar's colours, `#rrggbb`.
+    pub colours: Vec<String>,
+    /// A PNG: the last picture from a check.
+    #[serde(with = "base64_bytes")]
+    pub picture: Vec<u8>,
+    /// How many tasks changed the game so far.
+    pub versions: u32,
+    /// What a goblin does in the game now.
+    pub works_on: Option<(Department, String)>,
+    /// How many things wait for the director.
+    pub waits: u32,
 }
 
 /// The web build of a project's `main`.

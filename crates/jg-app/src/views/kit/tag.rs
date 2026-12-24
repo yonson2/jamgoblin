@@ -40,7 +40,7 @@ pub fn tag(text: impl Into<SharedString>, voice: Voice, tip: Option<f32>, look: 
         .line_height(px(18.))
         .font_weight(FontWeight::BOLD)
         .whitespace_nowrap()
-        .child(text.into())
+        .child(div().min_w_0().truncate().child(text.into()))
         .children(tip.map(|tip| {
             drawing(&point, 14., 8.)
                 .absolute()

@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use jg_domain::card::{CardLine, GAME_CARD, GameCard, MAX_COLOURS, write_card};
 use jg_domain::common::{Date, DecisionId, Entry, ItemRef, RelPath, RunId, TaskId};
 use jg_domain::decision::{
     Decision, DecisionKind, DecisionOption, DecisionStatus, parse_decision, write_decision,
@@ -57,9 +58,45 @@ pub enum Request {
     TaskClosed,
 }
 
-/// The tools of a role, with their JSON schemas.
+/// The tools of a run, with their JSON schemas. A draft has only its card, so the producer has no
+/// way to offer a second game.
+pub fn list(role: Role, draft: bool) -> Vec<Tool> {
+    if draft {
+        vec![describe_game()]
+    } else {
+        of_role(role)
+    }
+}
+
+fn describe_game() -> Tool {
+    let line = |line: CardLine, about: &str| json!({ "type": "string", "maxLength": line.max(), "description": about });
+    let mut tool = tool(
+        "describe_game",
+        "Writes the card of the game, as you understood the idea. The director sees it at once. \
+         Give the whole card each time.",
+        &[],
+        &json!({
+            "name": line(CardLine::Name, "The name of the game"),
+            "you_are": line(CardLine::YouAre, "Who the player is"),
+            "you_do": line(CardLine::YouDo, "What the player does, with the touch or the key"),
+            "you_win": line(CardLine::YouWin, "What makes it go well, and what ends it"),
+            "it_feels": line(CardLine::ItFeels, "The mood and the look"),
+            "you_play_it": line(CardLine::YouPlayIt, "Where and how"),
+            "colours": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+                "maxItems": MAX_COLOURS,
+                "description": "The colours of the game's world, from dark to light",
+            },
+        }),
+    );
+    let lines = CardLine::ALL.map(CardLine::as_str);
+    tool.input_schema["required"] = json!([lines.as_slice(), &["colours"]].concat());
+    tool
+}
+
 #[expect(clippy::too_many_lines, reason = "a table of tools")]
-pub fn list(role: Role) -> Vec<Tool> {
+fn of_role(role: Role) -> Vec<Tool> {
     let text = |about: &str| json!({ "type": "string", "description": about });
     let departments = json!({
         "type": "string",
@@ -194,6 +231,8 @@ fn tool(name: &str, description: &str, required: &[&str], properties: &Value) ->
 /// Runs one call (blocking). A refusal tells the agent what to do.
 pub fn call(run: &Run, tool: &str, args: Value) -> ReplyResult {
     let result = match (run.role, tool) {
+        (_, "describe_game") if run.project.draft => run.describe_game(args),
+        _ if run.project.draft => Err("there is no game yet: describe it first".to_owned()),
         (Role::Producer | Role::Worker, "create_task") => run.create_task(args),
         (Role::Producer, "update_task") => run.change_task(args),
         (Role::Producer, "close_task") => run.drop_task(args),
@@ -299,6 +338,14 @@ impl Run {
     fn args<T: DeserializeOwned>(&self, mut args: Value) -> Result<T, String> {
         self.secrets.scrub_value(&mut args);
         serde_json::from_value(args).map_err(|error| format!("the arguments are wrong: {error}"))
+    }
+
+    fn describe_game(&self, args: Value) -> Answer {
+        let card = self.args::<GameCard>(args)?.tidy()?;
+        self.project.write_item(|_| {
+            let answer = "The director sees the card now.".to_owned();
+            Ok((RelPath::new(GAME_CARD), write_card(&card), answer))
+        })
     }
 
     fn create_task(&self, args: Value) -> Answer {
@@ -660,7 +707,7 @@ pub mod tests {
     /// A run in a new game. A worker gets task 0001.
     pub async fn rig(role: Role) -> Rig {
         let home = tempfile::tempdir().unwrap();
-        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let root = crate::new_game::tests::moss_knight(home.path());
         let projects = Projects::new(None, home.path().join("data"));
         let ReplyResult::Ok(ReplyBody::Opened { project }) = projects.open(root).await else {
             panic!("the game did not open");
@@ -790,7 +837,7 @@ pub mod tests {
                 .map(|label| json!({ "label": label, "description": "One week of work" }))
                 .collect();
             json!({
-                "decision": "0001", "title": "The game", "kind": "taste",
+                "decision": "0001", "title": "The tower", "kind": "taste",
                 "context": "A knight made of moss climbs a tower.",
                 "options": options, "recommendation": recommendation,
             })
@@ -898,12 +945,49 @@ pub mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn an_idea_gives_one_card_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let projects = Projects::new(None, home.path().to_path_buf());
+        let root = crate::new_game::draft(&projects.drafts()).unwrap();
+        let ReplyResult::Ok(ReplyBody::Opened { project }) = projects.open(root).await else {
+            panic!("the draft did not open");
+        };
+        let run = Run {
+            project: projects.get(&project).unwrap(),
+            role: Role::Producer,
+            task: None,
+            work_folder: None,
+            secrets: Arc::new(Secrets::new([])),
+            requests: mpsc::unbounded_channel().0,
+        };
+        let names: Vec<_> = list(run.role, true).into_iter().map(|t| t.name).collect();
+        assert_eq!(names, ["describe_game"]);
+        for tool in ["propose_decision", "create_task"] {
+            refused(&run, tool, json_task("Core loop", &[]));
+        }
+
+        for name in ["Moss Knight", "Fern Knight"] {
+            let card = crate::new_game::tests::card(name);
+            ok(&run, "describe_game", serde_json::to_value(&card).unwrap());
+            let snapshot = run.project.full_snapshot();
+            assert_eq!(snapshot.card.unwrap().ok(), Some(&card));
+        }
+        let mut long = serde_json::to_value(crate::new_game::tests::card("Moss")).unwrap();
+        long["you_do"] = json!("x".repeat(200));
+        assert!(refused(&run, "describe_game", long).contains("you_do"));
+    }
+
     /// The pack tells the agents about the tools, and the service has them.
     #[test]
     fn the_process_pack_names_the_same_tools() {
         let pack = include_str!("../../../templates/process/pack.toml");
-        for role in [Role::Producer, Role::Worker] {
-            let section = format!("[roles.{}]", role.as_str());
+        for (role, draft, name) in [
+            (Role::Producer, true, "idea"),
+            (Role::Producer, false, "producer"),
+            (Role::Worker, false, "worker"),
+        ] {
+            let section = format!("[roles.{name}]");
             let (_, section) = pack.split_once(&section).unwrap();
             let (_, tools) = section.split_once("tools = [").unwrap();
             let (tools, _) = tools.split_once(']').unwrap();
@@ -913,9 +997,12 @@ pub mod tests {
                 .filter(|tool| !tool.is_empty())
                 .collect();
             named.sort_unstable();
-            let mut tools: Vec<String> = list(role).into_iter().map(|tool| tool.name).collect();
+            let mut tools: Vec<String> = list(role, draft)
+                .into_iter()
+                .map(|tool| tool.name)
+                .collect();
             tools.sort_unstable();
-            assert_eq!(named, tools, "{role}");
+            assert_eq!(named, tools, "{name}");
         }
     }
 }

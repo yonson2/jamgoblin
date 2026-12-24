@@ -305,6 +305,7 @@ my-game/
 ├── jamgoblin.toml          # schema_version, process_pack_version, engine, engine_version,
 │                           # targets, title, created, artwork (optional)
 ├── .jamgoblin/
+│   ├── game-card.toml     # the game in a few lines, from the director's idea
 │   ├── tasks/
 │   │   ├── 0001-the-game.md
 │   │   ├── 0005-player-sprite.md

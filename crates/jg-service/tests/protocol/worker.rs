@@ -55,6 +55,10 @@ const CLAUDE_CODE: &str = "claude-code";
 const CODEX: &str = "codex";
 
 async fn studio_with(agent: &str) -> Option<Studio> {
+    studio_for("A knight made of moss", agent).await
+}
+
+async fn studio_for(idea: &str, agent: &str) -> Option<Studio> {
     let folder = tempfile::tempdir().unwrap();
     let tools = folder.path().join("tools");
     let fake = format!("{FAKE_RUSTUP_INIT}{FAKE_TOOLS}");
@@ -99,13 +103,17 @@ async fn studio_with(agent: &str) -> Option<Studio> {
         client.log_in_to_codex().await;
     }
 
-    let create = CommandBody::CreateProject {
-        parent: folder.path().to_path_buf(),
-        title: "Moss Knight".to_owned(),
+    let start = CommandBody::StartIdea {
+        idea: idea.to_owned(),
     };
-    let ReplyResult::Ok(ReplyBody::Created { project, path }) = client.command(create).await else {
-        panic!("no new game");
-    };
+    let (draft, _) = created(client.command(start).await);
+    // Pec first writes the card.
+    let started = Instant::now();
+    while is_rejected(&client.change_card(&draft).await) {
+        assert!(started.elapsed() < WAIT, "there is no card");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (project, path) = client.make_game(&draft, folder.path()).await;
     client.subscribe(&project).await;
     Some(Studio {
         service,
@@ -225,6 +233,42 @@ impl Studio {
             .unwrap();
         String::from_utf8(output.stdout).unwrap()
     }
+}
+
+#[tokio::test]
+async fn an_idea_becomes_one_game() {
+    let Some(studio) = studio_for("A comet brings the post", CLAUDE_CODE).await else {
+        return;
+    };
+    assert_eq!(studio.root.file_name().unwrap(), "comet-post");
+    studio
+        .until("there is no task", |studio| {
+            studio.snapshot().tasks.first().cloned()
+        })
+        .await;
+    studio.until_done(1).await;
+    let snapshot = studio.snapshot();
+    assert_eq!(snapshot.checks, []);
+    let titles: Vec<_> = snapshot
+        .tasks
+        .iter()
+        .map(|task| &task.ok().unwrap().title)
+        .collect();
+    assert_eq!(titles, ["The rocket flies"]);
+    // The talk about the idea came along.
+    let LogRef::Chat(day) = snapshot.chat[0].log else {
+        panic!("no chat");
+    };
+    let chat = jg_store::log_path(&studio.root, &LogRef::Chat(day)).unwrap();
+    let lines = jg_store::read_lines(&chat, 0, u32::MAX).unwrap();
+    let said: Vec<_> = lines
+        .iter()
+        .filter_map(|line| match &line.event {
+            Event::Message { role, text } if role == "director" => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["A comet brings the post", "Make it"]);
 }
 
 #[tokio::test]

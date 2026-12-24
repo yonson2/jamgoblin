@@ -3,6 +3,7 @@
 pub mod chat;
 pub mod project;
 pub mod run;
+pub mod shelf;
 pub mod stage;
 pub mod toolchain;
 pub mod tools;
@@ -12,6 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
+use jg_protocol::jg_domain::card::CardLine;
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
@@ -20,6 +22,7 @@ use jg_protocol::{CommandBody, GAME_IN_USE, PushEvent, ReplyBody, WebBuild};
 use crate::app_settings::AppSettings;
 use crate::clock::AnimationClock;
 use crate::models::project::{NeedsYou, ProjectModel};
+use crate::models::shelf::ShelfModel;
 use crate::models::toolchain::ToolchainModel;
 use crate::models::tools::ToolsModel;
 use crate::preview::Preview;
@@ -29,6 +32,8 @@ use crate::words;
 
 /// How often the app tries to open a game that another service still holds.
 const IN_USE_GAP: Duration = Duration::from_secs(2);
+/// How often the shelf asks what is new.
+const LOOK_GAP: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connection {
@@ -55,7 +60,9 @@ pub struct AppState {
     pub error: Option<ErrorScreen>,
     /// No project to open: the window shows the first-run screen.
     pub first_run: bool,
-    /// `create_project` waits for the service.
+    /// The games on the shelf, from `look_at_games`.
+    pub shelf: ShelfModel,
+    /// `start_idea` or `make_game` waits for the service.
     pub creating: bool,
     pub clock: AnimationClock,
     pub settings: AppSettings,
@@ -65,6 +72,11 @@ pub struct AppState {
     client: Option<ServiceClient>,
     /// The project opened last, until its first snapshot arrives.
     opening: Option<ProjectId>,
+    /// The project whose changes the service sends.
+    subscribed: Option<ProjectId>,
+    /// The folder of `project`, or of the project that opens now.
+    pub path: Option<PathBuf>,
+    looks: Task<()>,
     /// The web server of the last `play`.
     preview: Option<Preview>,
 }
@@ -114,6 +126,7 @@ impl AppState {
             notice: None,
             error: None,
             first_run: false,
+            shelf: ShelfModel::default(),
             creating: false,
             clock,
             settings,
@@ -121,6 +134,9 @@ impl AppState {
             source,
             client: None,
             opening: None,
+            subscribed: None,
+            path: None,
+            looks: Task::ready(()),
             preview: None,
         }
     }
@@ -135,6 +151,9 @@ impl AppState {
     pub fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
         self.screen = screen;
         self.load_for_screen(cx);
+        if screen == Screen::Shelf {
+            self.look_at_games(cx);
+        }
         cx.notify();
     }
 
@@ -149,7 +168,7 @@ impl AppState {
         let Some(project) = &self.project else {
             return;
         };
-        if self.screen == Screen::Chat {
+        if matches!(self.screen, Screen::Chat | Screen::Play | Screen::NewGame) {
             self.load_chat_history(cx);
         }
         if let Screen::Department(department) = self.screen {
@@ -256,12 +275,159 @@ impl AppState {
         }
     }
 
+    /// The open project, when it is a game: not when it is an idea.
+    pub fn game(&self) -> Option<&Entity<ProjectModel>> {
+        self.project.as_ref().filter(|_| !self.has_idea())
+    }
+
+    /// The open project is an idea that is not a game yet.
+    pub fn has_idea(&self) -> bool {
+        self.settings.draft.is_some() && self.settings.draft == self.path
+    }
+
+    /// Plays a game from the shelf.
+    pub fn play_game(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.path.as_ref() != Some(&path) || self.project.is_none() {
+            self.open(path, cx);
+        }
+        self.show(Screen::Play, cx);
+    }
+
+    /// Goes on with the idea that waits, or starts at an empty one.
+    pub fn new_game(&mut self, cx: &mut Context<Self>) {
+        if let Some(draft) = self.settings.draft.clone()
+            && !self.has_idea()
+        {
+            self.open(draft, cx);
+        }
+        self.show(Screen::NewGame, cx);
+    }
+
+    /// Lets go of the idea. The service deletes it when the next one starts.
+    pub fn drop_idea(&mut self, cx: &mut Context<Self>) {
+        if self.has_idea() {
+            self.close();
+        }
+        self.settings.draft = None;
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Gives the director's idea to Pec. The card arrives in the snapshot of the draft. A failure
+    /// shows as the notice.
+    pub fn start_idea(&mut self, idea: String, cx: &mut Context<Self>) {
+        self.make(CommandBody::StartIdea { idea }, Screen::NewGame, cx);
+    }
+
+    /// Changes one line of the card, with no agent. A refusal shows as the notice.
+    pub fn change_card(&self, line: CardLine, text: String, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::ChangeCard {
+            project,
+            line,
+            text,
+        };
+        self.submit(body, cx);
+    }
+
+    /// The director agrees to the card: the idea becomes a game. A failure shows as the notice.
+    pub fn make_game(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.as_ref().filter(|_| self.has_idea()) else {
+            return;
+        };
+        let body = CommandBody::MakeGame {
+            draft: project.read(cx).id.clone(),
+            parent: self.settings.games_folder(),
+        };
+        self.make(body, Screen::Play, cx);
+    }
+
+    /// Makes a draft or a game, opens it and shows it.
+    fn make(&mut self, body: CommandBody, screen: Screen, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone().filter(|_| !self.creating) else {
+            return;
+        };
+        self.creating = true;
+        self.notice = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let made = reply_body(client.command(body).await);
+            let _ = this.update(cx, |this, cx| {
+                this.creating = false;
+                match made {
+                    Ok(ReplyBody::Created { path, .. }) => {
+                        this.settings.draft = (screen == Screen::NewGame).then(|| path.clone());
+                        this.open(path, cx);
+                        this.show(screen, cx);
+                    }
+                    Ok(_) => {}
+                    Err(reason) => this.notice = Some(reason),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks what is new in each game, now and again while the shelf shows.
+    fn look_at_games(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.looks = cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(games) = this.read_with(cx, |this, _| this.settings.recent.clone()) else {
+                    return;
+                };
+                for path in games {
+                    let body = CommandBody::Glance { path: path.clone() };
+                    let glance = match reply_body(client.command(body).await) {
+                        Ok(ReplyBody::Glance(glance)) => Some(*glance),
+                        _ => None,
+                    };
+                    let looks = this.update(cx, |this, cx| {
+                        this.shelf.set(&path, glance, &this.settings.recent);
+                        cx.notify();
+                        this.screen == Screen::Shelf
+                    });
+                    if !looks.unwrap_or(false) {
+                        return;
+                    }
+                }
+                cx.background_executor().timer(LOOK_GAP).await;
+            }
+        });
+    }
+
+    /// The director plays the newest version, so it is not new any more.
+    pub fn played(&mut self, cx: &App) {
+        if let (Some(path), Some(project)) = (&self.path, &self.project) {
+            let versions = project.read(cx).versions();
+            let game = path.to_string_lossy().into_owned();
+            if self.settings.played.insert(game, versions) != Some(versions) {
+                self.save_settings();
+            }
+        }
+    }
+
+    /// Lets go of the open project. The service goes on with its work.
+    fn close(&mut self) {
+        self.path = None;
+        self.opening = None;
+        if let (Some(project), Some(client)) = (self.subscribed.take(), self.client.clone()) {
+            // Without this, a second `Subscribe` sends no snapshot.
+            client.send(CommandBody::Unsubscribe { project });
+        }
+        self.project = None;
+    }
+
     /// Opens a project and subscribes to it. The project shows when its first snapshot arrives.
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
         };
         let path = std::path::absolute(&path).unwrap_or(path);
+        self.close();
+        self.path = Some(path.clone());
         cx.spawn(async move |this, cx| {
             let mut waited = false;
             let project = loop {
@@ -272,8 +438,14 @@ impl AppState {
                     Err(reason) => {
                         // After an update, the older service first finishes its run.
                         let waits = reason == GAME_IN_USE;
-                        let told = this.update(cx, |this, cx| this.open_failed(&reason, cx));
-                        if !waits || told.is_err() {
+                        let told = this.update(cx, |this, cx| {
+                            let here = this.path.as_ref() == Some(&path);
+                            if here {
+                                this.open_failed(&reason, cx);
+                            }
+                            here
+                        });
+                        if !waits || !told.unwrap_or(false) {
                             return;
                         }
                         waited = true;
@@ -282,42 +454,21 @@ impl AppState {
                 }
             };
             let _ = this.update(cx, |this, cx| {
+                // The director went to another game in the meantime.
+                if this.path.as_ref() != Some(&path) {
+                    return;
+                }
                 if waited {
                     this.notice = None;
-                    this.first_run = false;
                 }
+                this.first_run = false;
                 this.opening = Some(project.clone());
-                this.settings.add_recent(&path);
-                this.save_settings();
-                cx.notify();
-            });
-            let _ = client.command(CommandBody::Subscribe { project }).await;
-        })
-        .detach();
-    }
-
-    /// Makes a new game in a new folder inside `parent`, then opens it. The service starts its first
-    /// web build. A failure shows as the notice.
-    pub fn create_project(&mut self, title: String, parent: PathBuf, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone().filter(|_| !self.creating) else {
-            return;
-        };
-        self.creating = true;
-        self.notice = None;
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let created = reply_body(
-                client
-                    .command(CommandBody::CreateProject { parent, title })
-                    .await,
-            );
-            let _ = this.update(cx, |this, cx| {
-                this.creating = false;
-                match created {
-                    Ok(ReplyBody::Created { path, .. }) => this.open(path, cx),
-                    Ok(_) => {}
-                    Err(reason) => this.notice = Some(reason),
+                this.subscribed = Some(project.clone());
+                if !this.has_idea() {
+                    this.settings.add_recent(&path);
                 }
+                this.save_settings();
+                client.send(CommandBody::Subscribe { project });
                 cx.notify();
             });
         })
@@ -492,6 +643,14 @@ impl AppState {
     }
 
     fn open_failed(&mut self, reason: &str, cx: &mut Context<Self>) {
+        if self.has_idea() {
+            // The idea is gone, so the screen is empty for a new one.
+            self.settings.draft = None;
+            self.path = None;
+            self.save_settings();
+            cx.notify();
+            return;
+        }
         // The store's text for `NewerSchema` asks to update Jam Goblin.
         if reason.contains("schema version") {
             self.error = Some(ErrorScreen::NewerFormat);

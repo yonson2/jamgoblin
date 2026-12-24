@@ -5,21 +5,26 @@ use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 
+use anyhow::{Context as _, anyhow};
 use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
-use jg_domain::common::{ProjectId, RelPath};
+use jg_domain::common::{Entry, ProjectId, RelPath};
+use jg_domain::decision::DecisionStatus;
+use jg_domain::event::Role;
 use jg_domain::project::ProjectConfig;
-use jg_domain::snapshot::{LogRef, ProjectSnapshot, replay_start};
+use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, replay_start};
 use jg_protocol::{
-    GAME_IN_USE, MAX_BLOB_CHUNK, PlayBuild, PushEvent, ReplyBody, ReplyResult, WebBuild,
+    GAME_IN_USE, Glance, MAX_BLOB_CHUNK, PlayBuild, PushEvent, ReplyBody, ReplyResult, WebBuild,
 };
 use jg_store::StoreError;
 use tokio::sync::broadcast;
 
 use crate::builds::{self, WebFolders};
 use crate::git::Repo;
-use crate::producer::Producer;
+use crate::new_game;
+use crate::producer::{self, Producer};
 use crate::recorder::OwnWrites;
 use crate::scheduler::Work;
+use crate::tools::find;
 use crate::watch::Watcher;
 
 /// Enough for a burst of replay events. A slower client gets `Lagged`, then a fresh snapshot.
@@ -40,6 +45,8 @@ pub struct LoadedProject {
     pub own_writes: OwnWrites,
     /// Held while the service reads, changes and writes a file of the project.
     writes: Mutex<()>,
+    /// An idea with no game yet, in `Projects::drafts`.
+    pub draft: bool,
     pub web_folders: WebFolders,
     web_build: Mutex<Option<WebBuild>>,
     /// One folder with the game's program for each version of the game's files on `main`.
@@ -71,13 +78,67 @@ impl Projects {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes a game in a new folder inside `parent` and opens it.
-    pub async fn create(&self, parent: PathBuf, title: String) -> ReplyResult {
+    pub fn drafts(&self) -> PathBuf {
+        self.data.join("drafts")
+    }
+
+    /// Makes a draft for a new idea and opens it. The ideas before it go.
+    pub async fn draft(&self) -> ReplyResult {
+        self.drop_drafts();
+        let drafts = self.drafts();
+        self.make(move || new_game::draft(&drafts)).await
+    }
+
+    /// Makes the game of a draft in a new folder inside `parent`, and opens it. The draft goes.
+    pub async fn create(&self, draft: &LoadedProject, parent: PathBuf) -> ReplyResult {
+        let root = draft.root.clone();
+        let made = self.make(move || {
+            let snapshot = jg_store::load_project(&root)?;
+            let card = snapshot.card.context("the game has no card yet")?;
+            let card = card.parsed.map_err(|failure| anyhow!(failure.problem))?;
+            new_game::create(&parent, &card, Some(&root))
+        });
+        let made = made.await;
+        if matches!(made, ReplyResult::Ok(_)) {
+            self.drop_drafts();
+        }
+        made
+    }
+
+    /// A draft whose producer still works stays until the next time.
+    fn drop_drafts(&self) {
+        let Ok(folders) = fs::read_dir(self.drafts()) else {
+            return;
+        };
+        for folder in folders.flatten() {
+            let Ok(root) = folder.path().canonicalize() else {
+                continue;
+            };
+            let id = ProjectId::from_canonical_path(&root.to_string_lossy());
+            let mut open = self.lock();
+            if let Some(draft) = open.get(&id) {
+                if producer::is_working(draft) {
+                    continue;
+                }
+                draft.work.forget();
+                open.remove(&id);
+            }
+            drop(open);
+            if let Err(error) = fs::remove_dir_all(&root) {
+                tracing::warn!(%error, "cannot delete a draft");
+            }
+        }
+    }
+
+    /// Makes a folder and opens it.
+    async fn make(
+        &self,
+        make: impl FnOnce() -> anyhow::Result<PathBuf> + Send + 'static,
+    ) -> ReplyResult {
         if self.replay.is_some() {
             return rejected("a demo cannot make a game");
         }
-        let made = tokio::task::spawn_blocking(move || crate::new_game::create(&parent, &title));
-        let path = match made.await {
+        let path = match tokio::task::spawn_blocking(make).await {
             Ok(Ok(path)) => path,
             Ok(Err(error)) => {
                 tracing::warn!(%error, "cannot make a game");
@@ -91,6 +152,26 @@ impl Projects {
             }
             other => other,
         }
+    }
+
+    /// What the shelf shows of a game. It opens nothing.
+    pub async fn glance(&self, path: PathBuf) -> ReplyResult {
+        let loaded = tokio::task::spawn_blocking(move || {
+            let root = path.canonicalize()?;
+            let snapshot = jg_store::load_project(&root)?;
+            let picture = fs::read(root.join(GAME_PREVIEW)).unwrap_or_default();
+            Ok((root, snapshot, picture))
+        });
+        let (root, snapshot, picture) = match loaded.await {
+            Ok(Ok(loaded)) => loaded,
+            Ok(Err(error)) => return store_error(&error),
+            Err(error) => return internal(&error),
+        };
+        let id = ProjectId::from_canonical_path(&root.to_string_lossy());
+        let live = self.get(&id).is_some_and(|project| project.work.is_live());
+        ReplyResult::Ok(ReplyBody::Glance(Box::new(glance(
+            &snapshot, picture, live,
+        ))))
     }
 
     pub async fn open(&self, path: PathBuf) -> ReplyResult {
@@ -114,8 +195,19 @@ impl Projects {
                 Err(result) => return result,
             };
             tracing::info!(project = id.as_str(), root = %root.display(), "project opened");
-            let project =
-                LoadedProject::new(id.clone(), root, snapshot, self.replay, &self.data, lock);
+            let draft = self
+                .drafts()
+                .canonicalize()
+                .is_ok_and(|drafts| root.parent() == Some(&drafts));
+            let project = LoadedProject::new(
+                id.clone(),
+                root,
+                snapshot,
+                draft,
+                self.replay,
+                &self.data,
+                lock,
+            );
             open.insert(id.clone(), project);
         }
         ReplyResult::Ok(ReplyBody::Opened { project: id })
@@ -151,6 +243,7 @@ impl LoadedProject {
         id: ProjectId,
         root: PathBuf,
         snapshot: ProjectSnapshot,
+        draft: bool,
         replay: Option<f64>,
         data: &Path,
         lock: Option<File>,
@@ -168,6 +261,7 @@ impl LoadedProject {
                 .flatten(),
             own_writes,
             writes: Mutex::default(),
+            draft,
             web_folders,
             web_build: Mutex::new(web_build),
             plays,
@@ -436,6 +530,32 @@ impl LoadedProject {
         }
         self.reload();
         ReplyResult::Ok(ReplyBody::Done)
+    }
+}
+
+fn glance(snapshot: &ProjectSnapshot, picture: Vec<u8>, live: bool) -> Glance {
+    let config = snapshot.config.ok();
+    let card = snapshot.card.as_ref().and_then(Entry::ok);
+    let runs = || snapshot.runs.iter().filter(|run| run.role == Role::Worker);
+    let works_on = runs()
+        .filter(|run| live && run.state == RunState::Working)
+        .find_map(|run| {
+            let (_, task) = find(&snapshot.tasks, |task| Some(task.id) == run.task)?;
+            Some((task.department, task.title.clone()))
+        });
+    let decisions = snapshot.decisions.iter().filter_map(Entry::ok);
+    let waits = decisions
+        .filter(|decision| decision.status() == DecisionStatus::Waiting)
+        .count()
+        + runs().filter(|run| run.ask.is_some()).count();
+    let done = runs().filter(|run| run.state == RunState::Done).count();
+    Glance {
+        title: config.map_or(String::new(), |config| config.title.clone()),
+        colours: card.map_or(Vec::new(), |card| card.colours.clone()),
+        picture,
+        versions: u32::try_from(done).unwrap_or(u32::MAX),
+        works_on,
+        waits: u32::try_from(waits).unwrap_or(u32::MAX),
     }
 }
 

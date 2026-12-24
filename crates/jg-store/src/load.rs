@@ -4,6 +4,7 @@ use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use jg_domain::asset::{assets, parse_rights, parse_sidecar};
+use jg_domain::card::{GAME_CARD, GameCard, parse_card};
 use jg_domain::check::CheckFailure;
 use jg_domain::common::{
     ContentHash, Entry, ProjectData, RelPath, format_date, is_media, parse_date,
@@ -64,6 +65,8 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
         files,
     };
     let mut checks = rules::check(&data);
+    let card = read_card(root)?;
+    checks.extend(card.iter().filter_map(|card| card.parsed.clone().err()));
 
     let mut runs = Vec::new();
     for path in walk_ext(root, ".jamgoblin/runs", "jsonl")? {
@@ -111,6 +114,7 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     let assets = assets(&data);
     Ok(ProjectSnapshot {
         config: data.config,
+        card,
         tasks: data.tasks,
         decisions: data.decisions,
         reviews: data.reviews,
@@ -120,6 +124,13 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
         checks,
         game_preview,
     })
+}
+
+fn read_card(root: &Path) -> Result<Option<Entry<GameCard>>, StoreError> {
+    if !root.join(GAME_CARD).exists() {
+        return Ok(None);
+    }
+    Ok(Some(read_entry(root, RelPath::new(GAME_CARD), parse_card)?))
 }
 
 /// Reads `len` bytes at `offset` of a file in the project. Refuses a path outside the project root.

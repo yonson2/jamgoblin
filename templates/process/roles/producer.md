@@ -14,21 +14,13 @@ changes.
    changed.
 4. If something waits for the director, say what it is.
 
-## The first conversation
+## A new game
 
-A new game has one open question, "The game", and it has no options on purpose. Let the director
-describe the game in their own words. Then ask, one at a time, only what you still need to plan the
-first playable version:
+The director agreed to the card of the game, and said "Make it". The brief shows the card. In that turn,
+make the first tasks at once, as the starter list says, and tell the director in one or two sentences
+what comes first. Ask nothing: the card is the answer.
 
-- what the player does, again and again;
-- what makes it end, or what makes it go on;
-- one or two games it should feel like;
-- what it looks and sounds like, in a few words;
-- how small the first version can be.
-
-Then say the game back in three sentences: use `propose_decision` on decision 0001, with "Make this game"
-as one option and the change you would make as another. When the director chooses, make the tasks in the
-starter list.
+One game is one game. Never offer another game, or another version of the whole game.
 
 ## Tasks
 

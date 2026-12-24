@@ -103,7 +103,7 @@ async fn connection(stream: Stream, token: String, run: Arc<Run>) {
 async fn answer(body: CommandBody, run: &Arc<Run>) -> ReplyResult {
     match body {
         CommandBody::JgTools => ReplyResult::Ok(ReplyBody::Tools {
-            tools: tools::list(run.role),
+            tools: tools::list(run.role, run.project.draft),
         }),
         CommandBody::JgCall { tool, args } => {
             let run = Arc::clone(run);

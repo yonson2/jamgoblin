@@ -1,6 +1,5 @@
 //! View inputs for the M2 handoff. Bind callbacks to the current project on each render.
 //! An absent callback disables submission. Run and request state always comes from the model.
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{App, Entity};
@@ -18,7 +17,6 @@ pub type Submit<T> = Rc<dyn Fn(T, &mut App)>;
 
 #[derive(Default)]
 pub struct Controls {
-    pub create: Option<Submit<(String, PathBuf)>>,
     pub send: Option<Submit<String>>,
     pub decide: Option<Submit<(DecisionId, String)>>,
     pub answer: Option<Submit<(RunId, String, AskAnswer)>>,

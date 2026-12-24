@@ -1,6 +1,5 @@
 //! Connects the view controls to the model's actions.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::{App, Entity};
@@ -13,10 +12,6 @@ use crate::views::director::{Controls, Submit, WebBuild};
 
 pub fn controls(state: &Entity<AppState>, cx: &App) -> Controls {
     let app = state.read(cx);
-    let create_state = state.clone();
-    let create: Submit<(String, PathBuf)> = Rc::new(move |(title, parent), cx| {
-        create_state.update(cx, |state, cx| state.create_project(title, parent, cx));
-    });
     let play_state = state.clone();
     let play: Submit<()> = Rc::new(move |(), cx| play_state.update(cx, AppState::play));
     let send_state = state.clone();
@@ -42,7 +37,6 @@ pub fn controls(state: &Entity<AppState>, cx: &App) -> Controls {
         .as_ref()
         .and_then(|project| project.read(cx).web_build.clone());
     Controls {
-        create: (!app.creating).then_some(create),
         play: Some(play),
         send: (connected && !app.tools.none_found()).then_some(send),
         decide: connected.then_some(decide),

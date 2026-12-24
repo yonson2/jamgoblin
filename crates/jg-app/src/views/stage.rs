@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Bounds, Context, Corners, Div, Entity, FocusHandle, FontWeight, Image, ImageFormat,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ImageSource, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, ParentElement as _, Pixels, Point, Render, RenderImage, Rgba, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window,
     canvas, div, px, relative, rgb,
@@ -25,8 +25,9 @@ use crate::models::project::{ProjectModel, short_title};
 use crate::models::stage::{Problem, STEPS, StageModel, Status};
 use crate::models::{AppState, Connection};
 use crate::theme::{CREAM, INK, Look};
+use crate::views::first_minutes;
 use crate::views::kit::{
-    Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, tag, title,
+    Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, game_look, tag, title,
 };
 use crate::words;
 
@@ -143,6 +144,7 @@ impl StageView {
             }
             state.ask_play(cx)
         });
+        self.state.update(cx, |state, cx| state.played(cx));
         cx.spawn(async move |this, cx| {
             if let Err(reason) = answer.await {
                 let _ = this.update(cx, |view, cx| {
@@ -217,7 +219,8 @@ impl StageView {
         });
     }
 
-    fn phone(&self, name: String, cx: &mut Context<Self>) -> Div {
+    /// `first` is the place of a game that has no version yet, so there is nothing to play.
+    fn phone(&self, name: String, first: Option<ImageSource>, cx: &mut Context<Self>) -> Div {
         let model = self.model.read(cx);
         let (width, height) = model.size();
         let shown = f32::from(self.screen.get().size.width);
@@ -225,6 +228,8 @@ impl StageView {
         let corners = Corners::all(px(radius));
         let status = model.status();
         let live = matches!(status, Status::Starting | Status::Playing | Status::Paused);
+        let can_play = first.is_none();
+        let preview = self.preview.clone().map(ImageSource::from).or(first);
         let screen = div()
             .id(ids::STAGE)
             .role(Role::Image)
@@ -236,9 +241,9 @@ impl StageView {
             .rounded(px(radius))
             .bg(INK)
             .child(measure(&self.screen))
-            .map(|screen| match (model.picture(), &self.preview) {
+            .map(|screen| match (model.picture(), preview) {
                 (Some(picture), _) => screen.child(framed(picture.clone().into(), corners)),
-                (None, Some(preview)) => screen.child(framed(preview.clone().into(), corners)),
+                (None, Some(preview)) => screen.child(framed(preview, corners)),
                 (None, None) => screen,
             })
             .when(live, |screen| {
@@ -256,7 +261,7 @@ impl StageView {
                         )
                     })
             })
-            .when(!live, |screen| {
+            .when(!live && can_play, |screen| {
                 screen.child(
                     div()
                         .absolute()
@@ -683,6 +688,25 @@ impl Render for StageView {
             Task::ready(())
         };
 
+        if project.is_first()
+            && let Some(game) = project.card()
+        {
+            let (_, place) = game_look(&game.name, &game.colours);
+            let row = first_minutes::coming(project, ms, &look);
+            let project = self.state.read(cx).project.clone();
+            let phone = self.phone(name, Some(place), cx);
+            let around = project.map(|project| {
+                let project = project.read(cx);
+                first_minutes::stage(phone, project, &self.state, work, ms, &look, cx)
+            });
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .children(around)
+                .child(row);
+        }
         let message = self.message(line, ms, &look, cx);
         let goblin = work.filter(|_| message.is_none()).map(|(who, what)| {
             div()
@@ -722,7 +746,7 @@ impl Render for StageView {
                     } else {
                         div().flex_1()
                     })
-                    .child(self.phone(name, cx))
+                    .child(self.phone(name, None, cx))
                     .child(div().relative().flex_1().min_w_0().children(goblin))
                     .children(message),
             )

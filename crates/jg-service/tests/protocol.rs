@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::tokio::Stream;
 use interprocess::local_socket::tokio::prelude::*;
 use interprocess::local_socket::{GenericFilePath, Name};
+use jg_domain::card::{CardLine, GAME_CARD};
 use jg_domain::common::{ContentHash, ProjectId, RelPath};
 use jg_domain::event::{Event, parse_line};
 use jg_domain::project::Target;
@@ -290,6 +291,47 @@ impl Client {
             Some(PushEvent::Snapshot { snapshot, .. }) => *snapshot,
             other => panic!("expected a snapshot first, got {other:?}"),
         }
+    }
+}
+
+fn created(reply: ReplyResult) -> (ProjectId, PathBuf) {
+    match reply {
+        ReplyResult::Ok(ReplyBody::Created { project, path }) => (project, path),
+        other => panic!("nothing was made: {other:?}"),
+    }
+}
+
+impl Client {
+    /// A draft with a card, when the producer has ended its turn. The fake CLI writes no card.
+    async fn idea(&mut self, idea: &str) -> (ProjectId, PathBuf) {
+        let idea = idea.to_owned();
+        let (draft, path) = created(self.command(CommandBody::StartIdea { idea }).await);
+        let card = "name = \"Moss Knight\"\nyou_are = \"A knight\"\nyou_do = \"Tap to jump\"\n\
+                    you_win = \"The top\"\nit_feels = \"Calm\"\nyou_play_it = \"On a phone\"\n";
+        std::fs::write(path.join(GAME_CARD), card).unwrap();
+        let started = Instant::now();
+        while is_rejected(&self.change_card(&draft).await) {
+            assert!(started.elapsed() < WAIT, "the producer does not end");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        (draft, path)
+    }
+
+    async fn change_card(&mut self, draft: &ProjectId) -> ReplyResult {
+        let change = CommandBody::ChangeCard {
+            project: draft.clone(),
+            line: CardLine::YouDo,
+            text: "Tap to hop".to_owned(),
+        };
+        self.command(change).await
+    }
+
+    async fn make_game(&mut self, draft: &ProjectId, parent: &Path) -> (ProjectId, PathBuf) {
+        let make = CommandBody::MakeGame {
+            draft: draft.clone(),
+            parent: parent.to_path_buf(),
+        };
+        created(self.command(make).await)
     }
 }
 
@@ -983,19 +1025,36 @@ async fn a_new_game_is_made_and_opened() {
     let service = start().await;
     let mut client = Client::ready(&service).await;
     let parent = tempfile::tempdir().unwrap();
-    let create = |title: &str| CommandBody::CreateProject {
-        parent: parent.path().to_path_buf(),
-        title: title.to_owned(),
+    let games = parent.path().join("Jam Goblin");
+    let idea = |idea: &str| CommandBody::StartIdea {
+        idea: idea.to_owned(),
     };
-    let ReplyResult::Ok(ReplyBody::Created { project, path }) =
-        client.command(create("Moss Knight")).await
-    else {
-        panic!("no new game");
-    };
-    assert_eq!(path, parent.path().join("moss-knight"));
-    assert!(path.join("game/src/main.rs").is_file());
+    assert!(is_rejected(&client.command(idea("  ")).await));
+    // An idea that the director leaves makes no game, and goes with the next one.
+    let (_, left) = client.idea("A tower").await;
+    let (draft, draft_path) = client.idea("A knight made of moss").await;
+    assert!(!left.exists());
+    assert!(!games.exists());
 
-    let reply = client.command(create("Moss Knight")).await;
+    let (project, path) = client.make_game(&draft, &games).await;
+    assert_eq!(path, games.join("moss-knight"));
+    assert!(path.join("game/src/main.rs").is_file());
+    assert!(!draft_path.exists());
+    let snapshot = client.subscribe(&project).await;
+    assert_eq!(snapshot.checks, []);
+    assert_eq!(snapshot.card.unwrap().ok().unwrap().you_do, "Tap to hop");
+    let glance = CommandBody::Glance { path };
+    let ReplyResult::Ok(ReplyBody::Glance(glance)) = client.command(glance).await else {
+        panic!("no glance");
+    };
+    assert_eq!((glance.title.as_str(), glance.versions), ("Moss Knight", 0));
+
+    let (draft, _) = client.idea("The same knight").await;
+    let make = CommandBody::MakeGame {
+        draft,
+        parent: games,
+    };
+    let reply = client.command(make).await;
     assert!(
         matches!(&reply, ReplyResult::Rejected { reason } if reason.contains("already exists")),
         "{reply:?}"
@@ -1272,14 +1331,15 @@ async fn a_new_game_builds_with_a_real_toolchain() {
         }
     }
 
-    let create = CommandBody::CreateProject {
-        parent: games,
-        title: "Moss Knight".to_owned(),
-    };
-    let ReplyResult::Ok(ReplyBody::Created { project, .. }) = client.command(create).await else {
-        panic!("no new game");
-    };
+    let (draft, _) = client.idea("A knight made of moss").await;
+    let (project, _) = client.make_game(&draft, &games).await;
     client.subscribe(&project).await;
+    let export = CommandBody::Export {
+        project,
+        target: Target::Web,
+    };
+    let reply = client.command(export).await;
+    assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
     let started = Instant::now();
     let folder = loop {
         if let PushEvent::WebBuild { build, .. } = client.slow_push().await {

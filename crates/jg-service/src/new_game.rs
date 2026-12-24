@@ -1,4 +1,5 @@
-//! "Make a new game": the template, the project files and the first commit.
+//! A draft is an idea and its card. "Make it" gives a game: the template, the project files and the
+//! first commit.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,27 +9,35 @@ use jg_domain::SCHEMA_VERSION;
 use jg_domain::asset::{
     AssetEntry, Commercial, RightsRecord, StampedBy, TEMPLATE_PLAN, write_rights,
 };
-use jg_domain::common::DateTime;
+use jg_domain::card::{GAME_CARD, GameCard, write_card};
+use jg_domain::common::{DateTime, RelPath};
 use jg_domain::project::{Engine, ProjectConfig, Target};
 use jg_engine_bevy::{BEVY_VERSION, app_id, scaffold};
 use time::OffsetDateTime;
 
 use crate::git::{self, Repo};
+use crate::tokens;
 
 /// The version in `templates/process/pack.toml`.
 const PACK_VERSION: &str = "0.1.0";
-const THE_GAME: &str = include_str!("../../../templates/process/starter/0001-the-game.md");
+/// The talk with the producer.
+const CHAT: &str = ".jamgoblin/chat";
 
-/// Makes the game in a new folder inside `parent`. Returns the folder.
-pub fn create(parent: &Path, title: &str) -> Result<PathBuf> {
-    let title = title.trim();
-    if title.is_empty() {
-        bail!("the game needs a title");
-    }
-    if !parent.is_absolute() || !parent.is_dir() {
+/// Makes a draft in a new folder inside `drafts`. Returns the folder.
+pub fn draft(drafts: &Path) -> Result<PathBuf> {
+    let root = drafts.join(&tokens::random()?[..12]);
+    fs::create_dir_all(&root)?;
+    jg_store::write_config(&root, &config("New game", OffsetDateTime::now_utc()))?;
+    Ok(root)
+}
+
+/// Makes the game in a new folder inside `parent`, with the talk of its draft. Returns the folder.
+pub fn create(parent: &Path, card: &GameCard, draft: Option<&Path>) -> Result<PathBuf> {
+    if !parent.is_absolute() {
         bail!("{} is not a folder", parent.display());
     }
-    let root = parent.join(slug(title));
+    fs::create_dir_all(parent).with_context(|| format!("cannot make {}", parent.display()))?;
+    let root = parent.join(slug(&card.name));
     fs::create_dir(&root).map_err(|error| match error.kind() {
         std::io::ErrorKind::AlreadyExists => {
             anyhow::anyhow!("{} already exists", root.display())
@@ -36,17 +45,15 @@ pub fn create(parent: &Path, title: &str) -> Result<PathBuf> {
         _ => anyhow::Error::new(error).context(format!("cannot make {}", root.display())),
     })?;
     // The folder is new, so a failure leaves nothing of the director's to lose.
-    if let Err(error) = fill(&root, title) {
+    if let Err(error) = fill(&root, card, draft) {
         let _ = fs::remove_dir_all(&root);
         return Err(error);
     }
     Ok(root)
 }
 
-fn fill(root: &Path, title: &str) -> Result<()> {
-    scaffold(root, title, &app_id(title))?;
-    let now = OffsetDateTime::now_utc();
-    let config = ProjectConfig {
+fn config(title: &str, now: DateTime) -> ProjectConfig {
+    ProjectConfig {
         schema_version: SCHEMA_VERSION,
         process_pack_version: PACK_VERSION.to_owned(),
         engine: Engine::Bevy,
@@ -55,11 +62,24 @@ fn fill(root: &Path, title: &str) -> Result<()> {
         title: title.to_owned(),
         created: now.date(),
         artwork: None,
-    };
-    jg_store::write_config(root, &config)?;
-    let decisions = root.join(".jamgoblin/decisions");
-    fs::create_dir_all(&decisions)?;
-    fs::write(decisions.join("0001-the-game.md"), THE_GAME)?;
+    }
+}
+
+fn fill(root: &Path, card: &GameCard, draft: Option<&Path>) -> Result<()> {
+    let title = &card.name;
+    scaffold(root, title, &app_id(title))?;
+    let now = OffsetDateTime::now_utc();
+    jg_store::write_config(root, &config(title, now))?;
+    jg_store::write_file(root, &RelPath::new(GAME_CARD), &write_card(card))?;
+    if let Some(talk) = draft.map(|draft| draft.join(CHAT))
+        && talk.is_dir()
+    {
+        fs::create_dir_all(root.join(CHAT))?;
+        for day in fs::read_dir(talk)? {
+            let day = day?;
+            fs::copy(day.path(), root.join(CHAT).join(day.file_name()))?;
+        }
+    }
     let rights = root.join(".jamgoblin/rights");
     fs::create_dir_all(&rights)?;
     for asset in jg_store::load_project(root)?.assets {
@@ -118,11 +138,43 @@ pub fn slug(title: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use jg_domain::asset::Badge;
-    use jg_domain::decision::DecisionStatus;
+    use jg_domain::common::DecisionId;
+    use jg_domain::decision::{Decision, DecisionKind, write_decision};
 
     use super::*;
+
+    pub fn card(name: &str) -> GameCard {
+        GameCard {
+            name: name.to_owned(),
+            you_are: "A knight made of moss".to_owned(),
+            you_do: "Tap to jump".to_owned(),
+            you_win: "You reach the top of the tower".to_owned(),
+            it_feels: "Calm and green".to_owned(),
+            you_play_it: "On a phone, with one finger".to_owned(),
+            colours: Vec::new(),
+        }
+    }
+
+    /// Moss Knight, with decision 0001 open.
+    pub fn moss_knight(parent: &Path) -> PathBuf {
+        let root = create(parent, &card("Moss Knight"), None).unwrap();
+        let decision = write_decision(&Decision {
+            id: DecisionId(1),
+            title: "The tower".to_owned(),
+            kind: DecisionKind::Taste,
+            options: Vec::new(),
+            recommendation: None,
+            decided_at: None,
+            choice: None,
+            body: "## Context\n\nHow high is it?\n".to_owned(),
+        });
+        let path = RelPath::new(".jamgoblin/decisions/0001-the-tower.md");
+        jg_store::write_file(&root, &path, &decision).unwrap();
+        Repo::open(&root).unwrap().commit_records("Ask").unwrap();
+        root
+    }
 
     #[test]
     fn folder_names_work_on_every_system() {
@@ -135,14 +187,20 @@ mod tests {
     #[test]
     fn a_new_game_loads_with_no_failed_check() {
         let home = tempfile::tempdir().unwrap();
-        let root = create(home.path(), " Moss Knight ").unwrap();
-        assert_eq!(root, home.path().join("moss-knight"));
+        let draft = draft(&home.path().join("drafts")).unwrap();
+        let day = Path::new(CHAT).join("2026-12-24.jsonl");
+        fs::create_dir_all(draft.join(CHAT)).unwrap();
+        fs::write(draft.join(&day), "").unwrap();
+        let games = home.path().join("games");
+        let create = |parent: &Path, name| create(parent, &card(name), Some(&draft));
+        let root = create(&games, "Moss Knight").unwrap();
+        assert_eq!(root, games.join("moss-knight"));
+        assert!(root.join(day).is_file());
         let snapshot = jg_store::load_project(&root).unwrap();
         assert_eq!(snapshot.checks, []);
         assert_eq!(snapshot.config.ok().unwrap().title, "Moss Knight");
-        let question = snapshot.decisions[0].ok().unwrap();
-        assert_eq!(question.status(), DecisionStatus::Waiting);
-        assert_eq!(question.options.len(), 0);
+        let written = snapshot.card.unwrap();
+        assert_eq!(written.ok(), Some(&card("Moss Knight")));
         assert!(snapshot.assets.len() > 10);
         for asset in &snapshot.assets {
             let expected = if asset.media.extension() == Some("otf") {
@@ -158,10 +216,9 @@ mod tests {
         assert!(repo.main_commit().is_ok());
         assert_eq!(repo.main().checkpoint("nothing").unwrap(), None);
 
-        let error = create(home.path(), "Moss knight").unwrap_err().to_string();
+        let error = create(&games, "Moss knight").unwrap_err().to_string();
         assert!(error.contains("already exists"), "{error}");
         assert!(root.join("jamgoblin.toml").is_file());
-        assert!(create(home.path(), "  ").is_err());
         assert!(create(Path::new("relative"), "A").is_err());
     }
 

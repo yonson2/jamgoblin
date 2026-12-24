@@ -15,6 +15,13 @@ code = "Writes the game in Rust and Bevy, with its tests and checks."
 qa = "Plays and reads the work of the other departments, and reports problems."
 
 # The `jg` tools of each role. The service refuses any other call.
+
+# The producer, while the game is only an idea.
+[roles.idea]
+instructions = "roles/idea.md"
+rules = []
+tools = ["describe_game"]
+
 [roles.producer]
 instructions = "roles/producer.md"
 rules = ["rules/work.md", "rules/director.md"]

@@ -338,7 +338,7 @@ mod tests {
     /// A new game with a worker on its first task.
     fn rig() -> Rig {
         let home = tempfile::tempdir().unwrap();
-        let root = crate::new_game::create(home.path(), "Moss Knight").unwrap();
+        let root = crate::new_game::tests::moss_knight(home.path());
         let folder = home.path().join("work");
         let repo = Repo::open(&root).unwrap();
         let work = repo.work_folder(&folder).unwrap();
@@ -405,7 +405,7 @@ mod tests {
         rig.write("game/src/new.rs", "// new\n");
         rig.write("jamgoblin.toml", "broken");
         rig.write(".jamgoblin/tasks/0009-mine.md", "mine");
-        fs::remove_file(rig.folder.join(".jamgoblin/decisions/0001-the-game.md")).unwrap();
+        fs::remove_file(rig.folder.join(".jamgoblin/decisions/0001-the-tower.md")).unwrap();
         let ready = rig.prepare(&[]);
         assert_eq!(ready, rig.ready(true));
         let changes = rig.repo.changes(TASK).unwrap();

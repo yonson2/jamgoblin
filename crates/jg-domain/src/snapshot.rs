@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::asset::AssetEntry;
+use crate::card::GameCard;
 use crate::check::CheckFailure;
 use crate::common::{
     ContentHash, Cost, Date, DateTime, DecisionId, Entry, ProjectData, RelPath, RunId, TaskId,
@@ -19,6 +20,8 @@ pub const GAME_PREVIEW: &str = ".jamgoblin/preview.png";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSnapshot {
     pub config: Entry<ProjectConfig>,
+    /// A game from before the card has none.
+    pub card: Option<Entry<GameCard>>,
     pub tasks: Vec<Entry<Task>>,
     pub decisions: Vec<Entry<Decision>>,
     pub reviews: Vec<Entry<Review>>,

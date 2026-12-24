@@ -82,6 +82,10 @@ pub fn run(config: AppConfig) {
             let state = cx.new(|cx| {
                 let mut state = AppState::new(clock, settings, source)
                     .with_client(client, folders.config.clone());
+                if config.open.is_none() && open.is_some() {
+                    // The last game opens behind the shelf, so its work goes on.
+                    state.show(views::Screen::Shelf, cx);
+                }
                 match open {
                     Some(path) => state.open(path, cx),
                     None => state.first_run = true,

@@ -29,6 +29,8 @@ use jg_protocol::toolchain::{
 };
 use time::UtcOffset;
 
+mod common;
+
 const PINNED_MS: u64 = 60_000;
 
 fn fixture(name: &str) -> PathBuf {
@@ -1065,54 +1067,160 @@ fn chat_keeps_a_draft_and_sends_once(cx: &mut TestAppContext) {
     assert_eq!(*sent.borrow(), ["Add a moon", "Start at dusk"]);
 }
 
-#[gpui_kit::test]
-fn game_setup_requires_a_title_and_absolute_parent(cx: &mut TestAppContext) {
+/// A window with two games on the shelf, on `screen`. A project is the idea that waits.
+fn open_shelf(
+    cx: &mut TestAppContext,
+    screen: Screen,
+    idea: Option<ProjectModel>,
+) -> (AnyWindowHandle, Entity<AppState>) {
     let (_, state) = open_first_run(cx);
-    runtime_status(cx, &state, "codex", Some("1.0"));
-    let games = Rc::new(std::cell::RefCell::new(Vec::new()));
-    let record = games.clone();
-    let window = bound_window(
-        cx,
-        &state,
-        Rc::new(move |_, _| {
-            let record = record.clone();
-            Controls {
-                create: Some(Rc::new(move |game, _| record.borrow_mut().push(game))),
-                ..Controls::default()
+    cx.update(|cx| {
+        state.update(cx, |state, cx| {
+            let (shelf, recent) = common::shelf();
+            state.first_run = false;
+            state.shelf = shelf;
+            state.settings.recent = recent;
+            if let Some(idea) = idea {
+                state.path = Some("/drafts/one".into());
+                state.settings.draft.clone_from(&state.path);
+                state.set_project(idea, cx);
             }
-        }),
-    );
-    let parent = fixture("new-project");
+            state.show(screen, cx);
+        });
+    });
+    (root_window(cx, &state), state)
+}
+
+#[gpui_kit::test]
+fn the_shelf_has_a_jar_for_each_game(cx: &mut TestAppContext) {
+    let (window, state) = open_shelf(cx, Screen::Shelf, None);
     cx.update_window(window, |_, w, cx| {
+        let jar = |index| w.find(SharedString::from(ids::jar(index)));
+        assert_eq!(jar(0).label(), Some("Moss Knight. The goblins work on it"));
+        assert_eq!(jar(1).label(), Some("Comet Post. New version ready"));
+        assert_eq!(w.find(ids::PLAY_NEWEST).label(), Some("Play Comet Post"));
+        w.click(ids::TO_SETTINGS, cx);
+        w.render_frame(cx);
+        // Settings with no game open has a way back.
+        w.click(ids::TO_SHELF, cx);
+        w.render_frame(cx);
+        w.click(ids::NEW_JAR, cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::NewGame);
+}
+
+#[gpui_kit::test]
+fn a_new_game_needs_only_an_idea(cx: &mut TestAppContext) {
+    let (window, state) = open_first_run(cx);
+    runtime_status(cx, &state, "codex", Some("1.0"));
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
         w.click(ids::MAKE_NEW_GAME, cx);
         w.render_frame(cx);
-        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
-        w.click(ids::GAME_TITLE, cx);
-        w.input("  Moss Knight  ", cx);
+        assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
+        w.click(ids::IDEA, cx);
+        w.input("A moss knight climbs a tower", cx);
         w.render_frame(cx);
-        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
-        w.click(ids::GAME_FOLDER, cx);
-        w.input("relative", cx);
+        assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), None);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::NewGame);
+    for runtime in ["claude-code", "codex"] {
+        runtime_status(cx, &state, runtime, None);
+    }
+    cx.update_window(window, |_, w, cx| {
         w.render_frame(cx);
-        assert_eq!(w.find(ids::CREATE_GAME).disabled(), Some(true));
+        assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_question_of_pec_shows_with_no_card(cx: &mut TestAppContext) {
+    let said = [("director", common::IDEA), ("agent", "Do you steer it?")];
+    let idea = common::with_chat(project("new-project"), &said);
+    let (window, _) = open_shelf(cx, Screen::NewGame, Some(idea));
+    cx.update_window(window, |_, w, _| {
+        assert_eq!(w.find(ids::PEC_WORKS).label(), Some("Do you steer it?"));
+        assert!(w.try_find(ids::CARD).is_none() && w.try_find(ids::MAKE_IT).is_none());
+        w.find(ids::FIX);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_director_changes_the_card_and_the_folder(cx: &mut TestAppContext) {
+    let idea = common::with_chat(project("new-project"), &[("director", common::IDEA)]);
+    let idea = common::with_card(idea);
+    let (window, state) = open_shelf(cx, Screen::NewGame, Some(idea));
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(w.find(ids::CARD).label(), Some("Comet Post"));
+        assert_eq!(w.find(ids::MAKE_IT).disabled(), None);
+        w.click("change-you_win", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::MAKE_IT).disabled(), Some(true));
+        w.click(ids::LINE_DONE, cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::MAKE_IT).disabled(), None);
         w.click(ids::CHOOSE_FOLDER, cx);
     })
     .unwrap();
+    let folder = fixture("new-project");
     cx.simulate_path_prompt_response(|options| {
         assert!(options.directories && !options.files && !options.multiple);
-        Some(vec![parent.clone()])
+        Some(vec![folder.clone()])
     });
     cx.run_until_parked();
+    let chosen = cx.update(|cx| state.read(cx).settings.games_folder());
+    assert_eq!(chosen, folder);
     cx.update_window(window, |_, w, cx| {
         w.render_frame(cx);
-        w.click(ids::BACK_TO_SETUP, cx);
+        w.click(ids::START_AGAIN, cx);
         w.render_frame(cx);
-        w.click(ids::MAKE_NEW_GAME, cx);
-        w.render_frame(cx);
-        w.click(ids::CREATE_GAME, cx);
+        assert!(w.try_find(ids::CARD).is_none());
+        w.find(ids::IDEA);
     })
     .unwrap();
-    assert_eq!(*games.borrow(), [("Moss Knight".into(), parent)]);
+}
+
+#[gpui_kit::test]
+fn the_first_minutes_show_what_comes(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    cx.update(|cx| {
+        state.update(cx, |state, cx| {
+            state.set_project(common::with_card(project("studio-busy")), cx);
+        });
+    });
+    show(cx, window, &state, Screen::Play);
+    cx.update_window(window, |_, w, _| {
+        assert!(w.try_find(ids::STAGE_START).is_none(), "nothing to play");
+        assert!(w.try_find(ids::GET_TOOLS).is_none());
+        let coming = w.find(SharedString::from(ids::coming(1)));
+        assert_eq!(coming.label(), Some("Knight sprite"));
+    })
+    .unwrap();
+    let missing = ToolchainStatus {
+        parts: vec![PartStatus {
+            part: Part::Rust,
+            state: PartState::Missing,
+            version: None,
+            detail: None,
+        }],
+        ..ToolchainStatus::default()
+    };
+    cx.update(|cx| {
+        state.update(cx, |state, cx| {
+            state.toolchain.status = Some(missing);
+            cx.notify();
+        });
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click(ids::GET_TOOLS, cx);
+    })
+    .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Settings);
 }
 
 #[gpui_kit::test]
@@ -1367,9 +1475,9 @@ fn play_fills_the_window_and_the_notes_answer(cx: &mut TestAppContext) {
     })
     .unwrap();
     assert_eq!(*sent.borrow(), ["r-cod a1 AllowOnce", "Add a moon"]);
-    cx.update_window(window, |_, w, cx| w.click("play-studio", cx))
+    cx.update_window(window, |_, w, cx| w.click(ids::TO_SHELF, cx))
         .unwrap();
-    assert_eq!(screen(cx, &state), Screen::Studio);
+    assert_eq!(screen(cx, &state), Screen::Shelf);
 }
 
 #[gpui_kit::test]

@@ -31,7 +31,7 @@ pub struct Nav {
 
 fn icon(screen: Screen) -> IconName {
     match screen {
-        Screen::Play => IconName::Play,
+        Screen::Play | Screen::Shelf | Screen::NewGame => IconName::Play,
         Screen::Studio | Screen::Department(_) => IconName::House,
         Screen::Chat => IconName::MessageSquare,
         Screen::NeedsYou => IconName::Inbox,

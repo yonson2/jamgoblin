@@ -38,6 +38,7 @@ fn snapshot() -> ProjectSnapshot {
             parsed: jg_domain::project::parse_project_config(&config_path, &config_text),
             path: config_path,
         },
+        card: None,
         tasks: vec![
             Entry {
                 parsed: parse_task(&task_path, &task_text),
@@ -132,9 +133,9 @@ async fn every_client_message_round_trips() {
         },
         ClientMessage::Command {
             id: 9,
-            body: CommandBody::CreateProject {
+            body: CommandBody::MakeGame {
+                draft: p.clone(),
                 parent: PathBuf::from("/games"),
-                title: "Moss Knight".into(),
             },
         },
         ClientMessage::Command {

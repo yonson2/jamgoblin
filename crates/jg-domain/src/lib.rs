@@ -4,6 +4,7 @@
 pub mod common;
 
 pub mod asset;
+pub mod card;
 pub mod check;
 pub mod decision;
 pub mod event;

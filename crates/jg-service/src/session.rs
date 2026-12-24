@@ -161,18 +161,20 @@ impl Session {
                 }
                 reply
             }
-            CommandBody::CreateProject { parent, title } => {
-                let reply = self.service.projects.create(parent, title).await;
-                if let ReplyResult::Ok(ReplyBody::Created { project, .. }) = &reply
-                    && let Some(project) = self.service.projects.get(project)
-                {
-                    project.work.allow();
-                    scheduler::start(&self.service, &project);
-                    // With no toolchain yet, the director starts the build later.
-                    let _ = builds::start_web_build(&self.service, &project);
-                }
-                reply
-            }
+            CommandBody::StartIdea { idea } => producer::start_idea(&self.service, &idea).await,
+            CommandBody::ChangeCard {
+                project,
+                line,
+                text,
+            } => match self.project(&project) {
+                Ok(draft) => producer::change_card(&draft, line, text).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::MakeGame { draft, parent } => match self.project(&draft) {
+                Ok(draft) => producer::make_game(&self.service, &draft, parent).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::Glance { path } => self.service.projects.glance(path).await,
             CommandBody::Export { project, target } => match self.project(&project) {
                 Ok(loaded) if target == Target::Web => {
                     builds::start_web_build(&self.service, &loaded)

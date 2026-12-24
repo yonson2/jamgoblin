@@ -437,8 +437,8 @@ fn check_screen(path: &str) -> Option<(&'static str, Screen)> {
 pub fn ask_words(kind: AskKind) -> (&'static str, &'static str) {
     match kind {
         AskKind::WriteAccess => (words::WRITE_ACCESS, words::ACCESS_SCOPE),
-        AskKind::NewDependencies => (words::NEW_DEPENDENCIES, words::MERGE_SCOPE),
-        AskKind::DeletedFiles => (words::DELETED_FILES, words::MERGE_SCOPE),
+        AskKind::NewDependencies => (words::NEW_DEPENDENCIES, words::CHANGE_SCOPE),
+        AskKind::DeletedFiles => (words::DELETED_FILES, words::CHANGE_SCOPE),
     }
 }
 

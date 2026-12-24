@@ -8,7 +8,8 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use jg_domain::common::{DecisionId, Entry, ItemRef};
+use jg_domain::card::{CardLine, GAME_CARD, write_card};
+use jg_domain::common::{DecisionId, Entry, ItemRef, RelPath};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
@@ -22,7 +23,7 @@ use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, agents, runs, worker};
+use crate::{Service, agents, runs, scheduler, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -31,8 +32,15 @@ const INSTRUCTIONS: &[&str] = &[
     include_str!("../../../templates/process/rules/director.md"),
     include_str!("../../../templates/process/starter/first-tasks.md"),
 ];
+/// The same, while the game is only an idea.
+const IDEA: &str = include_str!("../../../templates/process/roles/idea.md");
+/// Why the card cannot change now.
+const WORKS: &str = "Pec still works on the card";
+/// What the director says with the button.
+const MAKE_IT: &str = "Make it";
 /// The role of the director's messages in a chat log.
 const DIRECTOR: &str = "director";
+const NO_AGENT: &str = "Jam Goblin needs an agent tool first, in Settings";
 const BRIEF_MESSAGES: usize = 20;
 const BRIEF_RUNS: usize = 10;
 
@@ -54,6 +62,88 @@ fn director_says(text: &str) -> String {
     format!("# The director says\n\n{text}\n")
 }
 
+pub fn is_working(project: &LoadedProject) -> bool {
+    lock(project).running
+}
+
+/// Makes a draft of the idea, and gives it to the producer.
+pub async fn start_idea(service: &Arc<Service>, idea: &str) -> ReplyResult {
+    if idea.trim().is_empty() {
+        return rejected("the idea is empty");
+    }
+    if !has_agent(service) {
+        return rejected(NO_AGENT);
+    }
+    let made = service.projects.draft().await;
+    let project = match &made {
+        ReplyResult::Ok(ReplyBody::Created { project, .. }) => service.projects.get(project),
+        _ => None,
+    };
+    match project.map(|project| send_chat(service, &project, idea)) {
+        None | Some(ReplyResult::Ok(_)) => made,
+        Some(refused) => refused,
+    }
+}
+
+/// The director writes one line of the card.
+pub async fn change_card(
+    project: &Arc<LoadedProject>,
+    line: CardLine,
+    text: String,
+) -> ReplyResult {
+    if !project.draft {
+        return rejected("this game is made already");
+    }
+    if is_working(project) {
+        return rejected(WORKS);
+    }
+    let project = Arc::clone(project);
+    let written = tokio::task::spawn_blocking(move || {
+        project.write_item(|snapshot| {
+            let card = snapshot.card.as_ref().and_then(Entry::ok);
+            let mut card = card.ok_or("there is no card yet")?.clone();
+            *card.line_mut(line) = text;
+            let card = card.tidy()?;
+            Ok((RelPath::new(GAME_CARD), write_card(&card), String::new()))
+        })
+    });
+    match written.await {
+        Ok(Ok(_)) => ReplyResult::Ok(ReplyBody::Done),
+        Ok(Err(reason)) => rejected(reason),
+        Err(error) => ReplyResult::Error {
+            message: error.to_string(),
+        },
+    }
+}
+
+/// The director agrees to the card. The producer then plans the first version.
+pub async fn make_game(
+    service: &Arc<Service>,
+    draft: &Arc<LoadedProject>,
+    parent: PathBuf,
+) -> ReplyResult {
+    if !draft.draft {
+        return rejected("this game is made already");
+    }
+    if is_working(draft) {
+        return rejected(WORKS);
+    }
+    let made = service.projects.create(draft, parent).await;
+    if let ReplyResult::Ok(ReplyBody::Created { project, .. }) = &made
+        && let Some(project) = service.projects.get(project)
+    {
+        project.work.allow();
+        scheduler::start(service, &project);
+        // The game is made, also when the producer cannot answer now.
+        if has_agent(service)
+            && let Err(error) = say(service, &project, MAKE_IT)
+        {
+            tracing::warn!(?error, "the producer did not hear about a new game");
+        }
+    }
+    made
+}
+
 /// Records what the director says, and starts the producer's turn.
 pub fn send_chat(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) -> ReplyResult {
     let text = text.trim();
@@ -64,7 +154,7 @@ pub fn send_chat(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &st
         return rejected("the message is empty");
     }
     if !has_agent(service) {
-        return rejected("Jam Goblin needs an agent tool first, in Settings");
+        return rejected(NO_AGENT);
     }
     match say(service, project, text) {
         Ok(()) => ReplyResult::Ok(ReplyBody::Done),
@@ -359,7 +449,7 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
         },
     )?;
     let from = Arc::clone(project);
-    let brief = tokio::task::spawn_blocking(move || brief(&from.root)).await??;
+    let brief = tokio::task::spawn_blocking(move || brief(&from.root, from.draft)).await??;
     let mut denied = service.secret_paths.clone();
     denied.extend([".env", "game/.env"].map(|name| project.root.join(name)));
     let spec = SessionSpec {
@@ -368,7 +458,11 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
         role: Role::Producer,
         task: None,
         folder: project.root.clone(),
-        instructions: INSTRUCTIONS.join("\n"),
+        instructions: if project.draft {
+            IDEA.to_owned()
+        } else {
+            INSTRUCTIONS.join("\n")
+        },
         prompt: format!("{brief}\n{}", turn.said.join("\n")),
         model: None,
         effort: None,
@@ -440,15 +534,22 @@ pub fn shim() -> Result<PathBuf> {
 }
 
 /// What the producer must know before it answers (blocking).
-fn brief(root: &Path) -> Result<String> {
+fn brief(root: &Path, draft: bool) -> Result<String> {
     let snapshot = jg_store::load_project(root)?;
     let mut text = String::from("# The brief\n\n");
-    if let Some(config) = snapshot.config.ok() {
-        let _ = writeln!(text, "The game is \"{}\".\n", config.title);
+    text.push_str("## The card\n\n");
+    match snapshot.card.as_ref().and_then(Entry::ok) {
+        Some(card) => text.push_str(&write_card(card)),
+        None => text.push_str("None yet.\n"),
     }
-    write_decisions(&mut text, &snapshot);
-    write_tasks(&mut text, &snapshot);
-    write_runs(&mut text, &snapshot);
+    if !draft {
+        if let Some(config) = snapshot.config.ok() {
+            let _ = writeln!(text, "\nThe game is \"{}\".\n", config.title);
+        }
+        write_decisions(&mut text, &snapshot);
+        write_tasks(&mut text, &snapshot);
+        write_runs(&mut text, &snapshot);
+    }
     write_chat(&mut text, root, &snapshot)?;
     Ok(text)
 }
