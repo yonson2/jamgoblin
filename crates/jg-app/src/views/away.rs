@@ -16,7 +16,6 @@ use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
-use crate::views::Screen;
 use crate::views::kit::{
     Ink, InkButton, Pose, card, crew, crew_at_work, framed, game_look, icon, title,
 };
@@ -207,8 +206,7 @@ impl AwayView {
 
     /// What waits for the director's answer.
     fn waits(&self, look: &Look, cx: &Context<Self>) -> Option<Div> {
-        let text = self.state.read(cx).needs_you_text(cx)?;
-        let state = self.state.clone();
+        let text = self.state.read(cx).waits_text(cx)?;
         Some(
             card(look)
                 .flex_none()
@@ -240,16 +238,7 @@ impl AwayView {
                     InkButton::new(ids::SHOW_ME, words::SHOW_ME)
                         .icon(Ink::Eye)
                         .jam()
-                        .on_click(move |_, _, cx| {
-                            state.update(cx, |state, cx| {
-                                let to = if state.tools.none_found() {
-                                    Screen::Settings
-                                } else {
-                                    Screen::NeedsYou
-                                };
-                                state.show(to, cx);
-                            });
-                        }),
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(Choice::Notes))),
                 ),
         )
     }

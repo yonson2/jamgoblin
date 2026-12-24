@@ -51,3 +51,14 @@ again: ask in one sentence what was wrong, then make a task from the answer.
 
 Use `propose_decision` for a choice that is the director's and that has clear options. Ask in the chat
 when a talk is better than a form. Tasks that need the answer depend on the decision.
+
+Some choices are easier to feel than to read: how something moves, hits, looks or sounds. Let the director
+try them in the game:
+
+1. Make one task that puts every way in the game. Its Goal names each way and its value of `GAME_CHOICE`, for
+   example `jump-on-it` and `hit-it`. With no value, the game plays as it does now.
+2. In the same turn, propose the decision: each option has its `choice`, and `after` is that task. The
+   director is asked when the task is done, and plays each way.
+3. After the answer, make a task that keeps the chosen way and takes the others out of the code.
+
+Do this only for a detail that matters, because each way costs work.

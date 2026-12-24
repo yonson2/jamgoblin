@@ -67,7 +67,7 @@ fn each_fixture_matches_its_expect_file() {
         assert_eq!(blockers, want, "{name}");
         count += 1;
     }
-    assert_eq!(count, 9);
+    assert_eq!(count, 10);
 }
 
 #[test]

@@ -1,0 +1,8 @@
+name = "Three ways to drop a parcel"
+what = "Tap, slide, or let it drop alone."
+task = "0003"
+run = "r-ways"
+tree = "0000000000000000000000000000000000000004"
+before = 3
+state = "new"
+made = 2026-12-16T10:05:00Z

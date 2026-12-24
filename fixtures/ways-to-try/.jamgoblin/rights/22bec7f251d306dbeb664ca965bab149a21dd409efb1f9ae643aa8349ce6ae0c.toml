@@ -1,0 +1,8 @@
+path = "game/pictures/planet-red.png"
+content_hash = "22bec7f251d306dbeb664ca965bab149a21dd409efb1f9ae643aa8349ce6ae0c"
+sources = ["art-src/planet-red.png"]
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-14T09:00:00Z

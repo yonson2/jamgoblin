@@ -167,10 +167,12 @@ fn of_role(role: Role) -> Vec<Tool> {
                             "properties": {
                                 "label": text("A few words"),
                                 "description": text("What it means and what it costs"),
+                                "choice": text("The value of GAME_CHOICE that plays this option, for example \"jump-on-it\""),
                             },
                         },
                     },
                     "recommendation": text("The label of the option that you recommend"),
+                    "after": text("The number of the task that puts every choice in the game. The director is asked when it is done"),
                 }),
             ),
         ],
@@ -300,6 +302,7 @@ struct ProposeDecision {
     context: String,
     options: Vec<DecisionOption>,
     recommendation: Option<String>,
+    after: Option<TaskId>,
 }
 
 #[derive(Deserialize)]
@@ -473,6 +476,11 @@ impl Run {
             }
         }
         self.project.write_item(|snapshot| {
+            if let Some(after) = args.after
+                && find(&snapshot.tasks, |task| task.id == after).is_none()
+            {
+                return Err(format!("there is no task {after}"));
+            }
             let (id, path) = match args.decision {
                 None => {
                     let id = DecisionId(next_number(&snapshot.decisions));
@@ -494,6 +502,7 @@ impl Run {
                 kind: args.kind,
                 options: args.options,
                 recommendation: args.recommendation,
+                after: args.after,
                 decided_at: None,
                 choice: None,
                 body: format!("## Context\n\n{}", markdown(&args.context)),
@@ -626,6 +635,22 @@ pub fn set_status(project: &LoadedProject, id: TaskId, status: TaskStatus) -> Re
         .map(drop)
 }
 
+/// The director does not want a task that is not done. Returns its title.
+pub fn leave_out(project: &LoadedProject, id: TaskId) -> Result<String, String> {
+    project.write_item(|snapshot| {
+        let (path, task) = find(&snapshot.tasks, |task| task.id == id)
+            .ok_or_else(|| format!("there is no task {id}"))?;
+        if task.status == TaskStatus::Done {
+            return Err("this is done already".to_owned());
+        }
+        let mut task = task.clone();
+        task.status = TaskStatus::Done;
+        task.updated = today();
+        log(&mut task.body, "The director left it out.");
+        Ok((path.clone(), write_task(&task), task.title.clone()))
+    })
+}
+
 /// Makes an open decision from a worker's question. The task is open again, and waits for it.
 pub fn ask_question(
     project: &LoadedProject,
@@ -649,6 +674,7 @@ pub fn ask_question(
             kind: DecisionKind::Scope,
             options: Vec::new(),
             recommendation: None,
+            after: None,
             decided_at: None,
             choice: None,
             body: format!("## Context\n\nTask {task} asks:\n\n{}", markdown(question)),

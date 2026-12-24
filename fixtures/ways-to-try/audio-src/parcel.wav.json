@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat audio for audio-src/parcel.wav",
+  "created": "2026-12-14T09:00:00Z",
+  "content_hash": "325a7b80b6032a6f28cfabe2e4f915bf44c552827c699eb93c77137f72bee296"
+}

@@ -1,0 +1,9 @@
+name = "Planet pictures"
+what = "Each planet has its own colour."
+task = "0002"
+run = "r-plan"
+tree = "0000000000000000000000000000000000000003"
+before = 2
+state = "kept"
+made = 2026-12-14T09:20:00Z
+decided = 2026-12-16T09:59:00Z

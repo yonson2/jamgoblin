@@ -1,7 +1,8 @@
 //! Whole worker runs with a fake agent CLI and a fake toolchain: from a task to a new version of
 //! the game.
 
-use jg_domain::common::{RunId, TaskId};
+use jg_domain::asset::Badge;
+use jg_domain::common::{RelPath, RunId, TaskId};
 use jg_domain::event::{Outcome, Role, StateKind};
 use jg_domain::snapshot::{RunState, RunSummary};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
@@ -574,6 +575,74 @@ async fn runs_stop_and_go_on() {
     studio.client.done(resume.clone()).await;
     studio.until_done(1).await;
     assert!(is_rejected(&studio.client.command(resume).await));
+}
+
+#[tokio::test]
+async fn the_goblins_rest_until_the_director_wakes_them() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Wait");
+    let run = studio.until_state(1, RunState::Working).await.run;
+    studio.client.done(CommandBody::Rest { rests: true }).await;
+    let paused = studio.until_state(1, RunState::Paused).await;
+    assert_eq!(paused.outcome, Some(Outcome::Paused));
+    studio.add_task(2, "Other");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(studio.worker(2).is_none(), "no goblin works");
+    studio.client.done(CommandBody::Rest { rests: false }).await;
+    studio.until_done(1).await;
+    studio.until_done(2).await;
+    assert_eq!(studio.worker(1).unwrap().run, run);
+}
+
+#[tokio::test]
+async fn the_director_leaves_work_out_and_answers_for_a_file() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Wait");
+    let run = studio.until_state(1, RunState::Working).await.run;
+    let project = studio.project.clone();
+    let leave = CommandBody::LeaveOut {
+        project: project.clone(),
+        task: TaskId(1),
+    };
+    let refused = studio.client.command(leave.clone()).await;
+    assert!(is_rejected(&refused), "a goblin works on it");
+    let stop = CommandBody::StopRun {
+        project: project.clone(),
+        run,
+    };
+    studio.client.done(stop).await;
+    studio.until_state(1, RunState::Paused).await;
+    studio.client.done(leave.clone()).await;
+    assert_eq!(studio.status(1), TaskStatus::Done);
+    assert!(is_rejected(&studio.client.command(leave).await));
+
+    let media = RelPath::new("game/assets/photo.png");
+    std::fs::create_dir_all(studio.root.join("game/assets")).unwrap();
+    std::fs::write(studio.root.join(media.as_str()), "a picture").unwrap();
+    let answer = |yours| CommandBody::AnswerRights {
+        project: project.clone(),
+        media: media.clone(),
+        yours,
+    };
+    let badge = |studio: &Studio| {
+        let assets = studio.snapshot().assets;
+        assets.iter().find(|a| a.media == media).unwrap().badge
+    };
+    assert_eq!(badge(&studio), Badge::Unknown);
+    for (yours, now) in [(false, Badge::Placeholder), (true, Badge::Sellable)] {
+        studio.client.done(answer(yours)).await;
+        assert_eq!(badge(&studio), now);
+    }
+    let none = CommandBody::AnswerRights {
+        project: project.clone(),
+        media: RelPath::new("game/assets/none.png"),
+        yours: true,
+    };
+    assert!(is_rejected(&studio.client.command(none).await));
 }
 
 #[tokio::test]

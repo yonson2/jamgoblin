@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-24
-* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 6 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
+* **Status:** Approved by the owner on 2026-12-24. Steps 1 to 7 are done, but the stage has no wide games and no keys yet: the template has neither. The owner likes the Play screen (review point 1). Review point 2 is open: the owner makes a game from one idea.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan replaces its 3D studio and its seven screens.
 * **Comes before:** steps 8 (the owner's review) and 10 (acceptance) of the [M2 plan](m2_plan.md). The owner does both on the new screens.
 * **Look:** 15 screens, approved by the owner on 2026-12-24. The crew is in [art-src/brand/crew](../../art-src/brand/crew/NOTES.md).
@@ -134,9 +134,9 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 
 ### The rest of the screens (step 7)
 
-23. **`crates/jg-domain/src/decision.rs`, `crates/jg-app/src/views/question.rs` (modify, create).** An option gets an optional `choice`, the value for `GAME_CHOICE`.
-24. **`crates/jg-app/src/views/parts.rs`, `views/settings.rs` (rewrite).** Parts joins assets and rights. Settings gets the choice of the agent tool and the login.
-25. **`fixtures/`, `crates/jg-shots`, `crates/jg-app/tests/ui.rs`, `shots-baseline/` (modify).** Each fixture gets stored pictures, a card, versions and notes. New baselines only after the owner approves the screens.
+23. **`crates/jg-domain/src/decision.rs`, `crates/jg-app/src/views/question.rs` (modify, create).** An option gets an optional `choice`, the value for `GAME_CHOICE`. A decision gets an optional `after`: the task that puts the ways in the game. "Use this one" stands under the answers, not in the bar under the game. The answers have no small pictures.
+24. **`crates/jg-app/src/views/game_parts.rs`, `views/settings.rs`, `views/waits.rs` (create, rewrite, create).** Parts joins assets and rights. Each file is one tile. Settings has the agent tool and its login, the game tools, the light, the sound, the goblins and the movement. The notes say what stands still: stuck work, a limit, a rest, broken files, a missing tool. Not in this step: "Add your own" (the service has no import), a filter for words, and work for each day (M4).
+25. **`fixtures/`, `crates/jg-shots`, `crates/jg-app/tests/ui.rs`, `shots-baseline/` (modify).** One new fixture, `ways-to-try`, has a card, versions and a question with ways. `tests/look.rs` draws every other state. The first-run screen is gone: the empty shelf does its job. New baselines only after the owner approves the screens.
 
 ### Remove the clay studio (step 8)
 

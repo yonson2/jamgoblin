@@ -1,5 +1,5 @@
 //! The app's own settings, `<config>/settings.toml`: the games on the shelf, what the director
-//! played, and "Reduce motion". Not project state.
+//! played, and how the app looks and sounds. Not project state.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -9,12 +9,27 @@ use serde::{Deserialize, Serialize};
 const RECENT_MAX: usize = 100;
 const GAMES: &str = "Jam Goblin";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Light {
+    /// Day or night, as the computer has it.
+    #[default]
+    Computer,
+    Day,
+    Night,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
     /// The games on the shelf. The last one opened is first.
     pub recent: Vec<PathBuf>,
     pub reduce_motion: bool,
+    pub light: Light,
+    /// The game plays with no sound.
+    pub quiet: bool,
+    /// No goblin stands in the picture of the game.
+    pub hides_goblins: bool,
     /// Where new games go. `None`: a folder in the home folder.
     pub games: Option<PathBuf>,
     /// The idea that is not a game yet.

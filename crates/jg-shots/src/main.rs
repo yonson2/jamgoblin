@@ -1,7 +1,7 @@
 //! Starts the debug `jamgoblin` with the GPUI Kit driver on stdin, visits every screen of every
 //! fixture, and saves `shots/<os>/<fixture>/<screen>.png`.
 //!
-//! `jg-shots [--fixture <name>] [--compare]`. The two first-run screens are the pseudo-fixture
+//! `jg-shots [--fixture <name>] [--compare]`. The app with no game is the pseudo-fixture
 //! `first-run`. With `--compare`, each image is compared with `shots-baseline/macos/` and the
 //! changed or new ones are listed in `shots/<os>/changed.txt`.
 
@@ -19,15 +19,7 @@ const OS: &str = if cfg!(target_os = "macos") {
 };
 
 /// The sidebar screens, by their ids in design file 46.
-const NAV: [&str; 7] = [
-    "studio",
-    "chat",
-    "needs-you",
-    "tasks",
-    "assets",
-    "rights",
-    "settings",
-];
+const NAV: [&str; 6] = ["studio", "chat", "needs-you", "tasks", "assets", "rights"];
 const DEPARTMENTS: [&str; 6] = ["producer", "art", "audio", "story", "code", "qa"];
 const FIRST_RUN: &str = "first-run";
 /// These runs are also shot in dark mode, into `<folder>-dark`.
@@ -146,13 +138,17 @@ fn runs(root: &Path, only: Option<&str>) -> Result<Vec<Run>> {
         })
         .collect();
     if only.is_none_or(|only| only == FIRST_RUN) {
-        for (screen, tools_found) in [(FIRST_RUN, true), ("first-run-cli-missing", false)] {
+        let settings = vec!["click id:to-settings".to_owned()];
+        for (screen, route, tools_found) in [
+            (FIRST_RUN, Vec::new(), true),
+            ("first-run-cli-missing", settings, false),
+        ] {
             runs.push(Run {
                 folder: FIRST_RUN.to_owned(),
                 dark: false,
                 open: None,
                 tools_found,
-                screens: vec![(screen.to_owned(), Vec::new())],
+                screens: vec![(screen.to_owned(), route)],
             });
         }
     }
@@ -187,11 +183,16 @@ fn project_screens() -> Vec<(String, Vec<String>)> {
     });
     // The last ones have no sidebar.
     let last = [
-        ("play", "nav-play"),
-        ("shelf", "to-shelf"),
-        ("new-game", "new-jar"),
+        ("play", ["nav-play"].as_slice()),
+        ("parts", &["tab-parts"]),
+        ("settings", &["play-settings"]),
+        ("shelf", &["settings-back", "to-shelf"]),
+        ("new-game", &["new-jar"]),
     ]
-    .map(|(screen, id)| (screen.to_owned(), vec![format!("click id:{id}")]));
+    .map(|(screen, ids)| {
+        let clicks = ids.iter().map(|id| format!("click id:{id}"));
+        (screen.to_owned(), clicks.collect())
+    });
     nav.chain(departments).chain(last).collect()
 }
 

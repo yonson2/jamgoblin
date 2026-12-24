@@ -13,6 +13,7 @@ mod producer;
 mod projects;
 mod recorder;
 mod replay;
+mod rights;
 mod runs;
 mod runtime;
 mod scheduler;

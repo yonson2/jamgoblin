@@ -1,0 +1,8 @@
+path = "game/sounds/parcel.wav"
+content_hash = "42e9587aa196347ace979b7d63a831038c41c071db44bcaf905027316bcc86f4"
+sources = ["audio-src/parcel.wav"]
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-14T09:00:00Z

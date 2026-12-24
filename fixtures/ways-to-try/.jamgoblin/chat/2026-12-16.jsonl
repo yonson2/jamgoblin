@@ -1,0 +1,4 @@
+{"v":0,"ts":"2026-12-16T10:00:00Z","run":"c-1001","seq":1,"kind":"run_started","role":"producer","runtime":"claude-code","runtime_version":"2.1.0","model":"claude-opus-5-5"}
+{"v":0,"ts":"2026-12-16T10:00:00Z","run":"c-1001","seq":2,"kind":"message","role":"director","text":"Can I throw the parcel, and not only drop it?"}
+{"v":0,"ts":"2026-12-16T10:00:06Z","run":"c-1001","seq":3,"kind":"message","role":"agent","text":"Good idea. A code goblin puts three ways in the game. Then you try each one."}
+{"v":0,"ts":"2026-12-16T10:00:06Z","run":"c-1001","seq":4,"kind":"run_ended","outcome":"done"}

@@ -146,12 +146,7 @@ pub async fn make_game(
     {
         project.work.allow();
         scheduler::start(service, &project);
-        // The game is made, also when the producer cannot answer now.
-        if has_agent(service)
-            && let Err(error) = say(service, &project, MAKE_IT, None)
-        {
-            tracing::warn!(?error, "the producer did not hear about a new game");
-        }
+        tell(service, &project, MAKE_IT);
     }
     made
 }
@@ -225,13 +220,17 @@ pub async fn decide(
             };
         }
     };
-    // The choice is made, also when the producer cannot answer now.
-    if has_agent(service)
-        && let Err(error) = say(service, project, &said, None)
-    {
-        tracing::warn!(?error, "the producer did not hear a decision");
-    }
+    tell(service, project, &said);
     ReplyResult::Ok(ReplyBody::Done)
+}
+
+/// What the director did, in the chat. It is done, also when the producer cannot answer now.
+pub fn tell(service: &Arc<Service>, project: &Arc<LoadedProject>, text: &str) {
+    if has_agent(service)
+        && let Err(error) = say(service, project, text, None)
+    {
+        tracing::warn!(?error, "the producer did not hear the director");
+    }
 }
 
 fn has_agent(service: &Service) -> bool {
@@ -594,7 +593,10 @@ fn write_decisions(text: &mut String, snapshot: &ProjectSnapshot) {
             None if decision.options.is_empty() => "open, with no options yet".to_owned(),
             None => {
                 let labels: Vec<_> = decision.options.iter().map(|o| o.label.as_str()).collect();
-                format!("waits for the director: {}", labels.join(" / "))
+                let after = decision
+                    .after
+                    .map_or(String::new(), |task| format!(", after {task}"));
+                format!("waits for the director{after}: {}", labels.join(" / "))
             }
         };
         let _ = writeln!(text, "- {} {}: {state}", decision.id, decision.title);

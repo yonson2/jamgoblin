@@ -8,12 +8,9 @@ pub const TALK_TO_PEC: &str = "talk-to-pec";
 pub const STUDIO_ALERT: &str = "studio-alert";
 pub const NOTHING_NEEDS_YOU: &str = "nothing-needs-you";
 pub const RIGHTS_SUMMARY: &str = "rights-summary";
-pub const REDUCE_MOTION: &str = "reduce-motion";
 pub const CHAT_INPUT: &str = "chat-input";
 pub const CHAT_SEND: &str = "chat-send";
 pub const CHAT_STREAMING: &str = "chat-streaming";
-pub const FIRST_RUN: &str = "first-run";
-pub const MAKE_NEW_GAME: &str = "make-new-game";
 pub const NEEDS_AGENT_TOOL: &str = "needs-agent-tool";
 
 /// One chat message, counted from 0.
@@ -146,6 +143,23 @@ pub fn coming(index: usize) -> String {
 }
 
 // The Play screen.
+pub const TAB_PLAY: &str = "tab-play";
+pub const TAB_PARTS: &str = "tab-parts";
+pub const LET_CODE_LOOK: &str = "let-code-look";
+pub const VERSION_BEFORE: &str = "version-before";
+pub const QUESTION: &str = "question";
+pub const STUCK: &str = "stuck";
+pub const TRY_WORK_AGAIN: &str = "try-work-again";
+pub const LEAVE_OUT: &str = "leave-out";
+pub const ASLEEP: &str = "asleep";
+pub const START_NOW: &str = "start-now";
+pub const WAKE: &str = "wake";
+pub const BROKEN_FILES: &str = "broken-files";
+pub const REPAIR: &str = "repair";
+pub const NO_WEB_VERSION: &str = "no-web-version";
+pub const BUILD_WEB_AGAIN: &str = "build-web-again";
+pub const NOTICE: &str = "notice";
+pub const NOTICE_CLOSE: &str = "notice-close";
 pub const STAGE: &str = "stage";
 pub const STAGE_START: &str = "stage-start";
 pub const STAGE_PLAY: &str = "stage-play";
@@ -184,6 +198,26 @@ pub fn away(action: &str, version: u32) -> String {
 /// One name of a thing in the game, counted from 0.
 pub fn thing(index: usize) -> String {
     format!("thing-{index}")
+}
+
+// Parts.
+pub const RIGHTS_BAR: &str = "rights-bar";
+pub const ANSWER_NOW: &str = "answer-now";
+pub const RIGHTS_YES: &str = "rights-yes";
+pub const RIGHTS_NO: &str = "rights-no";
+pub const RIGHTS_ASK_PEC: &str = "rights-ask-pec";
+
+pub fn part_question(path: &RelPath) -> String {
+    format!("may-you-use-{path}")
+}
+
+// Settings.
+pub const SETTINGS_BACK: &str = "settings-back";
+pub const TOOL_ERROR: &str = "tool-error";
+
+/// One word of a setting: `light-night`.
+pub fn setting(name: &str, word: &str) -> String {
+    format!("{name}-{word}")
 }
 
 pub fn version(index: usize) -> String {

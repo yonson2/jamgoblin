@@ -1,0 +1,9 @@
+name = "Slow turns"
+what = "The rocket turns in slow curves."
+task = "0001"
+run = "r-turn"
+tree = "0000000000000000000000000000000000000002"
+before = 1
+state = "kept"
+made = 2026-12-14T09:10:00Z
+decided = 2026-12-16T09:58:00Z

@@ -8,7 +8,8 @@ use jg_app::models::shelf::ShelfModel;
 use jg_protocol::Glance;
 use jg_protocol::jg_domain::card::{GAME_CARD, GameCard};
 use jg_protocol::jg_domain::common::{Entry, RelPath};
-use jg_protocol::jg_domain::snapshot::{LogCursor, LogRef};
+use jg_protocol::jg_domain::decision::{Decision, DecisionId, DecisionKind, DecisionOption};
+use jg_protocol::jg_domain::snapshot::{LogCursor, LogRef, RunState};
 use jg_protocol::jg_domain::task::{Department, TaskId};
 use jg_protocol::jg_domain::version::{Version, VersionState, version_path};
 
@@ -86,6 +87,46 @@ pub fn with_versions(mut project: ProjectModel) -> ProjectModel {
             parsed: Ok(version),
         })
         .collect();
+    project
+}
+
+/// Pec asks about a detail, and each answer is a way that the game can play.
+pub fn with_ways(mut project: ProjectModel) -> ProjectModel {
+    let way = |label: &str, description: &str, choice: &str| DecisionOption {
+        label: label.to_owned(),
+        description: description.to_owned(),
+        choice: Some(choice.to_owned()),
+    };
+    let question = Decision {
+        id: DecisionId(90),
+        title: "How long does the cape stay open?".to_owned(),
+        kind: DecisionKind::Taste,
+        options: vec![
+            way("Short", "He falls fast. Jumps are hard.", "short"),
+            way("Long", "He floats over two stones.", "long"),
+            way("While you hold", "It closes when you let go.", "hold"),
+        ],
+        recommendation: Some("Long".to_owned()),
+        after: None,
+        decided_at: None,
+        choice: None,
+        body: "## Context\n\nThe jump over the gate needs one answer.".to_owned(),
+    };
+    project.snapshot.decisions = vec![Entry {
+        path: RelPath::new(".jamgoblin/decisions/0090-cape.md"),
+        parsed: Ok(question),
+    }];
+    project
+}
+
+/// The goblins at work stop with this state and reason.
+pub fn with_runs(mut project: ProjectModel, state: RunState, reason: &str) -> ProjectModel {
+    for run in &mut project.runs {
+        if run.summary.state == RunState::Working {
+            run.summary.state = state;
+            run.summary.reason = Some(reason.to_owned());
+        }
+    }
     project
 }
 

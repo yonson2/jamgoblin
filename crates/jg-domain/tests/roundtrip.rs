@@ -4,12 +4,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jg_domain::asset::{parse_rights, parse_sidecar, write_rights, write_sidecar};
+use jg_domain::card::{GAME_CARD, parse_card, write_card};
 use jg_domain::common::RelPath;
 use jg_domain::decision::{parse_decision, write_decision};
 use jg_domain::frontmatter::{join, set_field, split};
 use jg_domain::project::{parse_project_config, write_project_config};
 use jg_domain::review::{parse_review, write_review};
 use jg_domain::task::{parse_task, write_task};
+use jg_domain::version::{parse_version, write_version};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
@@ -56,6 +58,10 @@ fn round_trip(rel: &str, text: &str) -> Option<String> {
         ok(parse_project_config(&path, text).map(|c| write_project_config(&c)))
     } else if rel.starts_with(".jamgoblin/tasks/") {
         ok(parse_task(&path, text).map(|t| write_task(&t)))
+    } else if rel == GAME_CARD {
+        ok(parse_card(&path, text).map(|c| write_card(&c)))
+    } else if rel.starts_with(".jamgoblin/versions/") {
+        ok(parse_version(&path, text).map(|v| write_version(&v)))
     } else if rel.starts_with(".jamgoblin/decisions/") {
         ok(parse_decision(&path, text).map(|d| write_decision(&d)))
     } else if rel.starts_with(".jamgoblin/reviews/") {

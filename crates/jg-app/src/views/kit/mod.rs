@@ -6,14 +6,15 @@ mod crew;
 mod icon;
 mod jar;
 mod note;
+mod pick;
 mod shelf;
 mod tag;
 
 use std::sync::Arc;
 
 use gpui_kit::{
-    BoxShadow, Corners, Div, Image, ImageFormat, ImageSource, Img, ObjectFit, ParentElement as _,
-    Pixels, Rgba, SharedString, Styled, StyledImage as _, div, img, point, px,
+    BoxShadow, Corners, Div, FontWeight, Image, ImageFormat, ImageSource, Img, ObjectFit,
+    ParentElement as _, Pixels, Rgba, SharedString, Styled, StyledImage as _, div, img, point, px,
 };
 
 pub use apron::{Tool, apron, tool};
@@ -22,10 +23,25 @@ pub use crew::{Pose, crew, crew_at_work, face};
 pub use icon::{Ink, icon};
 pub use jar::{Cloth, Fill, Pattern, game_jar, game_look, game_name, version_jar};
 pub use note::{note, old, say, say_more};
+pub use pick::{choice, choices, pick_card, pick_line};
 pub use shelf::{shelf, wall_paper};
 pub use tag::{Voice, tag};
 
-use crate::theme::{Look, TITLE_FONT};
+use crate::theme::{FONT, Look, TITLE_FONT};
+
+/// The whole window of a screen, from the top down.
+pub fn room(look: &Look) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(look.wall)
+        .text_color(look.text)
+        .text_size(px(15.))
+        .line_height(px(21.))
+        .font_family(FONT)
+        .font_weight(FontWeight::MEDIUM)
+}
 
 /// A name or a title.
 pub fn title(text: impl Into<SharedString>, size: f32) -> Div {
@@ -37,7 +53,7 @@ pub fn title(text: impl Into<SharedString>, size: f32) -> Div {
 }
 
 /// The hard shadow, straight down.
-fn drop_shadow(height: f32, colour: Rgba) -> Vec<BoxShadow> {
+pub fn drop_shadow(height: f32, colour: Rgba) -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: colour.into(),
         offset: point(px(0.), px(height)),
@@ -82,6 +98,16 @@ pub fn framed(source: ImageSource, corners: Corners<Pixels>) -> Img {
         .rounded_tr(corners.top_right)
         .rounded_bl(corners.bottom_left)
         .rounded_br(corners.bottom_right)
+}
+
+/// The dashed line between two parts of a card.
+pub fn seam(look: &Look) -> Div {
+    div()
+        .flex_none()
+        .w_full()
+        .border_t_2()
+        .border_dashed()
+        .border_color(look.stitch)
 }
 
 /// The dashed thread inside the edge of the apron.

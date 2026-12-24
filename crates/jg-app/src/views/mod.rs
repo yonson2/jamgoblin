@@ -2,12 +2,13 @@
 
 pub mod assets;
 pub mod away;
+pub mod bar;
 pub mod chat;
 pub mod compare;
 pub mod department;
 pub mod director;
 mod first_minutes;
-pub mod first_run;
+pub mod game_parts;
 pub mod kit;
 pub mod nav;
 pub mod needs_you;
@@ -16,12 +17,14 @@ pub mod notes;
 pub mod parts;
 pub mod play;
 pub mod point;
+pub mod question;
 pub mod rights;
 pub mod root;
 pub mod settings;
 pub mod shelf;
 pub mod stage;
 pub mod tasks;
+pub mod waits;
 
 use jg_protocol::jg_domain::task::Department;
 
@@ -33,6 +36,7 @@ pub enum Screen {
     Shelf,
     NewGame,
     Play,
+    Parts,
     #[default]
     Studio,
     Chat,
@@ -62,6 +66,7 @@ impl Screen {
             Self::Shelf => "shelf".into(),
             Self::NewGame => "new-game".into(),
             Self::Play => "play".into(),
+            Self::Parts => "parts".into(),
             Self::Studio => "studio".into(),
             Self::Chat => "chat".into(),
             Self::NeedsYou => "needs-you".into(),
@@ -78,6 +83,7 @@ impl Screen {
             Self::Shelf => words::YOUR_GAMES,
             Self::NewGame => words::NEW_GAME,
             Self::Play => words::PLAY,
+            Self::Parts => words::PARTS,
             Self::Studio => words::STUDIO,
             Self::Chat => words::CHAT,
             Self::NeedsYou => words::NEEDS_YOU_SCREEN,

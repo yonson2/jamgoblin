@@ -129,6 +129,8 @@ pub struct StageModel {
     status: Status,
     /// The version that the director wants on the stage. `None`: the game as it is now.
     wanted: Option<u32>,
+    /// The way of a question that plays, as `GAME_CHOICE`.
+    way: Option<String>,
     program: Option<Program>,
     game: Option<Game>,
     /// Reads what the game sends. A new game replaces it, so an old one is never heard.
@@ -173,6 +175,7 @@ impl StageModel {
         Self {
             status: Status::Off,
             wanted: None,
+            way: None,
             program: None,
             game: None,
             events: Task::ready(()),
@@ -220,6 +223,19 @@ impl StageModel {
     /// The version that is on the stage in place of the game as it is now.
     pub fn wanted(&self) -> Option<u32> {
         self.wanted
+    }
+
+    /// The way of a question that is on the stage.
+    pub fn way(&self) -> Option<&str> {
+        self.way.as_deref()
+    }
+
+    pub fn set_sound(&mut self, on: bool) {
+        if std::mem::replace(&mut self.sound, on) != on
+            && let Some(game) = &self.game
+        {
+            game.sound(on);
+        }
     }
 
     /// The version on the stage is the game now.
@@ -342,7 +358,10 @@ impl StageModel {
                 version: self.program.as_ref()?.version,
             },
             picture: self.picture.clone()?,
-            take: take.map(|take| take.until(self.step)),
+            // A take does not know the way that it was made with.
+            take: take
+                .filter(|_| self.way.is_none())
+                .map(|take| take.until(self.step)),
         })
     }
 
@@ -362,15 +381,18 @@ impl StageModel {
                 .is_some_and(|new| self.program.as_ref().map(|p| &p.program) != Some(&new.program))
     }
 
-    /// Starts a version from its title: `wanted` is `None` for the game as it is now. Returns false
+    /// Starts a version from its title: `wanted` is `None` for the game as it is now, and `way` is
+    /// the value of `GAME_CHOICE`. Returns false
     /// when there is no program: then the caller asks the service, and [`Self::on_build`] starts it.
     pub fn begin(
         &mut self,
         wanted: Option<u32>,
+        way: Option<String>,
         build: Option<&PlayBuild>,
         cx: &mut Context<Self>,
     ) -> bool {
         self.wanted = wanted;
+        self.way = way;
         let Some(program) = Program::of(build) else {
             self.stop();
             self.status = Status::Building;
@@ -389,7 +411,7 @@ impl StageModel {
         match build {
             Some(PlayBuild::Failed { reason }) => self.no_build(reason.clone(), cx),
             Some(PlayBuild::Ready { .. }) => {
-                self.begin(self.wanted, build, cx);
+                self.begin(self.wanted, self.way.clone(), build, cx);
             }
             Some(PlayBuild::Building { .. }) | None => {}
         }
@@ -448,7 +470,11 @@ impl StageModel {
             size,
             seed,
             denied: program.denied.clone(),
-            env: Vec::new(),
+            env: self
+                .way
+                .iter()
+                .map(|way| ("GAME_CHOICE".to_owned(), way.clone()))
+                .collect(),
         });
         self.plays_on = place.is_none();
         self.replay = None;
@@ -537,7 +563,7 @@ impl StageModel {
             if due {
                 self.bar
                     .extend(small(&picture).map(|small| (self.step, small)));
-                if self.step >= LONG {
+                if self.step >= LONG && self.way.is_none() {
                     self.last_take = self.game.as_ref().and_then(Game::take);
                 }
             }
@@ -732,7 +758,7 @@ pub(super) fn new_seed() -> u64 {
 }
 
 /// GPUI's pictures are BGRA too.
-pub(super) fn image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
+pub fn image(width: u32, height: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
     let pixels = RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
 }

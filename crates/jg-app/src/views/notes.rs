@@ -8,15 +8,13 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderImage, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    Window, div, px,
+    AnyElement, AppContext as _, Context, Div, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, RenderImage, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, div, px,
 };
-use jg_protocol::jg_domain::common::ProjectId;
-use jg_protocol::jg_domain::event::AskAnswer;
+use jg_protocol::jg_domain::common::{DecisionId, ProjectId};
 use jg_protocol::jg_domain::note::{Note, NoteId, picture_path, time_text};
-use jg_protocol::jg_domain::snapshot::{LogRef, RunSummary};
+use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::version::{Version, VersionState};
 
 use time::OffsetDateTime;
@@ -25,12 +23,12 @@ use crate::ids;
 use crate::models::AppState;
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
-use crate::views::Screen;
 use crate::views::director::{Bindings, Controls};
 use crate::views::kit::{Ink, InkButton, apron, note, old, say, say_more};
-use crate::views::needs_you::ask_words;
 use crate::views::play::Choice;
 use crate::views::point::strip;
+use crate::views::question::question;
+use crate::views::waits::waits;
 use crate::words;
 
 /// The lines of the pocket. More text makes it grow.
@@ -51,6 +49,10 @@ pub struct NotesView {
     follows: bool,
     /// The version that stands beside the one before it now.
     compares: Option<u32>,
+    /// The answer that the director picked, and did not use yet.
+    picked: Option<(DecisionId, String)>,
+    /// The pocket asks for another answer to a question.
+    asked: bool,
 }
 
 impl EventEmitter<Choice> for NotesView {}
@@ -86,6 +88,42 @@ impl NotesView {
             shown: 0,
             follows: true,
             compares: None,
+            picked: None,
+            asked: false,
+        }
+    }
+
+    /// The director picks an answer. When it is in the game, it plays.
+    pub(super) fn pick(
+        &mut self,
+        question: DecisionId,
+        answer: String,
+        way: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.picked = Some((question, answer));
+        self.follows = true;
+        if let Some(way) = way {
+            cx.emit(Choice::TryWay(way));
+        }
+        cx.notify();
+    }
+
+    /// The pocket says what the director can write.
+    fn say_what_to_write(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let project = self.state.read(cx).project.as_ref();
+        let asked = project.is_some_and(|project| {
+            let question = project.read(cx).question();
+            question.is_some_and(|question| !question.options.is_empty())
+        });
+        if asked != std::mem::replace(&mut self.asked, asked) {
+            let words = if asked {
+                words::ANOTHER_WAY
+            } else {
+                words::TELL_PEC
+            };
+            self.input
+                .update(cx, |input, cx| input.set_placeholder(words, window, cx));
         }
     }
 
@@ -178,7 +216,6 @@ impl NotesView {
     /// What was said, then what Pec does now, then what waits for the director.
     fn items(&self, project: &ProjectModel, controls: &Controls, cx: &Context<Self>) -> Vec<Div> {
         let look = Look::of(cx);
-        let state = self.state.read(cx);
         let mut items = Vec::new();
         let mut streams = false;
         if let Some(chat) = &project.chat {
@@ -226,41 +263,12 @@ impl NotesView {
                 &look,
             ));
         }
-        for run in project.open_asks() {
-            items.push(say(ask(&run.summary, controls, &look), &look));
-        }
-        let waits = state.needs_you_count(cx) + controls.failed_checks.len();
-        if waits > 0 {
-            let text = if waits == controls.failed_checks.len() {
-                words::CHECK_FAILED_AGAIN.to_owned()
-            } else {
-                state.needs_you_text(cx).unwrap_or_default()
-            };
-            let to = if state.tools.none_found() {
-                Screen::Settings
-            } else {
-                Screen::NeedsYou
-            };
-            let go = self.state.clone();
-            items.push(say(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(8.))
-                    .child(text)
-                    .child(
-                        InkButton::new(ids::SHOW_ME, words::SHOW_ME)
-                            .icon(Ink::Eye)
-                            .on_click(move |_, _, cx| {
-                                go.update(cx, |state, cx| state.show(to, cx));
-                            }),
-                    ),
-                &look,
-            ));
-        } else if let Some((title, body)) = project.paused_summary(state.clock.offset()) {
-            let text = format!("**{title}.** {body}");
-            items.push(say(spoken("notes-paused", "agent", &text, false), &look));
+        items.extend(waits(project, &self.state, controls, &look, cx));
+        if let Some(decision) = project.question() {
+            let picked = self.picked.as_ref().filter(|(id, _)| *id == decision.id);
+            let picked = picked.map(|(_, answer)| answer.as_str());
+            let decide = controls.decide.clone();
+            items.push(question(decision, picked, decide, &look, cx));
         }
         items
     }
@@ -291,7 +299,7 @@ fn old_version(version: &Version, look: &Look) -> Div {
 }
 
 /// The words of a note, as Markdown.
-fn spoken(id: &str, role: &str, text: &str, streams: bool) -> AnyElement {
+pub(super) fn spoken(id: &str, role: &str, text: &str, streams: bool) -> AnyElement {
     let who = if role == "director" {
         words::YOU
     } else {
@@ -309,78 +317,32 @@ fn spoken(id: &str, role: &str, text: &str, streams: bool) -> AnyElement {
         .into_any_element()
 }
 
-/// A goblin asks before it does something.
-fn ask(run: &RunSummary, controls: &Controls, look: &Look) -> AnyElement {
-    let Some(ask) = &run.ask else {
-        return div().into_any_element();
-    };
-    let id = ids::request(&run.run);
-    let (kind, scope) = ask_words(ask.kind);
-    let button = |suffix: &str, label: &'static str, answer: AskAnswer| {
-        let submit = controls.answer.clone();
-        let request = (run.run.clone(), ask.ask.clone(), answer);
-        InkButton::new(SharedString::from(format!("{id}-{suffix}")), label)
-            .disabled(submit.is_none())
-            .on_click(move |_, _, cx| {
-                if let Some(submit) = &submit {
-                    submit(request.clone(), cx);
-                }
-            })
-    };
-    let who = super::department_name(run.department);
-    div()
-        .id(SharedString::from(id.clone()))
-        .role(Role::Group)
-        .test_support()
-        .aria_label(format!("{who} · {kind} · {}", ask.summary))
-        .flex()
-        .flex_col()
-        .gap(px(8.))
-        .child(
-            div()
-                .child(
-                    div()
-                        .font_weight(FontWeight::EXTRA_BOLD)
-                        .child(format!("{who} · {kind}")),
-                )
-                .child(ask.summary.clone()),
-        )
-        .children(ask.paths.iter().map(|path| {
-            div()
-                .text_size(px(13.))
-                .text_color(look.soft)
-                .child(path.to_string())
-        }))
-        .child(div().text_size(px(13.)).text_color(look.soft).child(scope))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(10.))
-                .child(button("allow", words::ALLOW_ONCE, AskAnswer::AllowOnce).mint())
-                .child(button("deny", words::DENY, AskAnswer::Deny)),
-        )
-        .into_any_element()
-}
-
 impl Render for NotesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.load_pictures(cx);
+        self.say_what_to_write(window, cx);
         let look = Look::of(cx);
         let Some(project) = self.state.read(cx).project.clone() else {
             return div();
         };
         let controls = (self.bindings)(&self.state, cx);
-        let items = self.items(project.read(cx), &controls, cx);
+        let project = project.read(cx);
+        let items = self.items(project, &controls, cx);
+        let picked = self.picked.as_ref().map(|(id, _)| *id);
+        let answered = picked.is_some() && picked == project.question().map(|it| it.id);
         if items.len() != self.shown {
             self.shown = items.len();
             self.follows = true;
         }
         if self.follows {
-            self.scroll.scroll_to_top_of_item(items.len() - 1);
+            // The button that uses an answer is under the answers.
+            if answered {
+                self.scroll.scroll_to_bottom();
+            } else {
+                self.scroll.scroll_to_top_of_item(items.len() - 1);
+            }
         }
-        let connected = controls.send.is_some();
-        let can_send = connected && !self.input.read(cx).value().trim().is_empty();
+        let can_send = controls.send.is_some() && !self.input.read(cx).value().trim().is_empty();
         let log = div()
             .id("notes")
             .size_full()
@@ -412,25 +374,12 @@ impl Render for NotesView {
                 ),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .pl(px(4.))
-                            .text_size(px(13.))
-                            .line_height(px(17.))
-                            .text_color(look.soft)
-                            .children((!connected).then_some(words::NEEDS_AGENTS)),
-                    )
-                    .child(
-                        InkButton::new(ids::CHAT_SEND, words::SEND)
-                            .round(Ink::Send)
-                            .disabled(!can_send)
-                            .on_click(cx.listener(|view, _, window, cx| view.send(window, cx))),
-                    ),
+                div().flex().justify_end().child(
+                    InkButton::new(ids::CHAT_SEND, words::SEND)
+                        .round(Ink::Send)
+                        .disabled(!can_send)
+                        .on_click(cx.listener(|view, _, window, cx| view.send(window, cx))),
+                ),
             );
         apron(words::NOTES_WITH_PEC, log, [], pocket, &look)
     }

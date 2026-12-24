@@ -36,7 +36,7 @@ fn icon(screen: Screen) -> IconName {
         Screen::Chat => IconName::MessageSquare,
         Screen::NeedsYou => IconName::Inbox,
         Screen::Tasks => IconName::SquareKanban,
-        Screen::Assets => IconName::Image,
+        Screen::Assets | Screen::Parts => IconName::Image,
         Screen::Rights => IconName::ShieldCheck,
         Screen::Settings => IconName::Settings,
     }

@@ -88,7 +88,7 @@ pub fn run(config: AppConfig) {
                 }
                 match open {
                     Some(path) => state.open(path, cx),
-                    None => state.first_run = true,
+                    None => state.show(views::Screen::Shelf, cx),
                 }
                 state
             });
@@ -113,6 +113,15 @@ pub fn run(config: AppConfig) {
                         );
                     });
                 }
+                let light = |state: &gpui_kit::Entity<AppState>, cx: &mut gpui_kit::App| {
+                    let light = state.read(cx).settings.light;
+                    theme::set_light(light, cx);
+                };
+                light(&state, cx);
+                let watched = state.clone();
+                window
+                    .observe_window_appearance(move |_, cx| light(&watched, cx))
+                    .detach();
                 cx.new(|cx| {
                     let mut root = RootView::new(state, audio, cx);
                     root.bindings = Rc::new(bindings::controls);

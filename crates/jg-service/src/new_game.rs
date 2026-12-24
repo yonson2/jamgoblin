@@ -166,6 +166,7 @@ pub mod tests {
             kind: DecisionKind::Taste,
             options: Vec::new(),
             recommendation: None,
+            after: None,
             decided_at: None,
             choice: None,
             body: "## Context\n\nHow high is it?\n".to_owned(),

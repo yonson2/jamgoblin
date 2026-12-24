@@ -343,7 +343,7 @@ impl Worker<'_> {
         Ok(self.recorder.record(event)?)
     }
 
-    /// Returns when the director stops this run, or quits the app.
+    /// Returns when the director stops this run, lets the goblins rest, or quits the app.
     async fn stopped(&self) -> Stop {
         let mut stop = self.stop.clone();
         let director = async {
@@ -353,7 +353,7 @@ impl Worker<'_> {
         };
         tokio::select! {
             () = director => Stop::Director,
-            () = self.service.quit() => Stop::Quit,
+            () = self.service.halt() => Stop::Quit,
         }
     }
 
@@ -848,6 +848,7 @@ mod tests {
             decision.options = vec![jg_domain::decision::DecisionOption {
                 label: "Make this game".into(),
                 description: "A knight of moss.".into(),
+                choice: None,
             }];
         }
         let today = OffsetDateTime::now_utc().date();

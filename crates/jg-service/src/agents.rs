@@ -26,6 +26,8 @@ pub struct Agents {
     codex_home: PathBuf,
     /// Holds the runtime id of the director's choice.
     choice_file: PathBuf,
+    /// Exists while the goblins rest.
+    rest_file: PathBuf,
     state: Mutex<State>,
 }
 
@@ -54,11 +56,13 @@ impl Agents {
     pub async fn new(found: Vec<Found>, data: &Path) -> Self {
         let codex_home = codex_home(data);
         let choice_file = data.join("agent-tool");
+        let rest_file = data.join("rest");
         let choice = fs::read_to_string(&choice_file).ok();
         let agents = Self {
             found,
             codex_home,
             choice_file,
+            rest_file,
             state: Mutex::new(State {
                 choice: choice.map(|id| id.trim().to_owned()),
                 codex: Login::Out,
@@ -131,7 +135,17 @@ impl Agents {
         if self.program(CODEX).is_some() {
             logins.insert(CODEX.to_owned(), self.state().codex);
         }
-        PushEvent::AgentTools { uses, logins }
+        let rests = self.rests();
+        PushEvent::AgentTools {
+            uses,
+            logins,
+            rests,
+        }
+    }
+
+    /// The director let the goblins rest, also after a new start.
+    pub fn rests(&self) -> bool {
+        self.rest_file.exists()
     }
 
     fn choose(&self, id: &str) {
@@ -158,7 +172,24 @@ pub fn choose(service: &Service, id: &str) -> ReplyResult {
     ReplyResult::Ok(ReplyBody::Done)
 }
 
-/// Returns when the tool or its login has changed.
+/// The goblins of every game rest, or work again.
+pub fn rest(service: &Service, rests: bool) -> ReplyResult {
+    let file = &service.agents.rest_file;
+    let done = match rests {
+        true => fs::write(file, ""),
+        false if file.exists() => fs::remove_file(file),
+        false => Ok(()),
+    };
+    if let Err(error) = done {
+        return ReplyResult::Error {
+            message: error.to_string(),
+        };
+    }
+    let _ = service.pushes.send(service.agents.status());
+    ReplyResult::Ok(ReplyBody::Done)
+}
+
+/// Returns when the tool, its login or the rest has changed.
 pub async fn until_changed(pushes: &mut broadcast::Receiver<PushEvent>) {
     loop {
         match pushes.recv().await {

@@ -21,3 +21,6 @@
 - **code-9. Leave `src/live.rs` alone.** Jam Goblin plays the game through it. The same touches must
   always give the same game: take time from the fixed step and chance from `GameRng`, never from the
   clock of the computer.
+- **code-10. Ways to try.** When a task asks for more than one way, read `GAME_CHOICE` one time, at the
+  start: `std::env::var("GAME_CHOICE")`. Each value that the task names plays its way. With no value, or
+  another one, the game plays as before. The replay runs with no value.

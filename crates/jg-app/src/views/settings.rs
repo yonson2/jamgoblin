@@ -1,383 +1,486 @@
-//! Agent tools, game tools and accessibility. First run shares the setup controls.
+//! Settings: who thinks for the goblins, the tools that build the game, and how the app looks and
+//! sounds.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, theme::Theme};
+use gpui_kit::base::Button;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TestSupportExt as _, Window, div, prelude::FluentBuilder as _, px,
+    App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Task,
+    TestSupportExt as _, Window, div, px,
 };
-
-use crate::ids;
-use crate::models::AppState;
-use crate::models::tools::{API_KEYS, KNOWN, ToolsModel};
-use crate::views::parts::{CONTENT_WIDTH, Tone, banner, card, chip, page, section_title};
-use crate::words;
+use jg_protocol::Login;
 use jg_protocol::toolchain::{InstallStep, Part, PartState, StepState, ToolchainStatus};
 
-/// The agent tools and their state. With `details`, also the versions and the API key row.
-pub fn tool_list(tools: &ToolsModel, details: bool, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    // With no tool at all, installing one is the only next step, so its buttons are filled.
-    let missing = tools.none_found();
-    let row = |runtime: &str, name: &str, maker: &str, label: String, first: bool| {
-        div()
-            .id(SharedString::from(ids::tool(runtime)))
-            .role(Role::ListItem)
-            .test_support()
-            .aria_label(label)
-            .flex()
-            .items_center()
-            .gap_4()
-            .px_4()
-            .py_2p5()
-            .when(!first, |row| {
-                row.border_t_1().border_color(theme.border.opacity(0.6))
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(name.to_owned()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(maker.to_owned()),
-                    ),
-            )
-    };
-    let mut list = card(theme).flex().flex_col();
-    for (index, known) in KNOWN.iter().enumerate() {
-        let status = tools.status_text(known.runtime);
-        let label = format!("{}: {status}", known.name);
-        let tool = tools.get(known.runtime);
-        let state: AnyElement = match tool {
-            None => chip(words::CHECKING, Tone::Neutral, theme).into_any_element(),
-            Some(tool) if tool.installed => div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(chip(words::INSTALLED, Tone::Good, theme))
-                .children(tool.version.clone().filter(|_| details).map(|version| {
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(version)
-                }))
-                .into_any_element(),
-            Some(_) => {
-                let url = known.install;
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(chip(words::NOT_INSTALLED, Tone::Warning, theme))
-                    .child(
-                        Button::new(SharedString::from(format!("install-{}", known.runtime)))
-                            .when(missing, ButtonVariants::primary)
-                            .icon(IconName::ExternalLink)
-                            .label(words::HOW_TO_INSTALL)
-                            .on_click(move |_, _, cx| cx.open_url(url)),
-                    )
-                    .into_any_element()
-            }
-        };
-        list =
-            list.child(row(known.runtime, known.name, known.maker, label, index == 0).child(state));
-    }
-    if !details {
-        return list.into_any_element();
-    }
-    list.child(
-        row(
-            API_KEYS,
-            words::API_KEYS,
-            words::ANY_PROVIDER,
-            format!("{}: {}", words::API_KEYS, words::LATER_VERSION),
-            false,
-        )
-        .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(words::LATER_VERSION),
-        ),
-    )
-    .into_any_element()
-}
+use crate::app_settings::{AppSettings, Light};
+use crate::models::AppState;
+use crate::models::toolchain::ToolchainModel;
+use crate::models::tools::{KNOWN, Known, ToolsModel};
+use crate::theme::Look;
+use crate::views::kit::{
+    Ink, InkButton, Pose, card, choice, choices, crew, pick_card, pick_line, room, seam, title,
+};
+use crate::{ids, words};
 
-#[derive(IntoElement)]
+const SIDE: f32 = 48.;
+/// Pec looks over the edge of a window that is at least this high.
+const HIGH: f32 = 760.;
+const PEC: f32 = 180.;
+
 pub struct SettingsView {
-    pub state: Entity<AppState>,
+    state: Entity<AppState>,
+    /// Why the agent tool did not change.
+    tool_error: Option<String>,
+    /// A command about the game tools waits for the service.
+    waits: bool,
+    tools_error: Option<String>,
 }
 
-impl RenderOnce for SettingsView {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let setup = build_tools(&self.state, true, window, cx);
-        let app = self.state.read(cx);
-        let reduce = app.settings.reduce_motion;
-        let missing = app.tools.none_found();
-        let paused = app
-            .project
-            .as_ref()
-            .map(|project| project.read(cx))
-            .filter(|p| p.open_asks().is_empty())
-            .and_then(|p| p.paused_summary(app.clock.offset()));
-        let tools = tool_list(&app.tools, true, cx);
-        let state = self.state.clone();
-        page("settings", words::SETTINGS)
-            .child(
-                div()
-                    .max_w(px(CONTENT_WIDTH))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(section_title(words::AGENT_TOOLS, &theme))
-                    .when(missing, |section| {
-                        section.child(banner(
-                            Tone::Warning,
-                            IconName::TriangleAlert,
-                            words::NO_AGENT_TOOL,
-                            Some(words::NEEDS_AGENT_TOOL.to_owned()),
-                            &theme,
-                        ))
-                    })
-                    .children(paused.map(|(title, body)| {
-                        banner(Tone::Neutral, IconName::Clock, title, Some(body), &theme)
-                    }))
-                    .child(tools),
-            )
-            .child(setup)
-            .child(
-                div()
-                    .max_w(px(CONTENT_WIDTH))
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(section_title(words::ACCESSIBILITY, &theme))
-                    .child(
-                        card(&theme)
-                            .px_4()
-                            .py_3()
-                            .flex()
-                            .items_center()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(words::REDUCE_MOTION),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(words::REDUCE_MOTION_HINT),
-                                    ),
-                            )
-                            .child(
-                                Switch::new(ids::REDUCE_MOTION)
-                                    .checked(reduce)
-                                    .accessibility_label(words::REDUCE_MOTION)
-                                    .on_click(move |checked, _, cx| {
-                                        let checked = *checked;
-                                        state.update(cx, |state, cx| {
-                                            state.set_reduce_motion(checked, cx);
-                                        });
-                                    }),
-                            ),
-                    ),
-            )
+/// What a click on an agent tool does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    Nothing,
+    Install,
+    LogIn,
+    Use,
+}
+
+fn next(tools: &ToolsModel, runtime: &str) -> (Next, &'static str) {
+    let uses = tools.uses.as_deref() == Some(runtime);
+    match (tools.get(runtime), tools.login(runtime)) {
+        (None, _) => (Next::Nothing, words::CHECKING),
+        (Some(tool), _) if !tool.installed => (Next::Install, words::NOT_HERE),
+        (_, Some(Login::Out)) => (Next::LogIn, words::LOG_IN_TO_USE),
+        (_, Some(Login::Waiting)) => (Next::LogIn, words::FINISH_LOGIN),
+        _ if uses => (Next::Nothing, words::IN_USE),
+        _ => (Next::Use, words::READY_TO_USE),
     }
 }
 
-#[derive(Default)]
-struct Setup {
-    pending: bool,
-    error: Option<String>,
-}
+impl SettingsView {
+    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        Self {
+            state,
+            tool_error: None,
+            waits: false,
+            tools_error: None,
+        }
+    }
 
-impl Setup {
-    fn submit(view: &Entity<Self>, state: &Entity<AppState>, install: Option<bool>, cx: &mut App) {
-        view.update(cx, |setup, cx| {
-            if setup.pending {
-                return;
-            }
-            setup.pending = true;
-            setup.error = None;
-            cx.notify();
-            let command = state.update(cx, |state, cx| match install {
-                Some(accepted) => state.install_toolchain(accepted, cx),
-                None => state.check_toolchain(cx),
-            });
-            cx.spawn(async move |view, cx| {
-                let result = command.await;
-                let _ = view.update(cx, |setup, cx| {
-                    setup.pending = false;
-                    setup.error = result.err();
+    fn take_tool(&mut self, known: &'static Known, next: Next, cx: &mut Context<Self>) {
+        self.tool_error = None;
+        let answer = self.state.update(cx, |state, cx| match next {
+            Next::LogIn => Some(state.log_in(known.runtime, cx)),
+            Next::Use => Some(state.use_agent(known.runtime, cx)),
+            Next::Nothing | Next::Install => None,
+        });
+        if next == Next::Install {
+            cx.open_url(known.install);
+        }
+        if let Some(answer) = answer {
+            cx.spawn(async move |this, cx| {
+                let error = answer.await.err();
+                let _ = this.update(cx, |view, cx| {
+                    view.tool_error = error;
                     cx.notify();
                 });
             })
             .detach();
+        }
+        cx.notify();
+    }
+
+    /// `ask` sends a command about the game tools.
+    fn change_tools(
+        &mut self,
+        ask: impl FnOnce(&AppState, &mut Context<AppState>) -> Task<Result<(), String>>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.waits {
+            return;
+        }
+        self.waits = true;
+        self.tools_error = None;
+        let answer = self.state.update(cx, |state, cx| ask(state, cx));
+        cx.spawn(async move |this, cx| {
+            let error = answer.await.err();
+            let _ = this.update(cx, |view, cx| {
+                view.waits = false;
+                view.tools_error = error;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn agents(&self, look: &Look, cx: &Context<Self>) -> Div {
+        let tools = &self.state.read(cx).tools;
+        let cards = KNOWN.iter().map(|known| {
+            let (next, line) = next(tools, known.runtime);
+            let uses = line == words::IN_USE;
+            let version = tools.get(known.runtime).and_then(|it| it.version.clone());
+            let name = div()
+                .w_full()
+                .flex()
+                .items_baseline()
+                .justify_between()
+                .child(title(known.name, 21.))
+                .children(version.map(|version| pick_line(version, uses, look)));
+            let label = format!("{}: {line}", known.name);
+            pick_card(ids::tool(known.runtime), name, label, uses, look)
+                .flex_1()
+                .min_w(px(190.))
+                .child(pick_line(line, uses, look))
+                .on_click(cx.listener(move |view, _, _, cx| view.take_tool(known, next, cx)))
         });
+        let state = self.state.clone();
+        let work = move |rests: bool| {
+            let state = state.clone();
+            move |cx: &mut App| state.update(cx, |state, cx| state.rest(rests, cx))
+        };
+        paper(words::WHO_THINKS, look)
+            .child(div().text_color(look.soft).child(words::WHO_THINKS_TEXT))
+            .child(div().flex().flex_wrap().gap(px(14.)).children(cards))
+            .when(tools.none_found(), |card| {
+                card.child(
+                    div()
+                        .id(ids::NEEDS_AGENT_TOOL)
+                        .role(Role::Alert)
+                        .test_support()
+                        .aria_label(words::NEEDS_AGENT_TOOL)
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(look.jam_text)
+                        .child(words::NEEDS_AGENT_TOOL),
+                )
+            })
+            .children(
+                self.tool_error
+                    .clone()
+                    .map(|error| said(ids::TOOL_ERROR, error, true, look)),
+            )
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .text_color(look.soft)
+                    .child(words::OTHER_TOOLS),
+            )
+            .child(seam(look))
+            .child(setting(
+                "work",
+                words::GOBLINS_WORK_NOW,
+                words::GOBLINS_WORK_TEXT,
+                [
+                    ("yes", words::YES, !tools.rests, Box::new(work(false))),
+                    ("no", words::NO, tools.rests, Box::new(work(true))),
+                ],
+                look,
+            ))
+    }
+
+    /// Rust and what it needs. The goblins build the game with it.
+    fn game_tools(&self, look: &Look, cx: &Context<Self>) -> Div {
+        let model = &self.state.read(cx).toolchain;
+        let checking = ToolchainStatus::default();
+        let tools = model.status.as_ref().unwrap_or(&checking);
+        let missing = |part| tools.get(part).is_some_and(|s| s.state != PartState::Ready);
+        let error = self.tools_error.as_deref();
+        let (text, failed) = install_status(model, tools, error, self.waits);
+        let can_install = missing(Part::Linker) || missing(Part::Rust);
+        let licence = cfg!(windows) && missing(Part::Linker);
+        let command = tools.linux_packages_command.clone();
+        let command = command.filter(|_| missing(Part::Linker));
+        let install = if licence {
+            words::ACCEPT_INSTALL
+        } else if failed {
+            words::RETRY_INSTALL
+        } else {
+            words::INSTALL
+        };
+        paper(words::BUILD_TOOLS, look)
+            .child(said(ids::INSTALL_STATUS, text, failed, look))
+            .children(part_lines(tools, look))
+            .children(command.map(|command| linux_command(command, look)))
+            .when(!model.installing() && !tools.parts.is_empty(), |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(10.))
+                        .when(can_install, |row| {
+                            row.child(
+                                InkButton::new(ids::INSTALL, install)
+                                    .jam()
+                                    .disabled(self.waits)
+                                    .on_click(cx.listener(move |view, _, _, cx| {
+                                        let ask = |state: &AppState, cx: &mut Context<AppState>| {
+                                            state.install_toolchain(licence, cx)
+                                        };
+                                        view.change_tools(ask, cx);
+                                    })),
+                            )
+                        })
+                        .child(
+                            InkButton::new(ids::CHECK_TOOLS, words::CHECK_TOOLS)
+                                .icon(Ink::Loop)
+                                .disabled(self.waits)
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.change_tools(AppState::check_toolchain, cx);
+                                })),
+                        )
+                        .when(licence, |row| {
+                            row.child(
+                                InkButton::new(ids::LICENCE, words::BUILD_LICENCE)
+                                    .quiet()
+                                    .on_click(|_, _, cx| {
+                                        cx.open_url(
+                                            "https://visualstudio.microsoft.com/license-terms/",
+                                        );
+                                    }),
+                            )
+                        }),
+                )
+            })
+    }
+
+    fn look_and_sound(&self, look: &Look, cx: &Context<Self>) -> Div {
+        let settings = &self.state.read(cx).settings;
+        let light = settings.light;
+        let change = |change: fn(&mut AppSettings)| -> Box<dyn Fn(&mut App)> {
+            let state = self.state.clone();
+            Box::new(move |cx| state.update(cx, |state, cx| state.change_settings(change, cx)))
+        };
+        paper(words::LOOK_AND_SOUND, look)
+            .child(seam(look))
+            .child(setting(
+                "light",
+                words::LIGHT,
+                words::LIGHT_TEXT,
+                [
+                    (
+                        "day",
+                        words::DAY,
+                        light == Light::Day,
+                        change(|s| s.light = Light::Day),
+                    ),
+                    (
+                        "night",
+                        words::NIGHT,
+                        light == Light::Night,
+                        change(|s| s.light = Light::Night),
+                    ),
+                    (
+                        "computer",
+                        words::LIKE_THE_COMPUTER,
+                        light == Light::Computer,
+                        change(|s| s.light = Light::Computer),
+                    ),
+                ],
+                look,
+            ))
+            .child(seam(look))
+            .child(setting(
+                "sound",
+                words::GAME_SOUND,
+                words::GAME_SOUND_TEXT,
+                [
+                    (
+                        "on",
+                        words::ON,
+                        !settings.quiet,
+                        change(|s| s.quiet = false),
+                    ),
+                    (
+                        "off",
+                        words::OFF,
+                        settings.quiet,
+                        change(|s| s.quiet = true),
+                    ),
+                ],
+                look,
+            ))
+            .child(seam(look))
+            .child(setting(
+                "goblins",
+                words::GOBLINS_IN_GAME,
+                words::GOBLINS_IN_GAME_TEXT,
+                [
+                    (
+                        "show",
+                        words::SHOW,
+                        !settings.hides_goblins,
+                        change(|s| s.hides_goblins = false),
+                    ),
+                    (
+                        "hide",
+                        words::HIDE,
+                        settings.hides_goblins,
+                        change(|s| s.hides_goblins = true),
+                    ),
+                ],
+                look,
+            ))
+            .child(seam(look))
+            .child(setting(
+                "movement",
+                words::MOVEMENT,
+                words::MOVEMENT_TEXT,
+                [
+                    (
+                        "full",
+                        words::FULL,
+                        !settings.reduce_motion,
+                        change(|s| s.reduce_motion = false),
+                    ),
+                    (
+                        "less",
+                        words::LESS,
+                        settings.reduce_motion,
+                        change(|s| s.reduce_motion = true),
+                    ),
+                ],
+                look,
+            ))
     }
 }
 
-pub(super) fn build_tools(
-    state: &Entity<AppState>,
-    details: bool,
-    window: &mut Window,
-    cx: &mut App,
-) -> gpui_kit::Div {
-    let setup = window.use_state(cx, |_, _| Setup::default());
-    let theme = cx.theme();
-    let model = &state.read(cx).toolchain;
-    let checking = ToolchainStatus::default();
-    let tools = model.status.as_ref().unwrap_or(&checking);
-    let mut list = card(theme).flex().flex_col().px_4().py_2().gap_2();
+/// A card with its name.
+fn paper(name: &'static str, look: &Look) -> Div {
+    card(look)
+        .flex_none()
+        .px(px(28.))
+        .pt(px(24.))
+        .pb(px(26.))
+        .flex()
+        .flex_col()
+        .gap(px(14.))
+        .child(title(name, 25.))
+}
+
+/// A line that changes while the director looks at it.
+fn said(id: &'static str, text: String, failed: bool, look: &Look) -> impl IntoElement + use<> {
+    div()
+        .id(id)
+        .role(if failed { Role::Alert } else { Role::Status })
+        .test_support()
+        .aria_label(text.clone())
+        .text_color(if failed { look.jam_text } else { look.soft })
+        .child(text)
+}
+
+/// The id and the word of a choice, whether it is in use, and what it does.
+type Word = (&'static str, &'static str, bool, Box<dyn Fn(&mut App)>);
+
+/// A setting: its name, what it does, and its words to pick.
+fn setting<const N: usize>(
+    id: &str,
+    name: &'static str,
+    text: &'static str,
+    words: [Word; N],
+    look: &Look,
+) -> Div {
+    let words = words.map(|(word, label, here, change)| -> Button {
+        choice(ids::setting(id, word), label, here, look).on_click(move |_, _, cx| change(cx))
+    });
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(12.))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(180.))
+                .child(div().font_weight(FontWeight::EXTRA_BOLD).child(name))
+                .child(div().text_color(look.soft).child(text)),
+        )
+        .child(choices(words, look))
+}
+
+/// The state of each game tool, when one of them is not ready, and how agents are kept in.
+fn part_lines(tools: &ToolchainStatus, look: &Look) -> Vec<Div> {
+    if tools.parts.is_empty() {
+        return Vec::new();
+    }
+    let small = || {
+        div()
+            .text_size(px(14.))
+            .line_height(px(18.))
+            .text_color(look.soft)
+    };
+    let mut lines = Vec::new();
     for (part, name) in [
         (Part::Git, words::GIT),
         (Part::Linker, words::LINKER),
         (Part::Rust, words::RUST),
         (Part::Sandbox, words::SANDBOX),
     ] {
-        let status = tools.get(part);
-        if part == Part::Sandbox && status.is_none() && !cfg!(target_os = "linux") {
-            if details && !tools.parts.is_empty() {
-                list = list.child(div().text_xs().text_color(theme.muted_foreground).child(
-                    if cfg!(target_os = "macos") {
-                        words::PROTECTED
-                    } else {
-                        words::UNPROTECTED
-                    },
-                ));
-            }
-            continue;
-        }
-        let (text, tone) = match status.map(|s| s.state) {
-            None => (words::CHECKING, Tone::Neutral),
-            Some(PartState::Ready) if part == Part::Sandbox => (words::PROTECTED, Tone::Good),
-            Some(PartState::Ready) => (words::INSTALLED, Tone::Good),
-            Some(PartState::Missing) => (words::NOT_INSTALLED, Tone::Warning),
-            Some(PartState::Blocked) => (words::BLOCKED_TOOL, Tone::Danger),
-            Some(PartState::Outdated) => (words::OUTDATED, Tone::Warning),
+        let state = match tools.get(part).map(|status| status.state) {
+            Some(PartState::Missing) => words::NOT_INSTALLED,
+            Some(PartState::Blocked) => words::BLOCKED_TOOL,
+            Some(PartState::Outdated) => words::OUTDATED,
+            Some(PartState::Ready) | None => continue,
         };
-        let version = status.and_then(|s| s.version.clone()).filter(|_| details);
-        list = list
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().font_weight(FontWeight::MEDIUM).child(name))
-                    .children(version.map(|value| {
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(value)
-                    }))
-                    .child(chip(text, tone, theme)),
-            )
-            .children(status.and_then(|s| s.detail.clone()).map(|text| {
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(text)
-            }));
+        let detail = tools.get(part).and_then(|status| status.detail.clone());
+        let detail = detail.map_or_else(String::new, |detail| format!(". {detail}"));
+        lines.push(small().child(format!("{name}: {state}{detail}")));
     }
-    if let Some(command) = tools.linux_packages_command.clone()
-        && tools
-            .get(Part::Linker)
-            .is_some_and(|s| s.state != PartState::Ready)
-    {
-        list = list.child(linux_command(command, theme));
-    }
-    if !tools.parts.is_empty() {
-        list = list.child(install_line(state, &setup, tools, cx));
-    }
-    let mut heading = div()
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(section_title(words::BUILD_TOOLS, theme));
-    if details && !tools.parts.is_empty() {
-        let sizes = words::disk_usage(tools.toolchain_bytes, tools.builds_bytes);
-        heading = heading.child(
+    let kept_in = match tools.get(Part::Sandbox).map(|status| status.state) {
+        Some(PartState::Ready) => Some(words::PROTECTED),
+        None if cfg!(target_os = "macos") => Some(words::PROTECTED),
+        None if cfg!(windows) => Some(words::UNPROTECTED),
+        Some(_) | None => None,
+    };
+    lines.extend(kept_in.map(|text| small().child(format!("{text}."))));
+    let sizes = words::disk_usage(tools.toolchain_bytes, tools.builds_bytes);
+    lines.push(
+        small().child(
             div()
                 .id(ids::DISK_USAGE)
                 .role(Role::Status)
                 .test_support()
                 .aria_label(sizes.clone())
-                .text_xs()
-                .text_color(theme.muted_foreground)
                 .child(sizes),
-        );
-    }
-    div()
-        .max_w(px(CONTENT_WIDTH))
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(heading)
-        .child(list)
+        ),
+    );
+    lines
 }
 
-fn linux_command(command: String, theme: &Theme) -> gpui_kit::Div {
+fn linux_command(command: String, look: &Look) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .items_start()
+        .gap(px(8.))
+        .child(div().text_color(look.soft).child(words::LINUX_HELP))
         .child(
             div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(words::LINUX_HELP),
+                .w_full()
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(12.))
+                .bg(look.wall_2)
+                .text_size(px(13.))
+                .child(command.clone()),
         )
         .child(
-            div()
-                .flex()
-                .gap_2()
-                .items_center()
-                .child(div().flex_1().min_w_0().text_xs().child(command.clone()))
-                .child(
-                    Button::new(ids::COPY_COMMAND)
-                        .label(words::COPY_COMMAND)
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                command.clone(),
-                            ));
-                        }),
-                ),
+            InkButton::new(ids::COPY_COMMAND, words::COPY_COMMAND).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(command.clone()));
+            }),
         )
 }
 
+/// What the game tools do now, and whether it is a problem.
 fn install_status(
-    model: &crate::models::toolchain::ToolchainModel,
+    model: &ToolchainModel,
     tools: &ToolchainStatus,
-    setup: &Setup,
+    error: Option<&str>,
+    waits: bool,
 ) -> (String, bool) {
-    let ready = tools.ready();
+    if let Some(error) = error {
+        return (error.to_owned(), true);
+    }
     let missing = |part| tools.get(part).is_some_and(|s| s.state != PartState::Ready);
-    let can_install = missing(Part::Linker) || missing(Part::Rust);
-    let pending = setup.pending;
     let running = model.installing();
     let progress = model.steps.iter().rev().find(|p| match p.state {
         StepState::Running => running,
@@ -390,114 +493,85 @@ fn install_status(
         }
         StepState::Done => false,
     });
-    let error = setup.error.clone();
-    let failed =
-        error.is_some() || progress.is_some_and(|p| matches!(p.state, StepState::Failed { .. }));
-    let text = error.unwrap_or_else(|| match progress {
-        Some(p) => {
-            if let StepState::Failed { reason } = &p.state {
-                return reason.clone();
+    let text = match progress {
+        Some(progress) => {
+            if let StepState::Failed { reason } = &progress.state {
+                return (reason.clone(), true);
             }
-            let title = match p.step {
+            let step = match progress.step {
                 InstallStep::Linker => words::TOOL_LINKER,
                 InstallStep::Download => words::TOOL_DOWNLOAD,
                 InstallStep::Rust => words::TOOL_RUST,
             };
-            p.line
-                .as_ref()
-                .map_or_else(|| title.to_owned(), |line| format!("{title} · {line}"))
+            let line = progress.line.as_ref();
+            return (
+                line.map_or_else(|| step.to_owned(), |line| format!("{step} · {line}")),
+                false,
+            );
         }
-        None if running => words::INSTALLING.into(),
-        None if pending => words::CHECKING.into(),
-        None if ready => words::TOOLS_READY.into(),
-        None if can_install => words::INSTALL_HINT.into(),
-        None => words::CHECK_MANUALLY.into(),
-    });
-    (text, failed)
+        None if running => words::INSTALLING,
+        None if waits || tools.parts.is_empty() => words::CHECKING,
+        None if tools.ready() => words::TOOLS_READY,
+        None if missing(Part::Linker) || missing(Part::Rust) => words::INSTALL_HINT,
+        None => words::CHECK_MANUALLY,
+    };
+    (text.to_owned(), false)
 }
 
-fn install_line(
-    state: &Entity<AppState>,
-    setup: &Entity<Setup>,
-    tools: &ToolchainStatus,
-    cx: &App,
-) -> gpui_kit::Div {
-    let theme = cx.theme();
-    let model = &state.read(cx).toolchain;
-    let (text, failed) = install_status(model, tools, setup.read(cx));
-    let missing = |part| tools.get(part).is_some_and(|s| s.state != PartState::Ready);
-    let can_install = missing(Part::Linker) || missing(Part::Rust);
-    let licence = cfg!(windows) && missing(Part::Linker);
-    let pending = setup.read(cx).pending;
-    let running = model.installing();
-    let check = setup.clone();
-    let check_state = state.clone();
-    let install = setup.clone();
-    let install_state = state.clone();
-    let row = div()
-        .pt_2()
-        .border_t_1()
-        .border_color(theme.border)
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .id(ids::INSTALL_STATUS)
-                .role(if failed { Role::Alert } else { Role::Status })
-                .test_support()
-                .aria_label(text.clone())
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(if failed {
-                    theme.danger
-                } else if running {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                })
-                .child(text),
-        )
-        .when(!running, |row| {
-            row.child(
-                Button::new(ids::CHECK_TOOLS)
-                    .label(words::CHECK_TOOLS)
-                    .disabled(pending)
-                    .on_click(move |_, _, cx| Setup::submit(&check, &check_state, None, cx)),
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = Look::of(cx);
+        let high = f32::from(window.viewport_size().height) >= HIGH;
+        let back = InkButton::new(ids::SETTINGS_BACK, words::BACK)
+            .icon_only(Ink::Back)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.state.update(cx, AppState::go_back);
+            }));
+        let column = || div().flex_1().min_w_0().flex().flex_col().gap(px(28.));
+        room(&look)
+            .child(
+                div()
+                    .flex_none()
+                    .h(px(70.))
+                    .px(px(24.))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(back)
+                    .child(title(words::SETTINGS, 25.).line_height(px(34.))),
             )
-            .when(can_install, |row| {
-                row.child(
-                    Button::new(ids::INSTALL)
-                        .label(if licence {
-                            words::ACCEPT_INSTALL
-                        } else if failed {
-                            words::RETRY_INSTALL
-                        } else {
-                            words::INSTALL
-                        })
-                        .disabled(pending)
-                        .on_click(move |_, _, cx| {
-                            Setup::submit(&install, &install_state, Some(licence), cx);
-                        }),
-                )
-            })
-        });
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .when(licence && !running, |block| {
-            block.child(
-                div().flex().child(
-                    Button::new(ids::LICENCE)
-                        .icon(IconName::ExternalLink)
-                        .label(words::BUILD_LICENCE)
-                        .on_click(|_, _, cx| {
-                            cx.open_url("https://visualstudio.microsoft.com/license-terms/");
-                        }),
-                ),
+            .child(
+                div()
+                    .id("settings")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(SIDE))
+                    .pt(px(6.))
+                    .flex()
+                    .gap(px(30.))
+                    .child(
+                        column()
+                            .child(self.agents(&look, cx))
+                            .child(self.game_tools(&look, cx))
+                            // Room under the last card.
+                            .child(div().flex_none().h(px(8.))),
+                    )
+                    .child(
+                        column()
+                            .child(self.look_and_sound(&look, cx))
+                            .when(high, |column| {
+                                column.child(
+                                    div()
+                                        .flex_1()
+                                        .flex()
+                                        .items_end()
+                                        .justify_end()
+                                        .pr(px(56.))
+                                        .child(crew(Pose::PecPeek, PEC, false)),
+                                )
+                            }),
+                    ),
             )
-        })
-        .child(row)
+    }
 }

@@ -235,7 +235,7 @@ impl Render for ChatView {
                     .flex()
                     .gap_3()
                     .items_center()
-                    .child(super::first_run::pec(56., &theme))
+                    .child(super::kit::crew(super::kit::Pose::PecPoint, 72., false))
                     .child(page_title(words::PEC_CHAT)),
             )
             .child(

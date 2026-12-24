@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Entity};
 use jg_protocol::WebBuild as Build;
-use jg_protocol::jg_domain::common::{DecisionId, RunId};
+use jg_protocol::jg_domain::common::{DecisionId, RunId, TaskId};
 use jg_protocol::jg_domain::event::AskAnswer;
 
 use crate::models::{AppState, Connection};
@@ -31,6 +31,9 @@ pub fn controls(state: &Entity<AppState>, cx: &App) -> Controls {
     let resume_state = state.clone();
     let resume: Submit<RunId> =
         Rc::new(move |run, cx| resume_state.update(cx, |state, cx| state.resume_run(run, cx)));
+    let leave_state = state.clone();
+    let leave_out: Submit<TaskId> =
+        Rc::new(move |task, cx| leave_state.update(cx, |state, cx| state.leave_out(task, cx)));
     let connected = app.connection == Connection::Connected && app.project.is_some();
     let build = app
         .project
@@ -43,6 +46,7 @@ pub fn controls(state: &Entity<AppState>, cx: &App) -> Controls {
         answer: connected.then_some(answer),
         stop: connected.then_some(stop),
         resume: connected.then_some(resume),
+        leave_out: connected.then_some(leave_out),
         failed_checks: app
             .project
             .as_ref()

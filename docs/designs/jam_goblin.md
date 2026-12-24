@@ -345,7 +345,7 @@ my-game/
       - `created`, `updated`.
     - Body sections: Goal, Approach, Notes. Notes holds the dated decision lines and costs.
     - The path never changes. The status is only the header field, so a status change is a one-line edit that git merges cleanly.
-*   **Decision file.** Header fields: `id`, `title`, `kind` (taste, scope, money, shipping), `options` (a list of label and description), `recommendation` (optional; the very first "the game" decision has none, as in the owner's Bevy template), `decided_at`, `choice`. There is no status field: a decision is waiting until `choice` is set. The body holds the context. When the decision is made, the director's own words are added under "Director".
+*   **Decision file.** Header fields: `id`, `title`, `kind` (taste, scope, money, shipping), `options` (a list of label and description, and an optional `choice`: the value of `GAME_CHOICE` that makes the game play this way), `after` (optional: the task that puts these ways in the game), `recommendation` (optional; the very first "the game" decision has none, as in the owner's Bevy template), `decided_at`, `choice`. There is no status field: a decision is waiting until `choice` is set. The body holds the context. When the decision is made, the director's own words are added under "Director".
 *   **Review record.** Header: `task`, `point` (pitch, task, milestone start, milestone end, style), `reviewer_role`, `runtime`, `model`, `verdict` (pass, findings, blocked). Body: the findings, and what the author changed in reply.
 *   **Asset sidecar (provenance).** One JSON file, `<media file>.json`, next to each generated or imported source file in `art-src/` or `audio-src/`. It holds `provider`, `model`, `prompt`, `cost`, `created`, `task` and `sources` (the paths of the files it was made from, if any). It holds no rights. An agent may write it.
 *   **Rights record (usage rights).** One TOML file per stamped file, at `.jamgoblin/rights/<content hash>.toml`. This is the shape of the owner's template ledger.
@@ -1114,7 +1114,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 *   **Type / Scope**: Rust module.
 *   **Proposed Changes**:
-    - **Type:** `Decision { id: DecisionId, title, kind: DecisionKind { Taste, Scope, Money, Shipping }, options: Vec<DecisionOption { label, description }>, recommendation: Option<String>, decided_at: Option<DateTime>, choice: Option<String>, body: String }`.
+    - **Type:** `Decision { id: DecisionId, title, kind: DecisionKind { Taste, Scope, Money, Shipping }, options: Vec<DecisionOption { label, description, choice: Option<String> }>, recommendation: Option<String>, after: Option<TaskId>, decided_at: Option<DateTime>, choice: Option<String>, body: String }`.
     - **Status:** `fn status(&self) -> DecisionStatus { Waiting, Decided }` is derived. It is `Decided` when `choice` is set.
     - **Validation:**
       - `choice` and `decided_at` are both set or both empty;
@@ -1273,6 +1273,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
     | `check-failed` | a task with a broken header; a task with a missing dependency; an image in `art-src/` with no sidecar; a rights record that does not parse | Failed checks in plain words |
     | `export-blocked` | 5 media files in `game/`, each with sources in `art-src/` or `audio-src/`: 2 sellable; 1 free-plan Suno track (`commercial = "no"`); 1 with `commercial = "unknown"`; 1 changed after it was stamped (hash mismatch) | Three blockers, each with a reason |
     | `rate-limited` | 2 runs whose logs end with `rate_limited { until }` and `state: paused` | "Paused until 14:00 UTC" |
+    | `ways-to-try` | a game card; 4 versions; `decisions/0001-parcel.md`, whose 3 options have a `choice`; 3 media files in `game/` | A question with ways to try in the game |
     | `cli-missing` | a normal project with 3 tasks | Settings when no agent tool is found (the screenshot runner sets `JAMGOBLIN_CLAUDE_PATH=none` and `JAMGOBLIN_CODEX_PATH=none`) |
 
     - **Canonical layout.** Every Rust writer and both Python tools write this layout, and every valid fixture file uses it:

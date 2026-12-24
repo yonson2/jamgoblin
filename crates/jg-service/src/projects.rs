@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 use anyhow::{Context as _, anyhow};
 use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
 use jg_domain::common::{Entry, ProjectId, RelPath};
-use jg_domain::decision::DecisionStatus;
 use jg_domain::event::Role;
 use jg_domain::project::ProjectConfig;
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, replay_start};
@@ -569,7 +568,7 @@ fn glance(snapshot: &ProjectSnapshot, picture: Vec<u8>, live: bool) -> Glance {
         });
     let decisions = snapshot.decisions.iter().filter_map(Entry::ok);
     let waits = decisions
-        .filter(|decision| decision.status() == DecisionStatus::Waiting)
+        .filter(|decision| decision.is_asked(&snapshot.tasks))
         .count()
         + runs().filter(|run| run.ask.is_some()).count();
     let versions = snapshot.versions.iter().filter_map(Entry::ok);

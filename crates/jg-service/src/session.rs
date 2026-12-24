@@ -22,6 +22,7 @@ use crate::builds;
 use crate::plays;
 use crate::producer;
 use crate::projects::{LoadedProject, rejected};
+use crate::rights;
 use crate::scheduler;
 use crate::versions;
 
@@ -277,6 +278,19 @@ impl Session {
                 Ok(loaded) => scheduler::resume_run(&self.service, &loaded, run).await,
                 Err(rejected) => rejected,
             },
+            CommandBody::LeaveOut { project, task } => match self.project(&project) {
+                Ok(loaded) => scheduler::leave_out(&self.service, &loaded, task).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::AnswerRights {
+                project,
+                media,
+                yours,
+            } => match self.project(&project) {
+                Ok(loaded) => rights::answer(&loaded, media, yours).await,
+                Err(rejected) => rejected,
+            },
+            CommandBody::Rest { rests } => agents::rest(&self.service, rests),
             CommandBody::PauseAll => {
                 self.service.pause_all();
                 ReplyResult::Ok(ReplyBody::Done)

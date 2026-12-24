@@ -3,8 +3,10 @@
 //! because macOS gives its fonts only to the main thread. Windows cannot draw without a window.
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
@@ -17,8 +19,8 @@ use jg_app::app_settings::AppSettings;
 use jg_app::assets::AppAssets;
 use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
-use jg_app::models::AppState;
 use jg_app::models::project::ProjectModel;
+use jg_app::models::{AppState, Connection};
 use jg_app::service_client::{DataSource, LocalFuture};
 use jg_app::theme::{self, Look};
 use jg_app::views::Screen;
@@ -28,15 +30,20 @@ use jg_app::views::kit::{
     wall_paper,
 };
 use jg_app::views::root::RootView;
-use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath};
 use jg_protocol::jg_domain::event::EventLine;
 use jg_protocol::jg_domain::note::{Note, NoteId, Point, picture_path, take_path};
-use jg_protocol::jg_domain::snapshot::LogRef;
+use jg_protocol::jg_domain::snapshot::{LogRef, RunState};
 use jg_protocol::jg_domain::task::Department;
+use jg_protocol::toolchain::{Part, PartState, PartStatus, ToolchainStatus};
+use jg_protocol::{PlayBuild, PushEvent};
 use jg_stage::{Phase, Take};
 
 mod common;
+
+/// The pictures of one process: every fourth one.
+const PART: &str = "LOOK_PART";
+const PARTS: usize = 4;
 
 struct LookPage;
 
@@ -379,6 +386,124 @@ fn app(
     view
 }
 
+/// The service found the agent tool, or did not.
+fn agent_tool(state: &mut AppState, runtime: &str, version: Option<&str>) {
+    state.tools.apply(&PushEvent::RuntimeStatus {
+        runtime: runtime.to_owned(),
+        installed: version.is_some(),
+        version: version.map(str::to_owned),
+    });
+}
+
+/// The app with a service that answers, on `screen`.
+fn connected(
+    project: (ProjectModel, PathBuf),
+    screen: Screen,
+    cx: &mut Context<RootView>,
+    change: impl FnOnce(&mut AppState),
+) -> RootView {
+    let view = app(Some(project), screen, cx);
+    view.state.update(cx, |state, _| {
+        state.connection = Connection::Connected;
+        for (runtime, version) in [("claude-code", "2.1.0"), ("codex", "0.178.0")] {
+            agent_tool(state, runtime, Some(version));
+        }
+        state.tools.uses = Some("claude-code".to_owned());
+        change(state);
+    });
+    view
+}
+
+/// The screens of the questions, the parts, the settings and what stands still.
+fn the_rest() {
+    let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
+    for (mode, size, name) in [
+        (day, (1280., 800.), "large"),
+        (night, (1000., 640.), "small"),
+    ] {
+        let picture = |id: &str,
+                       clicks: &[&'static str],
+                       view: &dyn Fn(&mut Context<RootView>) -> RootView| {
+            draw(&format!("{id}-{name}"), mode, size, clicks, view);
+        };
+        picture("ways", &["decision-0090-option-1"], &|cx| {
+            let (game, root) = project("studio-busy");
+            connected((common::with_ways(game), root), Screen::Play, cx, |_| {})
+        });
+        picture("fixture", &["play-the-game"], &|cx| {
+            connected(project("ways-to-try"), Screen::Play, cx, |_| {})
+        });
+        picture("question", &[], &|cx| {
+            connected(project("decision-waiting"), Screen::Play, cx, |_| {})
+        });
+        picture("parts", &[], &|cx| {
+            connected(project("export-blocked"), Screen::Parts, cx, |_| {})
+        });
+        picture("parts-asks", &["answer-now"], &|cx| {
+            connected(project("export-blocked"), Screen::Parts, cx, |_| {})
+        });
+        picture("no-parts", &[], &|cx| {
+            connected(project("new-project"), Screen::Parts, cx, |_| {})
+        });
+        picture("settings", &[], &|cx| {
+            connected(project("studio-busy"), Screen::Settings, cx, |state| {
+                state.toolchain.status = Some(ready_tools());
+            })
+        });
+        picture("stuck", &[], &|cx| {
+            let (game, root) = project("studio-busy");
+            let game = common::with_runs(
+                game,
+                RunState::Failed,
+                "error[E0599]: no method named `glide` found for struct `Knight`",
+            );
+            connected((game, root), Screen::Play, cx, |_| {})
+        });
+        picture("asleep", &[], &|cx| {
+            connected(project("rate-limited"), Screen::Play, cx, |_| {})
+        });
+        picture("rests", &[], &|cx| {
+            let (game, root) = project("studio-busy");
+            let game = common::with_runs(game, RunState::Paused, "You let the goblins rest");
+            connected((game, root), Screen::Play, cx, |state| {
+                state.tools.rests = true;
+                state.notice = Some("A goblin works on this now".to_owned());
+            })
+        });
+        picture("broken", &[], &|cx| {
+            connected(project("check-failed"), Screen::Play, cx, |state| {
+                agent_tool(state, "claude-code", None);
+                agent_tool(state, "codex", None);
+            })
+        });
+        picture("no-game", &["play-the-game", "stage-start"], &|cx| {
+            let (game, root) = project("studio-busy");
+            let mut game = common::with_versions(game);
+            game.play_build = Some(PlayBuild::Failed {
+                reason: "error[E0432]: unresolved import `crate::cape`\n  --> game/src/knight.rs:3:5\nerror: could not compile `game`".to_owned(),
+            });
+            connected((game, root), Screen::Play, cx, |_| {})
+        });
+    }
+}
+
+fn ready_tools() -> ToolchainStatus {
+    let part = |part| PartStatus {
+        part,
+        state: PartState::Ready,
+        version: None,
+        detail: None,
+    };
+    ToolchainStatus {
+        parts: [Part::Git, Part::Linker, Part::Rust, Part::Sandbox]
+            .map(part)
+            .to_vec(),
+        toolchain_bytes: 2_400_000_000,
+        builds_bytes: 615_000_000,
+        ..ToolchainStatus::default()
+    }
+}
+
 /// A chat where the director points at a thing, in a folder with the picture of the note.
 fn with_note(project: ProjectModel) -> (ProjectModel, PathBuf) {
     let point = Point {
@@ -448,10 +573,15 @@ fn draw<V: Render + 'static>(
     view: impl FnOnce(&mut Context<V>) -> V,
 ) {
     // `cargo test -p jg-app --test look -- card` draws only the pictures with this name.
-    if std::env::args()
-        .nth(1)
-        .is_some_and(|only| !name.contains(&only))
-    {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let index = COUNT.fetch_add(1, Ordering::Relaxed);
+    let mine = match std::env::var(PART) {
+        Ok(part) => index % PARTS == part.parse::<usize>().unwrap(),
+        Err(_) => std::env::args()
+            .nth(1)
+            .is_none_or(|only| name.contains(&only)),
+    };
+    if !mine {
         return;
     }
     let platform = gpui_kit::platform::current_platform(true);
@@ -503,6 +633,20 @@ fn draw<V: Render + 'static>(
 
 fn main() {
     if cfg!(windows) {
+        return;
+    }
+    // Only the main thread can draw, so all the pictures need more than one process.
+    if std::env::args().len() == 1 && std::env::var_os(PART).is_none() {
+        let program = std::env::current_exe().unwrap();
+        let start = |part: usize| {
+            let mut child = Command::new(&program);
+            child.env(PART, part.to_string()).spawn().unwrap()
+        };
+        let parts: Vec<_> = (0..PARTS).map(start).collect();
+        let ends = parts.into_iter().map(|mut part| part.wait().unwrap());
+        // Every process ends before the test does.
+        let ends: Vec<_> = ends.collect();
+        assert!(ends.iter().all(ExitStatus::success), "{ends:?}");
         return;
     }
     let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
@@ -583,6 +727,7 @@ fn main() {
             versions,
         );
     }
+    the_rest();
     if game().is_some() {
         with_a_game();
     }
@@ -665,6 +810,12 @@ fn with_a_game() {
             )
         },
     );
+    let ways = |cx: &mut Context<RootView>| {
+        let (mut game, root) = project("studio-busy");
+        game.play_build = self::game();
+        connected((common::with_ways(game), root), Screen::Play, cx, |_| {})
+    };
+    draw("game-ways", day, large, &["decision-0090-option-1"], ways);
     let clicks = ["stage-start", "stage-touches", "stage"];
     draw("game-day", day, large, &clicks, |cx| {
         play_screen("studio-busy", game(), cx)

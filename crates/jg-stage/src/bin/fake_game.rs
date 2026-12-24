@@ -2,7 +2,8 @@
 //! toolchain and no GPU. A square falls and follows the finger. The title waits for a touch, and a
 //! run ends after 600 steps.
 //!
-//! `FAKE_GAME` makes it bad: `crash`, `hang`, `noise` or `size`.
+//! `FAKE_GAME` makes it bad: `crash`, `hang`, `noise` or `size`. `GAME_CHOICE` gives the square
+//! another name.
 
 use std::io::{BufRead as _, Write as _};
 
@@ -14,6 +15,7 @@ struct Fake {
     width: u32,
     height: u32,
     seed: u64,
+    name: String,
     step: u32,
     run: u32,
     run_step: u32,
@@ -55,7 +57,7 @@ impl Fake {
             number(value);
         }
         let things = if self.run_step > 0 {
-            format!("Square\t{} {} {SQUARE} {SQUARE}\n", self.x, self.y)
+            format!("{}\t{} {} {SQUARE} {SQUARE}\n", self.name, self.x, self.y)
         } else {
             String::new()
         };
@@ -84,6 +86,7 @@ fn main() {
         width: width.parse().expect("a width"),
         height: height.parse().expect("a height"),
         seed: env("GAME_SEED").parse().unwrap_or(1),
+        name: std::env::var("GAME_CHOICE").unwrap_or("Square".to_owned()),
         ..Fake::default()
     };
     if bad == "size" {

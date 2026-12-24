@@ -11,11 +11,11 @@ use jg_protocol::jg_domain::check::CheckFailure;
 use jg_protocol::jg_domain::common::{
     ContentHash, DateTime, Entry, ItemRef, ProjectId, RelPath, RunId, TaskId,
 };
-use jg_protocol::jg_domain::decision::{Decision, DecisionStatus};
+use jg_protocol::jg_domain::decision::Decision;
 use jg_protocol::jg_domain::event::{Event, EventLine, Outcome, Role};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
-    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, department,
+    GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
 };
 use jg_protocol::jg_domain::task::{
     Column, Department, Task, TaskStatus, board_column, is_finished,
@@ -298,6 +298,41 @@ impl ProjectModel {
             .collect()
     }
 
+    /// The oldest question of Pec that the director can answer now.
+    pub fn question(&self) -> Option<&Decision> {
+        self.needs_you().into_iter().find_map(|item| match item {
+            NeedsYou::Decision(decision) => Some(decision),
+            _ => None,
+        })
+    }
+
+    /// The newest run that stands still with no question: the agent tool has a limit, or the
+    /// director stopped it.
+    pub fn asleep(&self) -> Option<&RunSummary> {
+        let runs = || self.runs.iter().map(|run| &run.summary);
+        let is_newest = |run: &&RunSummary| {
+            let same = |other: &&RunSummary| (other.role, other.task) == (run.role, run.task);
+            !runs().filter(same).any(|other| other.started > run.started)
+        };
+        runs()
+            .filter(|run| run.state == RunState::Paused && run.ask.is_none())
+            .filter(is_newest)
+            // The director can start only a goblin again, not Pec.
+            .max_by_key(|run| (run.role == Role::Worker, run.started))
+    }
+
+    /// Each thing that waits for the director in the notes, by its name.
+    pub fn waits(&self) -> Vec<String> {
+        let items = self.needs_you().into_iter();
+        let items = items.filter(|item| !matches!(item, NeedsYou::Blocked(_)));
+        let mut waits: Vec<String> = items.map(|item| self.needs_you_name(&item)).collect();
+        waits.extend(self.open_asks().into_iter().map(|run| self.task_title(run)));
+        let failed = self.failed_runs();
+        let failed = failed.iter().filter_map(|(run, _)| self.run(run));
+        waits.extend(failed.map(|run| self.task_title(run)));
+        waits
+    }
+
     /// The producer has a message to answer. The text of the answer can come late, all at once.
     pub fn producer_is_working(&self) -> bool {
         self.runs
@@ -336,7 +371,7 @@ impl ProjectModel {
     pub fn needs_you(&self) -> Vec<NeedsYou<'_>> {
         let decisions = self
             .decisions()
-            .filter(|decision| decision.status() == DecisionStatus::Waiting)
+            .filter(|decision| decision.is_asked(&self.snapshot.tasks))
             .map(NeedsYou::Decision);
         let approvals = self
             .tasks()

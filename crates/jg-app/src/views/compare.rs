@@ -196,7 +196,7 @@ impl CompareView {
                 notice(
                     crew_at_work(Department::Code, 150., false, None),
                     words::GOBLINS_FETCH,
-                    Some(words::GOBLINS_BUILD_TEXT),
+                    Some(words::GOBLINS_BUILD_TEXT.to_owned()),
                     line,
                     1,
                     look,

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task};
 use jg_protocol::jg_domain::card::CardLine;
-use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId};
+use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId, TaskId};
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
 use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PlayBuild, PushEvent, ReplyBody, WebBuild};
@@ -53,14 +53,14 @@ pub enum ErrorScreen {
 
 pub struct AppState {
     pub screen: Screen,
+    /// Where the way back from Settings goes.
+    from: Screen,
     pub connection: Connection,
     pub project: Option<Entity<ProjectModel>>,
     pub tools: ToolsModel,
     pub toolchain: ToolchainModel,
     pub notice: Option<String>,
     pub error: Option<ErrorScreen>,
-    /// No project to open: the window shows the first-run screen.
-    pub first_run: bool,
     /// The games on the shelf, from `look_at_games`.
     pub shelf: ShelfModel,
     /// `start_idea` or `make_game` waits for the service.
@@ -120,13 +120,13 @@ impl AppState {
     pub fn new(clock: AnimationClock, settings: AppSettings, source: Rc<dyn DataSource>) -> Self {
         Self {
             screen: Screen::default(),
+            from: Screen::Shelf,
             connection: Connection::Connecting,
             project: None,
             tools: ToolsModel::default(),
             toolchain: ToolchainModel::default(),
             notice: None,
             error: None,
-            first_run: false,
             shelf: ShelfModel::default(),
             creating: false,
             clock,
@@ -150,6 +150,9 @@ impl AppState {
     }
 
     pub fn show(&mut self, screen: Screen, cx: &mut Context<Self>) {
+        if self.screen != Screen::Settings {
+            self.from = self.screen;
+        }
         self.screen = screen;
         self.load_for_screen(cx);
         if screen == Screen::Shelf {
@@ -158,10 +161,36 @@ impl AppState {
         cx.notify();
     }
 
-    pub fn set_reduce_motion(&mut self, value: bool, cx: &mut Context<Self>) {
-        self.settings.reduce_motion = value;
+    /// Leaves Settings.
+    pub fn go_back(&mut self, cx: &mut Context<Self>) {
+        self.show(self.from, cx);
+    }
+
+    pub fn change_settings(
+        &mut self,
+        change: impl FnOnce(&mut AppSettings),
+        cx: &mut Context<Self>,
+    ) {
+        let light = self.settings.light;
+        change(&mut self.settings);
+        if self.settings.light != light {
+            crate::theme::set_light(self.settings.light, cx);
+        }
         self.save_settings();
         cx.notify();
+    }
+
+    /// What waits for the director's answer, in one line. The files of the game wait in Parts.
+    pub fn waits_text(&self, cx: &App) -> Option<String> {
+        if self.tools.none_found() {
+            return Some(words::NO_AGENT_TOOL.to_owned());
+        }
+        let mut waits = self.project.as_ref()?.read(cx).waits();
+        match waits.len() {
+            0 => None,
+            1 => waits.pop(),
+            count => Some(format!("{count} {}", words::ITEMS_WAITING)),
+        }
     }
 
     /// Reads the logs the current screen shows and the snapshot does not hold.
@@ -470,7 +499,6 @@ impl AppState {
                 if waited {
                     this.notice = None;
                 }
-                this.first_run = false;
                 this.opening = Some(project.clone());
                 this.subscribed = Some(project.clone());
                 if !this.has_idea() {
@@ -622,6 +650,27 @@ impl AppState {
         self.submit(|project| CommandBody::ResumeRun { project, run }, cx);
     }
 
+    /// The game goes on without what a task makes. Pec hears it.
+    pub fn leave_out(&self, task: TaskId, cx: &mut Context<Self>) {
+        self.submit(|project| CommandBody::LeaveOut { project, task }, cx);
+    }
+
+    /// The director says if they may use and sell a file of the game.
+    pub fn answer_rights(&self, media: RelPath, yours: bool, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::AnswerRights {
+            project,
+            media,
+            yours,
+        };
+        self.submit(body, cx);
+    }
+
+    /// The goblins of every game rest, or work again. `ToolsModel::rests` changes with the push.
+    pub fn rest(&self, rests: bool, cx: &mut Context<Self>) {
+        let answer = self.command(CommandBody::Rest { rests }, cx);
+        Self::show_refusal(answer, cx);
+    }
+
     /// The app quits: the runs pause, and the next start goes on with them. This is no `Task`,
     /// because GPUI runs no tasks during a quit.
     pub fn pause_all(&self) -> impl Future<Output = ()> + use<> {
@@ -635,7 +684,10 @@ impl AppState {
 
     /// Sends a command about the open project, and shows a refusal as the notice.
     fn submit(&self, body: impl FnOnce(ProjectId) -> CommandBody, cx: &mut Context<Self>) {
-        let answer = self.project_command(body, cx);
+        Self::show_refusal(self.project_command(body, cx), cx);
+    }
+
+    fn show_refusal(answer: Task<Result<(), String>>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             if let Err(reason) = answer.await {
                 let _ = this.update(cx, |this, cx| {
@@ -723,7 +775,9 @@ impl AppState {
             self.error = Some(ErrorScreen::NewerFormat);
         } else {
             self.notice = Some(format!("{}: {reason}", words::OPEN_FAILED));
-            self.first_run = self.project.is_none();
+            if self.project.is_none() {
+                self.show(Screen::Shelf, cx);
+            }
         }
         cx.notify();
     }

@@ -17,7 +17,7 @@ use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use tokio::sync::{Notify, watch};
 
 use crate::projects::{LoadedProject, rejected};
-use crate::{Service, plays, runs, worker};
+use crate::{Service, plays, producer, runs, tools, worker};
 
 /// The work on one open game.
 pub struct Work {
@@ -41,6 +41,7 @@ pub struct Work {
 }
 
 struct Live {
+    task: TaskId,
     run: RunId,
     stop: watch::Sender<bool>,
 }
@@ -105,6 +106,17 @@ impl Work {
 
     fn live(&self) -> MutexGuard<'_, Option<Live>> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits a short time for a run that the director stopped. Its log says so before it ends.
+    async fn stopped(&self) {
+        let stops = || self.live().as_ref().is_some_and(|live| *live.stop.borrow());
+        for _ in 0..100 {
+            if !stops() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }
 
@@ -188,6 +200,7 @@ pub fn start(service: &Arc<Service>, project: &Arc<LoadedProject>) {
 
 fn can_work(service: &Service, project: &LoadedProject) -> bool {
     service.takes_work()
+        && !service.agents.rests()
         && project.work.is_allowed()
         && service.agents.current().is_some()
         && service.toolchain.can_build()
@@ -279,6 +292,7 @@ async fn work(
     let (stop, stopped) = watch::channel(false);
     let set_live = |run: &RunId| {
         *project.work.live() = Some(Live {
+            task,
             run: run.clone(),
             stop,
         });
@@ -332,6 +346,37 @@ pub async fn resume_run(
     reply
 }
 
+/// The director does not want what a task makes. The producer hears it.
+pub async fn leave_out(
+    service: &Arc<Service>,
+    project: &Arc<LoadedProject>,
+    task: TaskId,
+) -> ReplyResult {
+    if project.is_replayed() {
+        return rejected("a replayed project is read-only");
+    }
+    project.work.stopped().await;
+    let left = Arc::clone(project);
+    let left = tokio::task::spawn_blocking(move || {
+        let live = left.work.live();
+        if live.as_ref().is_some_and(|live| live.task == task) {
+            return Err("a goblin works on this now".to_owned());
+        }
+        tools::leave_out(&left, task)
+    });
+    match left.await {
+        Ok(Ok(title)) => {
+            producer::tell(service, project, &format!("Leave it out: {title}"));
+            project.work.wake();
+            ReplyResult::Ok(ReplyBody::Done)
+        }
+        Ok(Err(reason)) => rejected(reason),
+        Err(error) => ReplyResult::Error {
+            message: error.to_string(),
+        },
+    }
+}
+
 pub async fn answer_ask(
     service: &Arc<Service>,
     project: &Arc<LoadedProject>,
@@ -368,6 +413,7 @@ async fn change(
     if project.is_replayed() {
         return rejected("a replayed project is read-only");
     }
+    project.work.stopped().await;
     let (service, project) = (Arc::clone(service), Arc::clone(project));
     let changed = tokio::task::spawn_blocking(move || -> Result<Result<(), String>> {
         // Held to the end, so two clicks give one event.

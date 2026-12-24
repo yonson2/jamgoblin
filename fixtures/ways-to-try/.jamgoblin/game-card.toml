@@ -1,0 +1,7 @@
+name = "Comet Post"
+you_are = "A tiny rocket with a mailbag"
+you_do = "Fly in slow curves and drop parcels on small planets"
+you_win = "All parcels are home before the fuel is empty"
+it_feels = "Slow, warm and a bit funny"
+you_play_it = "On a phone, with one finger"
+colours = ["#2a1f80", "#7a62e0", "#ff9d7a", "#ffd9c9"]

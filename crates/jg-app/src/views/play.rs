@@ -18,12 +18,13 @@ use crate::models::AppState;
 use crate::models::compare::CompareModel;
 use crate::models::project::{ProjectModel, short_title, version_title};
 use crate::models::stage::{Program, StageModel};
-use crate::theme::{FONT, Look};
+use crate::theme::Look;
 use crate::views::Screen;
 use crate::views::away::AwayView;
+use crate::views::bar::bar;
 use crate::views::compare::CompareView;
-use crate::views::director::{Bindings, WebBuild};
-use crate::views::kit::{Fill, Ink, InkButton, shelf, title, version_jar};
+use crate::views::director::Bindings;
+use crate::views::kit::{Fill, room, shelf, version_jar};
 use crate::views::notes::NotesView;
 use crate::views::stage::StageView;
 use crate::words;
@@ -52,7 +53,7 @@ pub struct PlayView {
 }
 
 /// What the director wants to do with a version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// See it beside the one before it.
     See(u32),
@@ -61,8 +62,12 @@ pub enum Choice {
     GoBack(u32),
     /// Play this version.
     Try(u32),
+    /// Play a way of a question, by its value of `GAME_CHOICE`.
+    TryWay(String),
     /// Play the game as it is now.
     Play,
+    /// Go to the notes.
+    Notes,
     Close,
 }
 
@@ -75,8 +80,13 @@ impl PlayView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let model = cx.new(|_| StageModel::new(sound));
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        let model = cx.new(|cx| StageModel::new(sound && !state.read(cx).settings.quiet));
+        cx.observe(&state, |view, state, cx| {
+            let sound = view.sound && !state.read(cx).settings.quiet;
+            view.model.update(cx, |model, _| model.set_sound(sound));
+            cx.notify();
+        })
+        .detach();
         // Not at each picture: only the lid of the version in play is on this view.
         cx.observe(&model, |view, model, cx| {
             let program = model.read(cx).program();
@@ -89,8 +99,10 @@ impl PlayView {
         let game = cx.new(|cx| StageView::new(state.clone(), model.clone(), window, cx));
         let notes = cx
             .new(|cx| NotesView::new(state.clone(), project.clone(), bindings.clone(), window, cx));
-        cx.subscribe(&notes, |view, _, choice, cx| view.on_choice(*choice, cx))
-            .detach();
+        cx.subscribe(&notes, |view, _, choice, cx| {
+            view.on_choice(choice.clone(), cx);
+        })
+        .detach();
         Self {
             project,
             state,
@@ -133,8 +145,10 @@ impl PlayView {
             let state = self.state.clone();
             state.update(cx, |state, cx| state.played(cx));
             let away = cx.new(|cx| AwayView::new(state, new, cx));
-            cx.subscribe(&away, |view, _, choice, cx| view.on_choice(*choice, cx))
-                .detach();
+            cx.subscribe(&away, |view, _, choice, cx| {
+                view.on_choice(choice.clone(), cx);
+            })
+            .detach();
             self.away = Some(away);
         }
     }
@@ -165,6 +179,11 @@ impl PlayView {
                 self.away = None;
                 self.take_jar(number, cx);
             }
+            Choice::TryWay(way) => {
+                self.close(cx);
+                self.stage.update(cx, |stage, cx| stage.try_way(way, cx));
+            }
+            Choice::Notes => self.away = None,
             Choice::Play => {
                 self.away = None;
                 self.close(cx);
@@ -181,12 +200,15 @@ impl PlayView {
         let Some(before) = before else { return };
         self.model.update(cx, StageModel::pause);
         let last = self.model.read(cx).last_take().cloned();
-        let (state, sound) = (self.state.clone(), self.sound);
+        let state = self.state.clone();
+        let sound = self.sound && !state.read(cx).settings.quiet;
         let model =
             cx.new(|cx| CompareModel::new(state.clone(), (before, number), last, sound, cx));
         let view = cx.new(|cx| CompareView::new(state, model, cx));
-        cx.subscribe(&view, |view, _, choice, cx| view.on_choice(*choice, cx))
-            .detach();
+        cx.subscribe(&view, |view, _, choice, cx| {
+            view.on_choice(choice.clone(), cx);
+        })
+        .detach();
         self.compare = Some(view);
         self.notes
             .update(cx, |notes, cx| notes.compares(Some(number), cx));
@@ -202,7 +224,8 @@ impl PlayView {
         let model = self.model.read(cx);
         let project = self.state.read(cx).project.as_ref();
         let build = project.and_then(|project| project.read(cx).play_build.clone());
-        if !model.is_live() || model.wanted().is_some() || model.newer(build.as_ref()) {
+        let other = model.wanted().is_some() || model.way().is_some();
+        if !model.is_live() || other || model.newer(build.as_ref()) {
             self.stage.update(cx, |stage, cx| stage.play(None, cx));
         }
     }
@@ -211,7 +234,8 @@ impl PlayView {
     fn take_jar(&mut self, number: u32, cx: &mut Context<Self>) {
         self.close(cx);
         let on_stage = self.program.as_ref().and_then(|program| program.version);
-        if on_stage != Some(number) || !self.model.read(cx).is_live() {
+        let model = self.model.read(cx);
+        if on_stage != Some(number) || !model.is_live() || model.way().is_some() {
             let project = self.state.read(cx).project.as_ref();
             let current = project.and_then(|project| project.read(cx).current_version());
             // The demo of the template has no version.
@@ -221,86 +245,6 @@ impl PlayView {
         }
         cx.notify();
     }
-
-    fn bar(&self, name: String, look: &Look, cx: &App) -> Div {
-        let go = |screen: Screen| {
-            let state = self.state.clone();
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                state.update(cx, |state, cx| state.show(screen, cx));
-            }
-        };
-        let controls = (self.bindings)(&self.state, cx);
-        let web = matches!(controls.build, WebBuild::Ready(_))
-            .then_some(controls.play)
-            .flatten();
-        div()
-            .flex_none()
-            .h(px(70.))
-            .px(px(24.))
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(
-                InkButton::new(ids::TO_SHELF, words::YOUR_GAMES)
-                    .icon_only(Ink::Shelf)
-                    .on_click(go(Screen::Shelf)),
-            )
-            .child(
-                title(name, 25.)
-                    .line_height(px(34.))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate(),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .gap(px(4.))
-                    .p(px(4.))
-                    .rounded(px(16.))
-                    .bg(look.wall_2)
-                    .child(tab("tab-play", words::PLAY, true, look))
-                    .child(
-                        tab("tab-parts", words::PARTS, false, look).on_click(go(Screen::Assets)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .justify_end()
-                    .gap(px(14.))
-                    .children(web.map(|play| {
-                        InkButton::new(ids::STAGE_WEB, words::PLAY_WEB)
-                            .icon(Ink::Share)
-                            .on_click(move |_, _, cx| play((), cx))
-                    }))
-                    .child(
-                        InkButton::new("play-settings", words::SETTINGS)
-                            .icon_only(Ink::Gear)
-                            .on_click(go(Screen::Settings)),
-                    ),
-            )
-    }
-}
-
-fn tab(id: &'static str, label: &'static str, here: bool, look: &Look) -> Button {
-    let focus = look.jam_text;
-    Button::new(id)
-        .accessibility_label(label)
-        .h(px(38.))
-        .px(px(18.))
-        .rounded(px(13.))
-        .border(px(2.5))
-        .border_color(gpui_kit::transparent_black())
-        .text_size(px(15.))
-        .font_weight(FontWeight::BOLD)
-        .text_color(look.text)
-        .focus_visible(move |style| style.border_color(focus))
-        .when(here, |tab| tab.bg(look.panel).border_color(look.line))
-        .when(!here, gpui_kit::Styled::cursor_pointer)
-        .child(label)
 }
 
 /// One jar on the shelf.
@@ -467,17 +411,8 @@ impl Render for PlayView {
         // The stage of the first minutes shows what comes.
         let jars = (!project.is_first()).then(|| jars(project, on_stage));
         let name = project.title().to_owned();
-        let page = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(look.wall)
-            .text_color(look.text)
-            .text_size(px(15.))
-            .line_height(px(21.))
-            .font_family(FONT)
-            .font_weight(FontWeight::MEDIUM)
-            .child(self.bar(name, &look, cx));
+        let controls = (self.bindings)(&self.state, cx);
+        let page = room(&look).child(bar(&self.state, name, Screen::Play, &controls, &look, cx));
         if let Some(away) = self.away.as_ref().filter(|_| self.compare.is_none()) {
             return page.child(div().flex_1().min_h_0().child(away.clone()));
         }

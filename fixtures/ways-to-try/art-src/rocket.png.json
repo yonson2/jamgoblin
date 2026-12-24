@@ -1,0 +1,7 @@
+{
+  "provider": "fixture",
+  "model": "make_media.py",
+  "prompt": "Flat image for art-src/rocket.png",
+  "created": "2026-12-14T09:00:00Z",
+  "content_hash": "d87a577e367f190133224eedb5e4362f87b7ff5607ac28a5c128fb828b0c7be6"
+}

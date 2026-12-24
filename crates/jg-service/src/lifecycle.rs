@@ -11,7 +11,7 @@ use jg_domain::common::DateTime;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
-use crate::Service;
+use crate::{Service, agents};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Presence {
@@ -74,6 +74,20 @@ impl Service {
             .is_err()
         {
             std::future::pending::<()>().await;
+        }
+    }
+
+    /// Returns when the director quits the app, or lets the goblins rest.
+    pub async fn halt(&self) {
+        let mut pushes = self.pushes.subscribe();
+        let rest = async {
+            while !self.agents.rests() {
+                agents::until_changed(&mut pushes).await;
+            }
+        };
+        tokio::select! {
+            () = self.quit() => {}
+            () = rest => {}
         }
     }
 

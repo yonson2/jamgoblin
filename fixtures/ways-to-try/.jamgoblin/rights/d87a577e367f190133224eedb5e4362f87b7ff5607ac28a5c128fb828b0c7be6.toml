@@ -1,0 +1,7 @@
+path = "art-src/rocket.png"
+content_hash = "d87a577e367f190133224eedb5e4362f87b7ff5607ac28a5c128fb828b0c7be6"
+plan = "Fixture media"
+commercial = "yes"
+evidence = "Made by tools/fixtures/make_media.py"
+stamped_by = "service"
+stamped_at = 2026-12-14T09:00:00Z

@@ -253,7 +253,7 @@ impl Client {
     /// The next status of the agent tools.
     async fn agent_tools(&mut self) -> (Option<String>, Option<Login>) {
         loop {
-            if let PushEvent::AgentTools { uses, logins } = self.push().await {
+            if let PushEvent::AgentTools { uses, logins, .. } = self.push().await {
                 return (uses, logins.get("codex").copied());
             }
         }
@@ -267,7 +267,7 @@ impl Client {
         let reply = self.command_with(log_in, &mut pushed).await;
         assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
         let done = |push: &PushEvent| {
-            matches!(push, PushEvent::AgentTools { uses: Some(uses), logins }
+            matches!(push, PushEvent::AgentTools { uses: Some(uses), logins, .. }
                 if uses == "codex" && logins["codex"] == Login::In)
         };
         // The login can end before the reply arrives.

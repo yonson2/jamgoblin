@@ -7,7 +7,7 @@ use jg_domain::common::{
     ContentHash, Cost, DecisionId, Entry, ItemRef, ProjectData, ProjectId, RelPath, RunId, TaskId,
     is_media,
 };
-use jg_domain::decision::{DecisionStatus, parse_decision};
+use jg_domain::decision::{DecisionOption, DecisionStatus, parse_decision, write_decision};
 use jg_domain::frontmatter::{FrontmatterError, split};
 use jg_domain::project::{needed_schema, parse_project_config};
 use jg_domain::rules::check;
@@ -178,6 +178,43 @@ fn decisions_are_validated() {
         let error = parse(extra).unwrap_err();
         assert!(error.problem.starts_with(field), "{extra}: {error}");
     }
+}
+
+#[test]
+fn the_director_can_try_every_way_or_none() {
+    let path = RelPath::new("d.md");
+    let decision = decision("0003", "after = \"0001\"\n");
+    let mut decision = parse_decision(&path, &decision).unwrap();
+    assert!(!decision.is_tried());
+    decision.options.push(DecisionOption {
+        label: "B".to_owned(),
+        ..decision.options[0].clone()
+    });
+    let mut with_ways = |ways: [Option<&str>; 2]| {
+        for (option, way) in decision.options.iter_mut().zip(ways) {
+            option.choice = way.map(str::to_owned);
+        }
+        parse_decision(&path, &write_decision(&decision))
+    };
+    let long = "x".repeat(41);
+    for bad in ["jump", "", "Jump", "a b", long.as_str()] {
+        assert!(with_ways([Some("jump"), Some(bad)]).is_err(), "{bad}");
+    }
+    assert!(with_ways([Some("jump"), None]).is_err());
+    let decision = with_ways([Some("jump"), Some("hit-it")]).unwrap();
+    assert!(decision.is_tried());
+    assert_eq!(decision.options[1].choice.as_deref(), Some("hit-it"));
+
+    let with = |status: &str| {
+        let project = data(&[task("0001", status, "")], &[]);
+        decision.is_asked(&project.tasks)
+    };
+    assert!(with("done"));
+    assert!(!with("active"), "the ways are not in the game yet");
+    assert!(
+        decision.is_asked(&[]),
+        "a task that is gone holds nothing up"
+    );
 }
 
 #[test]

@@ -230,6 +230,25 @@ async fn every_client_message_round_trips() {
                 runtime: "codex".into(),
             },
         },
+        ClientMessage::Command {
+            id: 23,
+            body: CommandBody::LeaveOut {
+                project: p.clone(),
+                task: TaskId(5),
+            },
+        },
+        ClientMessage::Command {
+            id: 24,
+            body: CommandBody::AnswerRights {
+                project: p.clone(),
+                media: RelPath::new("game/a.png"),
+                yours: true,
+            },
+        },
+        ClientMessage::Command {
+            id: 25,
+            body: CommandBody::Rest { rests: true },
+        },
     ];
     for message in &clients {
         round_trip(message).await;
@@ -331,6 +350,7 @@ async fn every_service_message_round_trips() {
         ServiceMessage::Push(PushEvent::AgentTools {
             uses: Some("codex".into()),
             logins: [("codex".to_owned(), Login::In)].into(),
+            rests: true,
         }),
         ServiceMessage::Push(PushEvent::ServiceNotice {
             text: "Hello".into(),

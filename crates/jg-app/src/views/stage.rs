@@ -152,16 +152,25 @@ impl StageView {
         .detach();
     }
 
-    /// Plays a version, or the game as it is now. With no program, the service builds it first.
+    /// Plays a version, or the game as it is now.
     pub fn play(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
+        self.start(version, None, cx);
+    }
+
+    /// Plays the game as it is now, with a way of a question.
+    pub fn try_way(&mut self, way: String, cx: &mut Context<Self>) {
+        self.start(None, Some(way), cx);
+    }
+
+    /// With no program, the service builds it first.
+    fn start(&mut self, version: Option<u32>, way: Option<String>, cx: &mut Context<Self>) {
         if version.is_none() {
             self.state.update(cx, |state, cx| state.played(cx));
         }
         let build = play_build(self.state.read(cx), version, cx);
-        if self
-            .model
-            .update(cx, |model, cx| model.begin(version, build.as_ref(), cx))
-        {
+        if self.model.update(cx, |model, cx| {
+            model.begin(version, way, build.as_ref(), cx)
+        }) {
             return;
         }
         let state = self.state.clone();
@@ -624,60 +633,114 @@ impl StageView {
         look: &Look,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (goblin, heading, text, detail) = match self.model.read(cx).status() {
-            Status::Building => (
+        let card = match self.model.read(cx).status() {
+            Status::Building => notice(
                 crew_at_work(Department::Code, GOBLIN, false, ms),
                 words::GOBLINS_BUILD,
-                Some(words::GOBLINS_BUILD_TEXT),
+                Some(words::GOBLINS_BUILD_TEXT.to_owned()),
                 line.unwrap_or_default(),
-            ),
-            Status::Stopped(problem, log) => {
-                let (heading, text) = match problem {
-                    Problem::NoBuild => (words::GAME_NOT_BUILT, None),
-                    Problem::NotStarted => (words::GAME_NOT_STARTED, None),
-                    Problem::Crashed => (words::GAME_CRASHED, Some(words::GAME_SAFE)),
-                    Problem::Hung => (words::GAME_HUNG, Some(words::GAME_SAFE)),
-                };
-                (
-                    crew(Pose::PecStuck, GOBLIN, false),
-                    heading,
-                    text,
-                    log.clone(),
-                )
-            }
+                1,
+                look,
+            )
+            .into_any_element(),
+            Status::Stopped(problem, log) => self.stopped(*problem, log, look, cx),
             _ => return None,
         };
-        let failed = *self.model.read(cx).status() != Status::Building;
-        Some(
-            div()
-                .absolute()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    notice(
-                        goblin,
-                        heading,
-                        text,
-                        detail,
-                        if failed { 4 } else { 1 },
-                        look,
-                    )
-                    .when(failed, |card| {
-                        card.child(
-                            InkButton::new(ids::STAGE_START, words::TRY_AGAIN)
-                                .icon(Ink::Loop)
-                                .jam()
-                                .on_click(cx.listener(|view, _, _, cx| {
-                                    let wanted = view.model.read(cx).wanted();
-                                    view.play(wanted, cx);
-                                })),
-                        )
-                    }),
-                )
-                .into_any_element(),
+        let place = div().absolute().size_full();
+        let place = place.flex().items_center().justify_center();
+        Some(place.child(card).into_any_element())
+    }
+
+    /// Why the game stopped, and what the director can do now.
+    fn stopped(&self, problem: Problem, log: &str, look: &Look, cx: &Context<Self>) -> AnyElement {
+        let state = self.state.read(cx);
+        let model = self.model.read(cx);
+        let project = state.project.as_ref().map(|project| project.read(cx));
+        // A game that ran is good enough to run again.
+        let ran = matches!(problem, Problem::Crashed | Problem::Hung);
+        let before = project
+            .filter(|_| !ran && model.wanted().is_none())
+            .and_then(|project| project.current_version()?.before);
+        let no_tools = problem == Problem::NoBuild
+            && state
+                .toolchain
+                .status
+                .as_ref()
+                .is_some_and(|it| !it.ready());
+        let (heading, pose) = match problem {
+            Problem::NoBuild if no_tools => (words::NEEDS_TOOLS, Pose::PecAsk),
+            Problem::NoBuild => (words::GAME_NOT_BUILT, Pose::PecStuck),
+            Problem::NotStarted => (words::GAME_NOT_STARTED, Pose::PecPeek),
+            Problem::Crashed => (words::GAME_CRASHED, Pose::PecStuck),
+            Problem::Hung => (words::GAME_HUNG, Pose::PecStuck),
+        };
+        let can_look = !no_tools && state.can_send();
+        let text = match before {
+            _ if no_tools => Some(words::NEEDS_TOOLS_TEXT.to_owned()),
+            _ if ran => Some(words::GAME_SAFE.to_owned()),
+            Some(before) if can_look => Some(words::go_back_or_look(before)),
+            _ => None,
+        };
+        let again = InkButton::new(ids::STAGE_START, words::TRY_AGAIN)
+            .icon(Ink::Loop)
+            .on_click(cx.listener(|view, _, _, cx| {
+                let model = view.model.read(cx);
+                let (version, way) = (model.wanted(), model.way().map(str::to_owned));
+                view.start(version, way, cx);
+            }));
+        let said = format!("{heading}. {}\n\n```\n{log}\n```", words::LET_CODE_LOOK);
+        notice(
+            crew(pose, GOBLIN, false),
+            heading,
+            text,
+            log.to_owned(),
+            4,
+            look,
         )
+        .child(
+            div()
+                .mt(px(4.))
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .gap(px(10.))
+                .when(no_tools, |row| {
+                    row.child(
+                        InkButton::new(ids::GET_TOOLS, words::GET_TOOLS)
+                            .icon(Ink::Gear)
+                            .jam()
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.state
+                                    .update(cx, |state, cx| state.show(Screen::Settings, cx));
+                            })),
+                    )
+                })
+                .when(can_look, |row| {
+                    row.child(
+                        InkButton::new(ids::LET_CODE_LOOK, words::LET_CODE_LOOK)
+                            .jam()
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                let said = said.clone();
+                                view.state.update(cx, |state, cx| state.send_chat(said, cx));
+                                view.model.update(cx, StageModel::close);
+                            })),
+                    )
+                })
+                .child(if can_look || no_tools {
+                    again
+                } else {
+                    again.jam()
+                })
+                .children(before.map(|before| {
+                    let name = format!("{} {before}", words::VERSION);
+                    InkButton::new(ids::VERSION_BEFORE, name)
+                        .icon(Ink::Undo)
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.go_to(before, true, cx);
+                        }))
+                })),
+        )
+        .into_any_element()
     }
 }
 
@@ -690,7 +753,7 @@ fn play_build(state: &AppState, version: Option<u32>, cx: &App) -> Option<PlayBu
 pub fn notice(
     goblin: Img,
     heading: &'static str,
-    text: Option<&'static str>,
+    text: Option<String>,
     detail: String,
     lines: usize,
     look: &Look,
@@ -784,8 +847,8 @@ fn at_work(project: &ProjectModel) -> Option<Work> {
     })
 }
 
-/// The goblin at the edge of the phone.
-fn at_edge(work: Work, ms: Option<u64>, look: &Look) -> Div {
+/// The goblin at the edge of the phone, with its words.
+fn at_edge(words: String, goblin: Img, look: &Look) -> Div {
     div()
         .absolute()
         .left(px(-44.))
@@ -794,8 +857,16 @@ fn at_edge(work: Work, ms: Option<u64>, look: &Look) -> Div {
         .flex_col()
         .items_start()
         .gap(px(14.))
-        .child(tag(work.line, Voice::Goblin, Some(40.), look).ml(px(20.)))
-        .child(crew_at_work(work.who, GOBLIN, true, ms))
+        .child(tag(words, Voice::Goblin, Some(40.), look).ml(px(20.)))
+        .child(goblin)
+}
+
+/// What Pec says beside the game while a question has ways to try.
+fn asks_to_try(project: &ProjectModel, way: Option<&str>) -> Option<String> {
+    let question = project.question().filter(|question| question.is_tried())?;
+    let mut options = question.options.iter();
+    let plays = options.find(|option| way.is_some() && option.choice.as_deref() == way);
+    Some(plays.map_or_else(|| words::TRY_EACH.to_owned(), |option| option.label.clone()))
 }
 
 /// Keeps where an element is, for the mouse.
@@ -848,6 +919,17 @@ fn finger(x: f32, y: f32) -> Div {
         .bg(Rgba { a: 0.35, ..CREAM })
 }
 
+/// Draws the view again soon, for a crew that moves while the game stands still.
+fn beat(moves: bool, cx: &Context<StageView>) -> Task<()> {
+    if !moves {
+        return Task::ready(());
+    }
+    cx.spawn(async move |this, cx| {
+        cx.background_executor().timer(BEAT).await;
+        let _ = this.update(cx, |_, cx| cx.notify());
+    })
+}
+
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let plays = *self.model.read(cx).status() == Status::Playing;
@@ -870,17 +952,11 @@ impl Render for StageView {
             _ => None,
         };
         let work = at_work(project);
+        let asks = asks_to_try(project, self.model.read(cx).way());
         let still = state.settings.reduce_motion || state.clock.is_pinned();
         let ms = (!still).then(|| state.clock.ms());
         let builds = *self.model.read(cx).status() == Status::Building;
-        self.beat = if !plays && !still && (work.is_some() || builds) {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(BEAT).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-        } else {
-            Task::ready(())
-        };
+        self.beat = beat(!plays && !still && (work.is_some() || builds), cx);
 
         if project.is_first()
             && let Some(game) = project.card()
@@ -903,11 +979,17 @@ impl Render for StageView {
                 .child(row);
         }
         let message = self.message(line, ms, &look, cx);
+        let shows = !self.state.read(cx).settings.hides_goblins;
+        let work = work.filter(|_| shows);
         let in_game = work
             .as_ref()
             .and_then(|work| self.at_thing(work, ms, &look, cx));
         let points = self.model.read(cx).pointing().is_some();
-        let work = work.filter(|_| message.is_none() && in_game.is_none() && !points);
+        let beside = match asks.filter(|_| shows) {
+            Some(words) => Some((words, crew(Pose::PecAsk, GOBLIN, true))),
+            None => work.map(|work| (work.line, crew_at_work(work.who, GOBLIN, true, ms))),
+        };
+        let beside = beside.filter(|_| message.is_none() && in_game.is_none() && !points);
         div()
             .size_full()
             .flex()
@@ -942,7 +1024,7 @@ impl Render for StageView {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .children(work.map(|work| at_edge(work, ms, &look)))
+                            .children(beside.map(|(words, goblin)| at_edge(words, goblin, &look)))
                             .when(points, |side| side.child(self.point.clone())),
                     )
                     .children(message),

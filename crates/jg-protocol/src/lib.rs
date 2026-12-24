@@ -108,6 +108,23 @@ pub enum CommandBody {
         project: ProjectId,
         run: RunId,
     },
+    /// The director does not want a task that is not done. The producer hears it. Rejected while a
+    /// run works on it.
+    LeaveOut {
+        project: ProjectId,
+        task: TaskId,
+    },
+    /// The director says whether they may sell a file of the game that nobody knows about.
+    AnswerRights {
+        project: ProjectId,
+        media: RelPath,
+        yours: bool,
+    },
+    /// The goblins rest in every game until the director wakes them: the runs pause, and no new one
+    /// starts. The producer still answers. The service pushes `AgentTools`.
+    Rest {
+        rests: bool,
+    },
     /// The director quits the app: every run pauses, and the service exits when they have stopped
     /// and no app is connected. The runs go on when an app connects again.
     PauseAll,
@@ -267,10 +284,11 @@ pub enum PushEvent {
     },
     /// Sent on every connection, after `RuntimeStatus`, and after each change. `uses` is the tool
     /// of the next session; with `None`, no agent can work. `logins` has only the installed tools
-    /// with their own login in Jam Goblin.
+    /// with their own login in Jam Goblin. `rests`: the director let the goblins rest.
     AgentTools {
         uses: Option<String>,
         logins: BTreeMap<String, Login>,
+        rests: bool,
     },
     ServiceNotice {
         text: String,

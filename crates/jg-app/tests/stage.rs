@@ -83,7 +83,7 @@ fn the_director_plays_jumps_back_and_plays_on(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let build = ready(fake_game());
     let stage = cx.new(|_| StageModel::new(false));
-    assert!(stage.update(cx, |stage, cx| stage.begin(None, Some(&build), cx)));
+    assert!(stage.update(cx, |stage, cx| stage.begin(None, None, Some(&build), cx)));
     wait(cx, &stage, "the title", |stage| {
         *stage.status() == Status::Playing
     });
@@ -194,7 +194,7 @@ fn the_stage_says_why_there_is_no_game(cx: &mut TestAppContext) {
     }
     cx.executor().allow_parking();
     let stage = cx.new(|_| StageModel::new(false));
-    assert!(!stage.update(cx, |stage, cx| stage.begin(None, None, cx)));
+    assert!(!stage.update(cx, |stage, cx| stage.begin(None, None, None, cx)));
     let status = |cx: &mut TestAppContext| cx.update(|cx| stage.read(cx).status().clone());
     assert_eq!(status(cx), Status::Building);
     let failed = PlayBuild::Failed {
@@ -209,7 +209,7 @@ fn the_stage_says_why_there_is_no_game(cx: &mut TestAppContext) {
     stage.update(cx, |stage, cx| stage.on_build(Some(&build), cx));
     assert_eq!(status(cx), no_build);
     stage.update(cx, |stage, cx| {
-        stage.begin(None, None, cx);
+        stage.begin(None, None, None, cx);
         stage.on_build(Some(&build), cx);
     });
     wait(cx, &stage, "an end", |stage| {
@@ -218,4 +218,35 @@ fn the_stage_says_why_there_is_no_game(cx: &mut TestAppContext) {
             Status::Stopped(Problem::NotStarted | Problem::Crashed, _)
         )
     });
+}
+
+#[gpui_kit::test]
+fn a_way_of_a_question_reaches_the_game(cx: &mut TestAppContext) {
+    if !can_play() {
+        return;
+    }
+    cx.executor().allow_parking();
+    let build = ready(fake_game());
+    let stage = cx.new(|_| StageModel::new(false));
+    for way in [Some("long"), None] {
+        let wanted = way.map(str::to_owned);
+        stage.update(cx, |stage, cx| stage.begin(None, wanted, Some(&build), cx));
+        wait(cx, &stage, "the title", |stage| {
+            *stage.status() == Status::Playing
+        });
+        let mut now = Instant::now();
+        stage.update(cx, |stage, _| {
+            stage.touch(Phase::Down, Some((100, 200)));
+            stage.touch(Phase::Up, None);
+        });
+        play_to(cx, &stage, &mut now, 5);
+        stage.update(cx, |stage, cx| {
+            assert_eq!(stage.way(), way);
+            stage.stop_and_point(cx);
+            assert_eq!(stage.things()[0].name, way.unwrap_or("Square"));
+            stage.point_at_name(way.unwrap_or("Square"), cx);
+            // Another program plays the take of a way in another way.
+            assert_eq!(stage.shot().unwrap().take.is_some(), way.is_none());
+        });
+    }
 }

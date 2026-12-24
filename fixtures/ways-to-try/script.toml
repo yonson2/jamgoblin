@@ -1,0 +1,44 @@
+start = "2026-12-14T09:00:00Z"
+
+[[media]]
+path = "art-src/planet-red.png"
+kind = "image"
+
+[[media]]
+path = "game/pictures/planet-red.png"
+kind = "image"
+sources = ["art-src/planet-red.png"]
+
+[[media]]
+path = "art-src/rocket.png"
+kind = "image"
+
+[[media]]
+path = "game/pictures/rocket.png"
+kind = "image"
+sources = ["art-src/rocket.png"]
+
+[[media]]
+path = "audio-src/parcel.wav"
+kind = "audio"
+
+[[media]]
+path = "game/sounds/parcel.wav"
+kind = "audio"
+sources = ["audio-src/parcel.wav"]
+
+[[chat]]
+date = "2026-12-16"
+model = "claude-opus-5-5"
+
+[[chat.turn]]
+run = "c-1001"
+at_s = 176400
+role = "director"
+text = "Can I throw the parcel, and not only drop it?"
+
+[[chat.turn]]
+run = "c-1001"
+at_s = 176406
+role = "agent"
+text = "Good idea. A code goblin puts three ways in the game. Then you try each one."

@@ -1,24 +1,25 @@
 //! The window root: the sidebar, the current screen, the banners and the error screens.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, div,
+    AnyElement, AppContext as _, Context, Div, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _, Window, div, px,
 };
 
 use crate::audio::{Audio, AudioStatus};
 use crate::models::project::ProjectModel;
 use crate::models::{AppState, Connection, ErrorScreen};
 use crate::studio::StudioView;
+use crate::theme::{FONT, Look};
 use crate::views::Screen;
 use crate::views::assets::AssetsView;
 use crate::views::chat::ChatView;
 use crate::views::department::DepartmentView;
 use crate::views::director::{Bindings, Controls};
-use crate::views::first_run::FirstRunView;
-use crate::views::kit::{Ink, InkButton};
+use crate::views::game_parts::PartsView;
+use crate::views::kit::{Ink, InkButton, Pose, card, crew, face, room};
 use crate::views::nav::Nav;
 use crate::views::needs_you::NeedsYouView;
 use crate::views::new_game::NewGameView;
@@ -41,6 +42,8 @@ pub struct RootView {
     chat: Option<Entity<ChatView>>,
     tasks: Option<Entity<TasksView>>,
     assets: Option<Entity<AssetsView>>,
+    parts: Option<Entity<PartsView>>,
+    settings: Option<Entity<SettingsView>>,
 }
 
 impl RootView {
@@ -57,6 +60,8 @@ impl RootView {
             chat: None,
             tasks: None,
             assets: None,
+            parts: None,
+            settings: None,
         }
     }
 
@@ -100,6 +105,15 @@ impl RootView {
             assets.update(cx, |assets, _| assets.release(window));
             self.audio.stop();
         }
+        self.leave_parts(screen, window, cx);
+    }
+
+    fn leave_parts(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        if screen != Screen::Parts
+            && let Some(parts) = self.parts.take()
+        {
+            parts.update(cx, |parts, _| parts.release(window));
+        }
     }
 
     fn screen(
@@ -112,7 +126,17 @@ impl RootView {
     ) -> AnyElement {
         self.leave(screen, project, window, cx);
         match screen {
-            Screen::Shelf | Screen::NewGame => unreachable!("they need no game"),
+            Screen::Shelf | Screen::NewGame | Screen::Settings => {
+                unreachable!("they need no game")
+            }
+            Screen::Parts => {
+                let (state, audio) = (self.state.clone(), self.audio.clone());
+                let bindings = self.bindings.clone();
+                self.parts
+                    .get_or_insert_with(|| cx.new(|cx| PartsView::new(state, audio, bindings, cx)))
+                    .clone()
+                    .into_any_element()
+            }
             Screen::Play => {
                 let state = self.state.clone();
                 self.play
@@ -190,10 +214,6 @@ impl RootView {
                 offset: self.state.read(cx).clock.offset(),
             }
             .into_any_element(),
-            Screen::Settings => SettingsView {
-                state: self.state.clone(),
-            }
-            .into_any_element(),
         }
     }
 }
@@ -203,7 +223,6 @@ impl RootView {
     fn home(
         &mut self,
         screen: Screen,
-        has_game: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -212,6 +231,9 @@ impl RootView {
         }
         if screen != Screen::NewGame {
             self.new_game = None;
+        }
+        if screen != Screen::Settings {
+            self.settings = None;
         }
         let state = self.state.clone();
         match screen {
@@ -226,45 +248,89 @@ impl RootView {
                     view.get_or_insert_with(|| cx.new(|cx| NewGameView::new(state, window, cx)));
                 Some(view.clone().into_any_element())
             }
-            Screen::Settings if !has_game => {
-                let back = InkButton::new(ids::TO_SHELF, words::YOUR_GAMES)
-                    .icon_only(Ink::Shelf)
-                    .on_click(move |_, _, cx| {
-                        state.update(cx, |state, cx| state.show(Screen::Shelf, cx));
-                    });
-                let settings = SettingsView {
-                    state: self.state.clone(),
-                };
-                let page = div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(div().flex_none().px_6().pt_4().child(back))
-                    .child(div().flex_1().min_h_0().child(settings));
-                Some(page.into_any_element())
+            Screen::Settings => {
+                let view = &mut self.settings;
+                let view = view.get_or_insert_with(|| cx.new(|cx| SettingsView::new(state, cx)));
+                Some(view.clone().into_any_element())
             }
             _ => None,
         }
     }
 }
 
-fn message_screen(text: &'static str, action: &'static str) -> AnyElement {
-    div()
-        .size_full()
-        .flex()
-        .flex_col()
-        .gap_4()
+impl RootView {
+    /// What the app says over any screen, on a card that hides nothing important.
+    fn notice(&self, look: &Look, cx: &Context<Self>) -> Option<Div> {
+        let state = self.state.read(cx);
+        let lost = state.connection == Connection::Reconnecting;
+        let text = if lost {
+            words::RECONNECTING.to_owned()
+        } else {
+            state.notice.clone()?
+        };
+        let close = InkButton::new(ids::NOTICE_CLOSE, words::CLOSE)
+            .icon_only(Ink::Close)
+            .quiet()
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.state.update(cx, |state, cx| {
+                    state.notice = None;
+                    cx.notify();
+                });
+            }));
+        let words = div()
+            .id(ids::NOTICE)
+            .role(Role::Alert)
+            .test_support()
+            .aria_label(text.clone())
+            .flex_1()
+            .min_w_0()
+            .line_clamp(4)
+            .child(text);
+        let paper = card(look)
+            .occlude()
+            .max_w(px(560.))
+            .min_h(px(62.))
+            .pl(px(10.))
+            .pr(px(if lost { 20. } else { 8. }))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .font_family(FONT)
+            .text_size(px(15.))
+            .line_height(px(21.))
+            .font_weight(FontWeight::BOLD)
+            .child(face(look))
+            .child(words)
+            .when(!lost, |paper| paper.child(close));
+        let place = div().absolute().top(px(12.)).left_0().right_0();
+        Some(place.flex().justify_center().px(px(24.)).child(paper))
+    }
+}
+
+/// Pec waits with the director for the service, or says why the app cannot start.
+fn alone(text: &'static str, pose: Pose, look: &Look) -> Div {
+    room(look)
         .items_center()
         .justify_center()
-        .child(div().max_w_96().text_center().child(text))
-        .child(Button::new("error-action").primary().label(action))
-        .into_any_element()
+        .gap(px(14.))
+        .child(crew(pose, 190., false))
+        .child(
+            div()
+                .max_w(px(460.))
+                .text_center()
+                .text_size(px(18.))
+                .line_height(px(25.))
+                .child(text),
+        )
 }
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let look = Look::of(cx);
         let root = div()
+            .relative()
             .size_full()
             .flex()
             .text_sm()
@@ -273,65 +339,29 @@ impl Render for RootView {
         let state = self.state.read(cx);
         if let Some(error) = state.error {
             return root.child(match error {
-                ErrorScreen::DamagedInstall => {
-                    message_screen(words::DAMAGED_INSTALL, words::REINSTALL)
-                }
-                ErrorScreen::NewerFormat => message_screen(words::NEWER_FORMAT, words::UPDATE),
+                ErrorScreen::DamagedInstall => alone(words::DAMAGED_INSTALL, Pose::PecStuck, &look),
+                ErrorScreen::NewerFormat => alone(words::NEWER_FORMAT, Pose::PecStuck, &look),
             });
         }
-        let (screen, notice) = (state.screen, state.notice.clone());
-        let (project, first_run) = (state.game().cloned(), state.first_run);
-        let connection = state.connection;
-        if let Some(home) = self.home(screen, project.is_some(), window, cx) {
+        let screen = state.screen;
+        let project = state.game().cloned();
+        let notice = self.notice(&look, cx);
+        if let Some(home) = self.home(screen, window, cx) {
             if let Some(play) = &self.play {
                 play.clone().update(cx, |play, cx| play.pause(cx));
             }
-            return root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .children(notice.map(|notice| banner(notice, &theme)))
-                    .child(div().flex_1().min_h_0().child(home)),
-            );
+            self.leave_parts(screen, window, cx);
+            return root.child(div().size_full().child(home)).children(notice);
         }
-        let state = self.state.read(cx);
         let Some(project) = project else {
-            if first_run {
-                let mut main = div().size_full().flex().flex_col();
-                if let Some(notice) = notice {
-                    main = main.child(banner(notice, &theme));
-                }
-                return root.child(main.child(div().flex_1().min_h_0().child(FirstRunView {
-                    state: self.state.clone(),
-                })));
-            }
-            let text = match connection {
-                Connection::Reconnecting => words::RECONNECTING,
-                _ => words::CONNECTING,
-            };
-            return root.child(
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(text),
-            );
+            let waits = alone(words::CONNECTING, Pose::PecSit, &look);
+            return root.child(waits).children(notice);
         };
-        let reconnecting = connection == Connection::Reconnecting;
         let title = project.read(cx).title().to_owned();
         let controls = (self.bindings)(&self.state, cx);
-        let (needs_you, _) = controls.attention(state, cx);
-        let mut main = div().flex_1().h_full().flex().flex_col().min_w_0();
-        if reconnecting {
-            main = main.child(banner(words::RECONNECTING.to_owned(), &theme));
-        }
-        if let Some(notice) = notice {
-            main = main.child(banner(notice, &theme));
-        }
+        let (needs_you, _) = controls.attention(self.state.read(cx), cx);
         let content = self.screen(screen, &project, controls, window, cx);
-        root.when(screen != Screen::Play, |root| {
+        root.when(!matches!(screen, Screen::Play | Screen::Parts), |root| {
             root.child(Nav {
                 state: self.state.clone(),
                 current: screen,
@@ -339,16 +369,7 @@ impl Render for RootView {
                 title: title.into(),
             })
         })
-        .child(main.child(div().flex_1().min_h_0().child(content)))
+        .child(div().flex_1().h_full().min_w_0().child(content))
+        .children(notice)
     }
-}
-
-fn banner(text: String, theme: &gpui_kit::component::theme::Theme) -> impl IntoElement {
-    div()
-        .w_full()
-        .px_4()
-        .py_2()
-        .bg(theme.warning)
-        .text_color(theme.warning_foreground)
-        .child(text)
 }

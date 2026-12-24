@@ -4,10 +4,11 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use gpui_kit::component::theme::{Theme, ThemeConfig};
+use gpui_kit::component::theme::{Theme, ThemeConfig, ThemeMode};
 use gpui_kit::{App, Global, Rgba};
 use serde::Deserialize;
 
+use crate::app_settings::Light;
 use crate::assets::Fonts;
 
 const STYLE: &str = include_str!("../../../docs/art/style.md");
@@ -214,7 +215,7 @@ fn config(mode: &str, tokens: &toml::Table) -> ThemeConfig {
     ThemeConfig::deserialize(toml::Value::Table(config)).expect("a valid theme config")
 }
 
-/// Registers the bundled fonts and both themes, then follows the system appearance.
+/// Registers the bundled fonts and both themes.
 ///
 /// # Panics
 ///
@@ -242,8 +243,17 @@ pub fn init(cx: &mut App) {
     let theme = Theme::global_mut(cx);
     theme.light_theme = Rc::new(light);
     theme.dark_theme = Rc::new(dark);
-    let appearance = cx.window_appearance();
-    Theme::change(appearance, None, cx);
+    set_light(Light::Computer, cx);
+}
+
+/// Day or night, as the director wants it.
+pub fn set_light(light: Light, cx: &mut App) {
+    let mode = match light {
+        Light::Computer => cx.window_appearance().into(),
+        Light::Day => ThemeMode::Light,
+        Light::Night => ThemeMode::Dark,
+    };
+    Theme::change(mode, None, cx);
 }
 
 #[cfg(test)]

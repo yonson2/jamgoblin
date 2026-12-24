@@ -7,11 +7,9 @@ pub const APP_NAME: &str = "Jam Goblin";
 pub const CONNECTING: &str = "Starting Jam Goblin…";
 pub const RECONNECTING: &str = "Reconnecting…";
 pub const DAMAGED_INSTALL: &str =
-    "Jam Goblin cannot start its background service. The install may be damaged.";
-pub const REINSTALL: &str = "Reinstall Jam Goblin";
+    "Jam Goblin cannot start its background service. Install Jam Goblin again.";
 pub const NEWER_FORMAT: &str =
     "This project was made with a newer Jam Goblin. Update Jam Goblin to open it.";
-pub const UPDATE: &str = "Get the latest Jam Goblin";
 pub const OPEN_FAILED: &str = "Cannot open the project";
 
 // Status lines (design file 38).
@@ -208,36 +206,18 @@ pub const BLOCKED_TEXT: &str = "These files cannot be in a game you sell.";
 pub const READY_TEXT: &str = "Every file in the game can be sold.";
 
 // Settings and tools.
-pub const AGENT_TOOLS: &str = "Agent tools";
-pub const AGENT_TOOLS_HERE: &str = "Agent tools on this computer";
-pub const AGENT_TOOLS_TEXT: &str =
-    "Your studio needs one of these tools and an account with its maker.";
-pub const FROM_ANTHROPIC: &str = "From Anthropic";
-pub const FROM_OPENAI: &str = "From OpenAI";
-pub const ANY_PROVIDER: &str = "Your own key, from any provider";
-pub const HOW_TO_INSTALL: &str = "How to install";
 pub const CLAUDE_CODE: &str = "Claude Code";
 pub const CODEX: &str = "Codex";
-pub const API_KEYS: &str = "API key or OpenRouter";
-pub const LATER_VERSION: &str = "Coming in a later version";
-pub const INSTALLED: &str = "Installed";
-pub const INSTALLED_VERSION_UNKNOWN: &str = "Installed, version unknown";
 pub const NOT_INSTALLED: &str = "Not installed";
 pub const CHECKING: &str = "Checking…";
-pub const ACCESSIBILITY: &str = "Accessibility";
-pub const REDUCE_MOTION: &str = "Reduce motion";
-pub const REDUCE_MOTION_HINT: &str = "The studio characters stand still.";
 
-// First run.
-pub const WELCOME: &str = "Welcome to Jam Goblin";
-pub const WELCOME_TEXT: &str = "I’m Pec, your producer. Tell me your game idea. I’ll bring in the team and ask you about the big decisions.";
-pub const MAKE_NEW_GAME: &str = "Make a new game";
+// No agent tool.
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
 pub const WORK_CANNOT_START: &str = "Work cannot start until you install one.";
 pub const NEEDS_AGENT_TOOL: &str = "Install one, then open Jam Goblin again.";
 pub const INSTALL_TOOL_NEXT: &str = "Install Claude Code or Codex, then open Jam Goblin again";
 
-/// Shown on every action that needs agents (Decide, Approve, Send, Make a new game).
+/// Shown on every action that needs agents (Decide, Approve, Send).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 pub const NEEDS_AGENTS_HINT: &str =
     "You can draft a message now. Sending is unavailable in this version.";
@@ -350,6 +330,93 @@ pub const TELL_PEC: &str = "Tell Pec what to change";
 pub const PEC_WORKS: &str = "Pec works on an answer…";
 pub const SHOW_ME: &str = "Show me";
 pub const TRY_AGAIN: &str = "Try again";
+
+// A question, and what stands still.
+pub const PICK_AND_PLAY: &str = "Pick one and play it. Nothing is final.";
+pub const PEC_LIKES_IT: &str = "I like this one.";
+pub const USE_THIS: &str = "Use this one";
+pub const ANOTHER_WAY: &str = "Or tell me another way";
+pub const TRY_EACH: &str = "Try each one here";
+pub const STILL_BREAKS: &str = "I tried and it still breaks.";
+pub const STUCK_TEXT: &str = "The version that you play is safe. Tell me more, or I leave it out.";
+pub const LEAVE_OUT: &str = "Leave it out";
+pub const NOBODY_WORKS: &str = "Nobody works now.";
+pub const START_AGAIN_AT: &str = "The goblins start again at";
+pub const START_NOW: &str = "Start now";
+pub const YOU_STOPPED: &str = "You stopped";
+pub const THEY_REST: &str = "The goblins rest.";
+pub const THEY_REST_TEXT: &str = "You told them to stop. You can play, and the game waits.";
+pub const LET_THEM_WORK: &str = "Let them work";
+pub const NOBODY_THINKS: &str = "Nobody can think for the goblins yet.";
+pub const NEEDS_ONE_TOOL: &str = "They need Claude Code or Codex on this computer.";
+pub const NO_WEB_VERSION: &str = "I could not make the version for the browser.";
+pub const FILES_BROKEN: &str = "files of the studio are broken.";
+pub const CANNOT_READ_IT: &str = "I cannot read this file, so I cannot work with it.";
+pub const CANNOT_READ_THEM: &str = "I cannot read them, so I cannot work with them.";
+pub const REPAIR: &str = "Repair it";
+pub const REPAIR_THESE: &str = "Repair these files of the studio, please:";
+pub const LET_CODE_LOOK: &str = "Let Code look";
+
+pub fn go_back_or_look(version: u32) -> String {
+    format!("Go back to version {version}, or let Code look at it.")
+}
+
+// Parts.
+pub const MADE_OF: &str = "What the game is made of";
+pub const EVERYTHING: &str = "Everything";
+pub const PICTURES: &str = "Pictures";
+pub const NO_PARTS: &str = "No parts yet";
+pub const NO_PARTS_TEXT: &str = "The goblins put the pictures and the sounds of your game here.";
+pub const PICTURE: &str = "Picture";
+pub const SOUND: &str = "Sound";
+pub const MUSIC: &str = "Music";
+pub const BY: &str = "by";
+pub const ONLY_FOR_NOW: &str = "Only for now. The goblins replace it.";
+pub const MAY_YOU_USE: &str = "May you use this?";
+pub const YOU_SAID_NO: &str = "You said no. Change it?";
+pub const ONE_PART_ASKS: &str = "One part has no answer about its rights.";
+pub const PARTS_ASK: &str = "parts have no answer about their rights.";
+pub const ANSWER_TO_SHARE: &str = "You can share the game after you answer.";
+pub const ANSWER_NOW: &str = "Answer now";
+pub const MAY_YOU_SELL: &str = "may you use it in a game that you sell?";
+pub const MAY_YOU_SELL_TEXT: &str = "Say yes when you made it, or when its owner lets you.";
+pub const YES: &str = "Yes";
+pub const ONE_PART_LOST: &str = "One part cannot be in a game that you sell.";
+pub const PARTS_LOST: &str = "parts cannot be in a game that you sell.";
+pub const PEC_CAN_MAKE_NEW: &str = "Pec can make a new one.";
+pub const ASK_PEC: &str = "Ask Pec";
+pub const MAKE_NEW_PARTS: &str = "These parts cannot be sold. Make new ones, please:";
+
+// Settings.
+pub const BACK: &str = "Back";
+pub const WHO_THINKS: &str = "Who thinks for the goblins";
+pub const WHO_THINKS_TEXT: &str = "The goblins use the AI tool that you already pay for.";
+pub const IN_USE: &str = "Ready. In use now.";
+pub const READY_TO_USE: &str = "Ready. Click to use it.";
+pub const LOG_IN_TO_USE: &str = "Log in to use it";
+pub const FINISH_LOGIN: &str = "Finish the login in your browser";
+pub const NOT_HERE: &str = "Not on this computer. See how to install it.";
+pub const OTHER_TOOLS: &str = "An API key or OpenRouter: in a later version.";
+pub const GOBLINS_WORK_NOW: &str = "Goblins work when the app is open";
+pub const GOBLINS_WORK_TEXT: &str = "They stop when you close it, and go on when you come back.";
+pub const LOOK_AND_SOUND: &str = "Look and sound";
+pub const LIGHT: &str = "Light";
+pub const LIGHT_TEXT: &str = "Day has pink walls. Night has plum walls.";
+pub const DAY: &str = "Day";
+pub const NIGHT: &str = "Night";
+pub const LIKE_THE_COMPUTER: &str = "Like the computer";
+pub const GAME_SOUND: &str = "Sound of the game";
+pub const GAME_SOUND_TEXT: &str = "Turn it off to play in silence.";
+pub const ON: &str = "On";
+pub const OFF: &str = "Off";
+pub const GOBLINS_IN_GAME: &str = "Goblins in the game";
+pub const GOBLINS_IN_GAME_TEXT: &str = "Turn them off to see only your game.";
+pub const SHOW: &str = "Show";
+pub const HIDE: &str = "Hide";
+pub const MOVEMENT: &str = "Movement";
+pub const MOVEMENT_TEXT: &str = "With less movement, the goblins stand still.";
+pub const FULL: &str = "Full";
+pub const LESS: &str = "Less";
 
 // Before and now.
 pub const USE_THIS_VERSION: &str = "Use this version";

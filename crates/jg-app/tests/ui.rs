@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use gpui_kit::component::theme::Theme;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, SharedString, TestAppContext, px, size};
-use jg_app::app_settings::AppSettings;
+use jg_app::app_settings::{AppSettings, Light};
 use jg_app::audio::{Audio, AudioMode};
 use jg_app::clock::AnimationClock;
 use jg_app::ids;
@@ -22,7 +23,7 @@ use jg_app::views::play::{Jar, jars};
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{Entry, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::event::{EventLine, parse_line};
-use jg_protocol::jg_domain::snapshot::{LogRef, replay_start};
+use jg_protocol::jg_domain::snapshot::{LogRef, RunState, replay_start};
 use jg_protocol::jg_domain::task::Department;
 use jg_protocol::jg_domain::version::{VersionState, version_path};
 use jg_protocol::toolchain::{
@@ -206,7 +207,7 @@ fn open(cx: &mut TestAppContext, name: &str) -> (AnyWindowHandle, Entity<AppStat
 }
 
 /// A window with no project, as the app starts with no `--open` and no recent project.
-fn open_first_run(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
+fn open_empty(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         jg_app::theme::init(cx);
@@ -220,7 +221,7 @@ fn open_first_run(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AppState>
             AppSettings::default(),
             source,
         );
-        state.first_run = true;
+        state.screen = Screen::Shelf;
         state
     });
     (root_window(cx, &state), state)
@@ -263,6 +264,7 @@ fn every_fixture_renders(cx: &mut TestAppContext) {
         "check-failed",
         "export-blocked",
         "rate-limited",
+        "ways-to-try",
     ] {
         open(cx, name);
     }
@@ -274,6 +276,8 @@ fn every_fixture_renders(cx: &mut TestAppContext) {
 fn the_sidebar_opens_every_screen(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
     for target in Screen::NAV.into_iter().rev() {
+        // Play, Parts and Settings have no sidebar.
+        show(cx, window, &state, Screen::Studio);
         cx.update_window(window, |_, window, cx| {
             window.click(SharedString::from(ids::nav(&target.id())), cx);
         })
@@ -572,15 +576,6 @@ fn unavailable_actions_stay_disabled(cx: &mut TestAppContext) {
         assert_eq!(approve.label(), Some(jg_app::words::OPEN_NEEDS_YOU));
     })
     .unwrap();
-
-    let (window, _) = open_first_run(cx);
-    cx.update_window(window, |_, window, _| {
-        let make = window.find(ids::MAKE_NEW_GAME);
-        assert_eq!(make.label(), Some(jg_app::words::MAKE_NEW_GAME));
-        assert_eq!(make.disabled(), Some(true));
-        assert_eq!(make.description(), Some(jg_app::words::NEEDS_AGENTS));
-    })
-    .unwrap();
 }
 
 // 4e: needs you.
@@ -808,19 +803,18 @@ fn settings_show_the_agent_tool_status(cx: &mut TestAppContext) {
         label(cx, window, ids::tool("codex")).as_deref(),
         Some("Codex: Checking…")
     );
-    assert_eq!(
-        label(cx, window, ids::tool("api-keys")).as_deref(),
-        Some("API key or OpenRouter: Coming in a later version")
-    );
     let id = ids::tool("claude-code");
     assert_eq!(
         label(cx, window, id.clone()).as_deref(),
         Some("Claude Code: Checking…")
     );
     for (installed, version, expected) in [
-        (true, Some("2.1.0"), "Claude Code: Installed 2.1.0"),
-        (true, None, "Claude Code: Installed, version unknown"),
-        (false, None, "Claude Code: Not installed"),
+        (true, Some("2.1.0"), "Claude Code: Ready. Click to use it."),
+        (
+            false,
+            None,
+            "Claude Code: Not on this computer. See how to install it.",
+        ),
     ] {
         let push = jg_protocol::PushEvent::RuntimeStatus {
             runtime: "claude-code".to_owned(),
@@ -842,21 +836,36 @@ fn settings_show_the_agent_tool_status(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn reduce_motion_is_saved(cx: &mut TestAppContext) {
+fn the_look_and_the_sound_are_saved(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
     let config = tempfile::tempdir().unwrap();
     let folder = config.path().to_owned();
     cx.update(|cx| state.update(cx, |state, _| state.config_folder = Some(folder)));
     show(cx, window, &state, Screen::Settings);
-    cx.update_window(window, |_, window, cx| {
-        window.click(ids::REDUCE_MOTION, cx);
-    })
-    .unwrap();
-    assert!(cx.update(|cx| state.read(cx).settings.reduce_motion));
-    assert!(AppSettings::load(config.path()).reduce_motion);
+    for (name, word) in [
+        ("light", "night"),
+        ("sound", "off"),
+        ("goblins", "hide"),
+        ("movement", "less"),
+    ] {
+        cx.update_window(window, |_, w, cx| {
+            w.click(SharedString::from(ids::setting(name, word)), cx);
+            w.render_frame(cx);
+        })
+        .unwrap();
+    }
+    let saved = AppSettings::load(config.path());
+    assert_eq!(saved, cx.update(|cx| state.read(cx).settings.clone()));
+    assert_eq!(saved.light, Light::Night);
+    assert!(saved.quiet && saved.hides_goblins && saved.reduce_motion);
+    assert!(cx.update(|cx| Theme::global(cx).mode.is_dark()));
+    // The way back goes to the screen before.
+    cx.update_window(window, |_, w, cx| w.click(ids::SETTINGS_BACK, cx))
+        .unwrap();
+    assert_eq!(screen(cx, &state), Screen::Studio);
 }
 
-// 4j: first run.
+// The tools.
 
 fn runtime_status(
     cx: &mut TestAppContext,
@@ -880,31 +889,9 @@ fn runtime_status(
 }
 
 #[gpui_kit::test]
-fn first_run_shows_the_welcome_and_the_tool_check(cx: &mut TestAppContext) {
-    let (window, state) = open_first_run(cx);
-    runtime_status(cx, &state, "claude-code", None);
-    runtime_status(cx, &state, "codex", Some("0.178.0"));
-    cx.update_window(window, |_, window, cx| window.render_frame(cx))
-        .unwrap();
-    for (id, expected) in [
-        ("claude-code", "Claude Code: Not installed"),
-        ("codex", "Codex: Installed 0.178.0"),
-    ] {
-        assert_eq!(label(cx, window, ids::tool(id)).as_deref(), Some(expected));
-    }
-    cx.update_window(window, |_, window, _| {
-        // The API key row is in Settings only.
-        assert!(window.try_find(ids::tool("api-keys")).is_none());
-        // One agent tool is enough.
-        assert!(window.try_find(ids::NEEDS_AGENT_TOOL).is_none());
-        assert!(window.try_find(ids::nav("studio")).is_none());
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn first_run_says_when_no_agent_tool_is_found(cx: &mut TestAppContext) {
-    let (window, state) = open_first_run(cx);
+fn settings_say_when_no_agent_tool_is_found(cx: &mut TestAppContext) {
+    let (window, state) = open_empty(cx);
+    show(cx, window, &state, Screen::Settings);
     runtime_status(cx, &state, "claude-code", None);
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .unwrap();
@@ -1074,11 +1061,10 @@ fn open_shelf(
     screen: Screen,
     idea: Option<ProjectModel>,
 ) -> (AnyWindowHandle, Entity<AppState>) {
-    let (_, state) = open_first_run(cx);
+    let (_, state) = open_empty(cx);
     cx.update(|cx| {
         state.update(cx, |state, cx| {
             let (shelf, recent) = common::shelf();
-            state.first_run = false;
             state.shelf = shelf;
             state.settings.recent = recent;
             if let Some(idea) = idea {
@@ -1102,8 +1088,7 @@ fn the_shelf_has_a_jar_for_each_game(cx: &mut TestAppContext) {
         assert_eq!(w.find(ids::PLAY_NEWEST).label(), Some("Play Comet Post"));
         w.click(ids::TO_SETTINGS, cx);
         w.render_frame(cx);
-        // Settings with no game open has a way back.
-        w.click(ids::TO_SHELF, cx);
+        w.click(ids::SETTINGS_BACK, cx);
         w.render_frame(cx);
         w.click(ids::NEW_JAR, cx);
     })
@@ -1113,11 +1098,11 @@ fn the_shelf_has_a_jar_for_each_game(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_new_game_needs_only_an_idea(cx: &mut TestAppContext) {
-    let (window, state) = open_first_run(cx);
+    let (window, state) = open_empty(cx);
     runtime_status(cx, &state, "codex", Some("1.0"));
     cx.update_window(window, |_, w, cx| {
         w.render_frame(cx);
-        w.click(ids::MAKE_NEW_GAME, cx);
+        w.click(ids::NEW_JAR, cx);
         w.render_frame(cx);
         assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
         w.click(ids::IDEA, cx);
@@ -1304,8 +1289,9 @@ fn game_tools_show_progress_and_retry_failures(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn first_run_can_check_ready_tools_again(cx: &mut TestAppContext) {
-    let (window, state) = open_first_run(cx);
+fn ready_tools_can_be_checked_again(cx: &mut TestAppContext) {
+    let (window, state) = open_empty(cx);
+    show(cx, window, &state, Screen::Settings);
     cx.update(|cx| {
         state.update(cx, |s, cx| {
             s.toolchain.status = Some(ToolchainStatus {
@@ -1494,10 +1480,11 @@ fn play_says_why_no_game_starts(cx: &mut TestAppContext) {
             w.find(ids::STAGE_MESSAGE).label(),
             Some("The goblins could not build the game. the service is not connected")
         );
-        w.click(ids::SHOW_ME, cx);
+        w.click(ids::LET_CODE_LOOK, cx);
+        w.render_frame(cx);
+        assert!(w.try_find(ids::STAGE_MESSAGE).is_none(), "Code looks at it");
     })
     .unwrap();
-    assert_eq!(screen(cx, &state), Screen::NeedsYou);
 }
 
 #[test]
@@ -1606,4 +1593,172 @@ fn the_director_sees_what_came_while_they_were_away(cx: &mut TestAppContext) {
     });
     go(cx, Screen::Play);
     assert!(there(cx, &ids::away("card", 7)) && !there(cx, &ids::away("card", 6)));
+}
+
+// Questions, parts, and what stands still.
+
+/// What the controls sent, one line for each click.
+type Sent = Rc<std::cell::RefCell<Vec<String>>>;
+
+/// The app on `screen`, with controls that write down what the director does.
+fn listens(
+    cx: &mut TestAppContext,
+    model: ProjectModel,
+    to: Screen,
+) -> (AnyWindowHandle, Entity<AppState>, Sent) {
+    let (_, state) = open_empty(cx);
+    state.update(cx, |state, cx| {
+        state.set_project(model, cx);
+        state.show(to, cx);
+    });
+    let sent = Sent::default();
+    let log = sent.clone();
+    let bindings: Bindings = Rc::new(move |state, cx| {
+        let [chat, decide, resume, leave_out] = std::array::from_fn(|_| log.clone());
+        Controls {
+            send: Some(Rc::new(move |text, _| chat.borrow_mut().push(text))),
+            decide: Some(Rc::new(move |(id, answer), _| {
+                decide.borrow_mut().push(format!("{id} {answer}"));
+            })),
+            resume: Some(Rc::new(move |run, _| {
+                resume.borrow_mut().push(format!("again {run}"));
+            })),
+            leave_out: Some(Rc::new(move |task, _| {
+                leave_out.borrow_mut().push(format!("without {task}"));
+            })),
+            ..jg_app::bindings::controls(state, cx)
+        }
+    });
+    (bound_window(cx, &state, bindings), state, sent)
+}
+
+fn click(cx: &mut TestAppContext, window: AnyWindowHandle, id: impl Into<SharedString>) {
+    let id = id.into();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click(id, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| w.render_frame(cx))
+        .unwrap();
+}
+
+fn there(cx: &mut TestAppContext, window: AnyWindowHandle, id: impl Into<SharedString>) -> bool {
+    let id = id.into();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.try_find(id).is_some()
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_director_tries_an_answer_and_then_uses_it(cx: &mut TestAppContext) {
+    let model = common::with_ways(project("studio-busy"));
+    let id = model.question().unwrap().id;
+    let (window, _, sent) = listens(cx, model, Screen::Play);
+    let use_it = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, _| {
+            w.find(SharedString::from(ids::decide(id))).disabled()
+        })
+        .unwrap()
+    };
+    assert_eq!(use_it(cx), Some(true), "no answer yet");
+    assert!(!there(cx, window, ids::STAGE_MESSAGE));
+    click(cx, window, ids::option(id, 1));
+    // It plays at once. No service here, so there is no program.
+    assert!(there(cx, window, ids::STAGE_MESSAGE));
+    assert!(sent.borrow().is_empty(), "to try is not to decide");
+    assert_eq!(use_it(cx), None);
+    click(cx, window, ids::option(id, 2));
+    click(cx, window, ids::decide(id));
+    assert_eq!(*sent.borrow(), [format!("{id} While you hold")]);
+}
+
+#[gpui_kit::test]
+fn work_that_is_stuck_can_go_on_or_stay_out(cx: &mut TestAppContext) {
+    let mut model = common::with_runs(project("studio-busy"), RunState::Failed, "no `glide`");
+    // One goblin is stuck.
+    let failed = model.failed_runs();
+    let first = failed[0].0.clone();
+    model
+        .runs
+        .retain(|run| run.summary.run == first || run.summary.state != RunState::Failed);
+    let task = model.run(&first).unwrap().summary.task.unwrap();
+    let (window, _, sent) = listens(cx, model, Screen::Play);
+    assert!(there(cx, window, ids::STUCK));
+    click(cx, window, ids::TRY_WORK_AGAIN);
+    click(cx, window, ids::LEAVE_OUT);
+    let expected = [format!("again {first}"), format!("without {task}")];
+    assert_eq!(*sent.borrow(), expected);
+}
+
+#[gpui_kit::test]
+fn the_notes_say_why_nobody_works(cx: &mut TestAppContext) {
+    let (window, state, sent) = listens(cx, project("rate-limited"), Screen::Play);
+    assert_eq!(
+        label(cx, window, ids::ASLEEP.to_owned()).as_deref(),
+        Some(
+            "Pec: **Nobody works now.** The subscription limit was reached. \
+             The goblins start again at 14:00."
+        )
+    );
+    click(cx, window, ids::START_NOW);
+    assert_eq!(sent.borrow().len(), 1);
+    assert!(sent.borrow()[0].starts_with("again r-"));
+
+    // The director let them rest. That says more than the limit.
+    let event = jg_protocol::PushEvent::AgentTools {
+        uses: Some("codex".to_owned()),
+        logins: std::collections::BTreeMap::new(),
+        rests: true,
+    };
+    state.update(cx, |state, cx| {
+        state.on_event(
+            jg_app::service_client::ClientEvent::Push(Box::new(event)),
+            cx,
+        );
+    });
+    assert!(there(cx, window, ids::WAKE) && !there(cx, window, ids::START_NOW));
+    // No service here, so the app says that it could not. The director closes the notice.
+    click(cx, window, ids::WAKE);
+    assert!(there(cx, window, ids::NOTICE));
+    click(cx, window, ids::NOTICE_CLOSE);
+    assert!(!there(cx, window, ids::NOTICE));
+}
+
+#[gpui_kit::test]
+fn pec_repairs_the_broken_files(cx: &mut TestAppContext) {
+    let model = project("check-failed");
+    let checks = |item: &NeedsYou<'_>| matches!(item, NeedsYou::Check(_));
+    let count = model.needs_you().iter().filter(|it| checks(it)).count();
+    let (window, _, sent) = listens(cx, model, Screen::Play);
+    click(cx, window, ids::REPAIR);
+    let sent = sent.borrow();
+    assert_eq!(sent[0].matches("\n- ").count(), count, "{sent:?}");
+}
+
+#[gpui_kit::test]
+fn the_parts_ask_about_the_usage_rights(cx: &mut TestAppContext) {
+    let (window, state, _) = listens(cx, project("export-blocked"), Screen::Play);
+    click(cx, window, ids::TAB_PARTS);
+    assert_eq!(screen(cx, &state), Screen::Parts);
+    let bar = |cx: &mut TestAppContext| label(cx, window, ids::RIGHTS_BAR.to_owned()).unwrap();
+    assert_eq!(bar(cx), "2 parts have no answer about their rights.");
+    click(
+        cx,
+        window,
+        ids::part_question(&RelPath::new("game/sprites/boss.png")),
+    );
+    assert_eq!(bar(cx), "boss.png: may you use it in a game that you sell?");
+    click(cx, window, ids::RIGHTS_YES);
+    assert!(
+        there(cx, window, ids::NOTICE),
+        "no service takes the answer"
+    );
+    assert!(!there(cx, window, ids::RIGHTS_YES));
+
+    let (window, _, _) = listens(cx, project("new-project"), Screen::Parts);
+    assert!(!there(cx, window, ids::RIGHTS_BAR), "nothing to ask");
 }
