@@ -140,8 +140,8 @@ impl CompareModel {
         });
         let note = task.and_then(|task| task.note.clone());
         let pointed = || {
-            let said = &project?.chat.as_ref()?.messages;
-            let mut notes = said.iter().filter_map(|said| said.note.as_ref());
+            let said = project?.chat.as_ref()?.said();
+            let mut notes = said.filter_map(|said| said.note.as_ref());
             let found = notes.find(|other| Some(&other.id) == note.as_ref())?;
             found.point.thing.clone()
         };

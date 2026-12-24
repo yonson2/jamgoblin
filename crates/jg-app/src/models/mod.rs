@@ -60,6 +60,8 @@ pub struct AppState {
     pub tools: ToolsModel,
     pub toolchain: ToolchainModel,
     pub notice: Option<String>,
+    /// The message that the service refused. The notes show it again.
+    pub unsent: Option<String>,
     pub error: Option<ErrorScreen>,
     /// The games on the shelf, from `look_at_games`.
     pub shelf: ShelfModel,
@@ -92,6 +94,7 @@ impl AppState {
             tools: ToolsModel::default(),
             toolchain: ToolchainModel::default(),
             notice: None,
+            unsent: None,
             error: None,
             shelf: ShelfModel::default(),
             creating: false,
@@ -548,19 +551,30 @@ impl AppState {
     }
 
     /// Sends the director's message to the producer. The message and the answer arrive in the chat.
-    /// A refusal shows as the notice.
+    /// A refusal shows as the notice, and `unsent` holds the text.
     pub fn send_chat(&self, text: String, cx: &mut Context<Self>) {
         self.send_note(text, None, cx);
     }
 
     /// The message with what the director points at.
     pub fn send_note(&self, text: String, note: Option<Box<NewNote>>, cx: &mut Context<Self>) {
+        let unsent = text.clone();
         let body = |project| CommandBody::SendChat {
             project,
             text,
             note,
         };
-        self.submit(body, cx);
+        let answer = self.project_command(body, cx);
+        cx.spawn(async move |this, cx| {
+            if let Err(reason) = answer.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.notice = Some(reason);
+                    this.unsent = Some(unsent);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// The producer can hear the director.
@@ -731,23 +745,35 @@ impl AppState {
         }
     }
 
-    /// Loads the producer chat's history once, with `ReadLog`.
+    /// Loads the producer chat's history once, with `ReadLog`: the newest day and the one before.
     pub fn load_chat_history(&self, cx: &mut Context<Self>) {
         let Some(project) = self.project.clone() else {
             return;
         };
-        let (id, log, end) = {
+        let (id, log, end, before) = {
             let model = project.read(cx);
             let Some(chat) = model.chat.as_ref().filter(|chat| !chat.loaded) else {
                 return;
             };
-            (model.id.clone(), chat.cursor.log.clone(), chat.history_end)
+            let before = model.chat_before().filter(|_| chat.before.is_empty());
+            let log = chat.cursor.log.clone();
+            (model.id.clone(), log, chat.history_end, before.cloned())
         };
         let source = Rc::clone(&self.source);
         cx.spawn(async move |_, cx| {
+            let before = match before {
+                Some(cursor) => source
+                    .read_log(&id, &cursor.log, 0, cursor.lines)
+                    .await
+                    .ok(),
+                None => None,
+            };
             let lines = source.read_log(&id, &log, 0, end).await.unwrap_or_default();
             project.update(cx, |model, cx| {
                 if let Some(chat) = model.chat.as_mut().filter(|chat| !chat.loaded) {
+                    if let Some(before) = before {
+                        chat.set_before(&before);
+                    }
                     chat.set_history(&lines);
                     cx.notify();
                 }

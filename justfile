@@ -1,4 +1,9 @@
-# Jam Goblin developer commands. Later steps add dev and the art recipes.
+# Jam Goblin developer commands.
+
+# Build the app, the service and the agent tools, then start the app. `just dev` with JAMGOBLIN_HOME=<folder> starts with no games, settings or toolchain.
+dev *args:
+    cargo build -p jg-app -p jg-service -p jg-mcp
+    cargo run -p jg-app -- {{ args }}
 
 # Run every test.
 test:
@@ -14,6 +19,10 @@ check:
 # Line coverage of the domain and the store (85% minimum).
 coverage:
     cargo llvm-cov --fail-under-lines 85 -p jg-domain -p jg-store
+
+# The sandbox probes with a real agent CLI: `just probe claude`, or `just probe codex <data folder of Jam Goblin>/codex`. Needs a login, and uses the subscription for one short turn.
+probe cli codex_home="":
+    JG_PROBE_CLI="$(command -v {{ cli }})" {{ if codex_home != "" { "JG_PROBE_CODEX_HOME='" + codex_home + "'" } else { "" } }} cargo test -p jg-drivers --test session -- --ignored --nocapture a_real_agent_stays_in_the_sandbox
 
 # Regenerate the logs and media of every fixture from its script.toml (needs Python 3.11 and Pillow).
 fixtures:

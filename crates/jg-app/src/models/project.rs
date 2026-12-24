@@ -182,12 +182,28 @@ impl ProjectModel {
         match (&mut self.chat, latest) {
             (Some(chat), Some(cursor)) if chat.cursor.log == cursor.log => {
                 if cursor.lines > chat.cursor.lines {
-                    *chat = ChatModel::new(cursor.clone());
+                    self.chat = Some(ChatModel::next(self.chat.take(), cursor.clone()));
                 }
             }
-            (chat, latest) => *chat = latest.cloned().map(ChatModel::new),
+            (_, Some(cursor)) => {
+                self.chat = Some(ChatModel::next(self.chat.take(), cursor.clone()));
+            }
+            (chat, None) => *chat = None,
         }
         self.snapshot = snapshot;
+    }
+
+    /// The chat log before the one that the chat shows.
+    pub fn chat_before(&self) -> Option<&LogCursor> {
+        let LogRef::Chat(shown) = self.chat.as_ref()?.cursor.log else {
+            return None;
+        };
+        let day = |cursor: &&LogCursor| match cursor.log {
+            LogRef::Chat(day) if day < shown => Some(day),
+            _ => None,
+        };
+        let logs = self.snapshot.chat.iter().filter(|log| day(log).is_some());
+        logs.max_by_key(day)
     }
 
     /// Replay restarts from time 0, so the run models go.
@@ -203,10 +219,11 @@ impl ProjectModel {
                 _ => true,
             };
             if newer {
-                self.chat = Some(ChatModel::new(LogCursor {
+                let cursor = LogCursor {
                     log: log.clone(),
                     lines: 0,
-                }));
+                };
+                self.chat = Some(ChatModel::next(self.chat.take(), cursor));
             }
             if let Some(chat) = self.chat.as_mut().filter(|chat| chat.cursor.log == *log) {
                 chat.apply(index, line);

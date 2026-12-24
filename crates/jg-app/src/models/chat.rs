@@ -1,4 +1,5 @@
-//! The producer chat of one chat log: the lines loaded with `ReadLog`, then the live chat runs.
+//! The producer chat: the day before, then the newest chat log: the lines loaded with `ReadLog`,
+//! then the live chat runs.
 
 use jg_protocol::jg_domain::common::DateTime;
 use jg_protocol::jg_domain::event::{Event, EventLine};
@@ -21,6 +22,8 @@ pub struct ChatModel {
     /// The lines before this index are history, read with `ReadLog`.
     pub history_end: u32,
     pub loaded: bool,
+    /// What was said on the days before this log.
+    pub before: Vec<ChatMessage>,
     pub messages: Vec<ChatMessage>,
     /// The producer's reply as it streams.
     pub streaming: String,
@@ -32,9 +35,32 @@ impl ChatModel {
             history_end: cursor.lines,
             loaded: cursor.lines == 0,
             cursor,
+            before: Vec::new(),
             messages: Vec::new(),
             streaming: String::new(),
         }
+    }
+
+    /// A new day starts a new log. The talk goes on.
+    pub fn next(before: Option<Self>, cursor: LogCursor) -> Self {
+        let mut chat = Self::new(cursor);
+        if let Some(mut old) = before {
+            if old.cursor.log != chat.cursor.log {
+                old.before.append(&mut old.messages);
+            }
+            chat.before = old.before;
+        }
+        chat
+    }
+
+    /// Everything that was said, the oldest first.
+    pub fn said(&self) -> impl DoubleEndedIterator<Item = &ChatMessage> + Clone {
+        self.before.iter().chain(&self.messages)
+    }
+
+    /// The messages of an earlier log, from `ReadLog`.
+    pub fn set_before(&mut self, lines: &[EventLine]) {
+        self.before = lines.iter().filter_map(message).collect();
     }
 
     /// The lines before the cursor, from `ReadLog`. Live messages that came first stay after them.

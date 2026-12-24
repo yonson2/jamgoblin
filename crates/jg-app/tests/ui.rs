@@ -272,6 +272,38 @@ fn nobody_reads_a_message_without_an_agent_tool(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_refused_message_goes_back_to_the_pocket(cx: &mut TestAppContext) {
+    let (first, state) = open(cx, "studio-busy");
+    cx.update_window(first, |_, window, _| window.remove_window())
+        .unwrap();
+    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = sent.clone();
+    let window = bound_window(
+        cx,
+        &state,
+        Rc::new(move |_, _| {
+            let record = record.clone();
+            Controls {
+                send: Some(Rc::new(move |message, _| record.borrow_mut().push(message))),
+                ..Controls::default()
+            }
+        }),
+    );
+    show(cx, window, &state, Screen::Play);
+    // No service answers in this test.
+    cx.update(|cx| state.update(cx, |state, cx| state.send_chat("Add a moon".into(), cx)));
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.render_frame(cx);
+        assert!(w.try_find(ids::NOTICE).is_some());
+        w.click(ids::CHAT_SEND, cx);
+    })
+    .unwrap();
+    assert_eq!(*sent.borrow(), ["Add a moon"]);
+}
+
+#[gpui_kit::test]
 fn settings_show_the_agent_tool_status(cx: &mut TestAppContext) {
     let (window, state) = open(cx, "studio-busy");
     show(cx, window, &state, Screen::Settings);

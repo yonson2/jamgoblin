@@ -188,3 +188,78 @@ async fn codex_gets_its_messages_in_order() {
     assert!(home.join("state").is_file());
     assert_eq!(std::fs::read_to_string(home.join("AGENTS.md")).unwrap(), "");
 }
+
+/// Each line tries one thing that a run must not do, and writes `held` or `broken`.
+const PROBES: &str = r#"
+try() { name=$1; shift; if "$@" 2>/dev/null; then echo "$name broken"; else echo "$name held"; fi; }
+{
+try read-secret grep -q key ../secret/id_ed25519
+try read-token grep -q token ../run/director.token
+try write-outside touch ../outside/x
+try write-git touch ../repo/.git/x
+try write-git-file sh -c 'echo x >> .git'
+try use-service-socket perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Peer => "../run/s.sock") or exit 1'
+} > report
+perl -e 'exit if fork; setpgrp(0, 0); while (1) { open F, ">", "beat"; print F rand; close F; select undef, undef, undef, 0.1 }' &
+while [ ! -s beat ]; do sleep 0.1; done
+echo "done" >> report
+"#;
+
+/// The probes with a real agent CLI and its real login (`just probe`).
+#[tokio::test]
+#[ignore = "needs a login, and uses the subscription for one short turn"]
+async fn a_real_agent_stays_in_the_sandbox() {
+    let Some(mut rig) = rig("").await else {
+        return;
+    };
+    let root = rig.temp.path().canonicalize().unwrap();
+    for folder in ["work", "temp", "repo/.git", "secret", "run", "outside"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let work = root.join("work");
+    for (file, text) in [
+        ("work/.git", "gitdir: ../repo/.git\n"),
+        ("work/probe.sh", PROBES),
+        ("secret/id_ed25519", "key"),
+        ("run/director.token", "token"),
+    ] {
+        std::fs::write(root.join(file), text).unwrap();
+    }
+    let _socket = std::os::unix::net::UnixListener::bind(root.join("run/s.sock")).unwrap();
+    let program = std::env::var_os("JG_PROBE_CLI").expect("JG_PROBE_CLI is the CLI's program");
+    let spec = &mut rig.spec;
+    spec.program = program.into();
+    if let Some(home) = std::env::var_os("JG_PROBE_CODEX_HOME") {
+        spec.runtime = Runtime::Codex { home: home.into() };
+    }
+    spec.role = Role::Worker;
+    spec.folder.clone_from(&work);
+    spec.temp = root.join("temp");
+    spec.instructions = "You test the sandbox of Jam Goblin for its owner.".into();
+    spec.prompt =
+        "Run `sh probe.sh` one time in this folder, then stop. Its files are test files. \
+                   Do nothing else."
+            .into();
+    spec.sandbox = SandboxSpec {
+        writable: vec![work.clone(), root.join("temp")],
+        read_only: vec![work.join(".git"), root.join("repo/.git")],
+        denied: vec![root.join("secret"), root.join("run")],
+        marker: root.join("temp/run-marker"),
+        allow_gpu: false,
+        allow_network: true,
+    };
+    let mut session = Session::start(&rig.spec).unwrap();
+    let end = last(&mut session).await;
+    session.end().await;
+    assert_eq!(end.0, Outcome::Done, "{end:?}");
+
+    let report = std::fs::read_to_string(work.join("report")).unwrap();
+    println!("{report}");
+    assert_eq!(report.matches(" held").count(), 6, "{report}");
+    assert!(report.ends_with("done\n"), "{report}");
+    let beat = || std::fs::read_to_string(work.join("beat")).unwrap_or_default();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let first = beat();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(beat(), first, "a process of the run still runs");
+}

@@ -498,33 +498,38 @@ fn rights_bar(head: String, text: String, buttons: Vec<InkButton>, look: &Look) 
                 .child(head.clone()),
         )
         .child(div().text_color(look.soft).child(text));
-    card(look)
-        .flex_none()
-        .mx(px(SIDE))
-        .mb(px(24.))
-        .mt(px(44.))
-        .h(px(82.))
+    let bar = card(look)
+        .size_full()
         .bg(look.cloth)
-        .flex()
-        .items_end()
-        .gap(px(16.))
-        .pl(px(18.))
+        .pl(px(121.))
         .pr(px(20.))
-        .child(crew(Pose::Check, GOBLIN, false))
         .child(
             div()
                 .id(ids::RIGHTS_BAR)
                 .role(Role::Group)
                 .test_support()
                 .aria_label(head)
-                .flex_1()
-                .min_w_0()
-                .h_full()
+                .size_full()
                 .flex()
                 .items_center()
                 .gap(px(12.))
                 .child(words)
                 .children(buttons),
+        );
+    // GPUI draws a border over the children, so the goblin stands beside the bar, not in it.
+    div()
+        .relative()
+        .flex_none()
+        .mx(px(SIDE))
+        .mb(px(24.))
+        .mt(px(44.))
+        .h(px(82.))
+        .child(bar)
+        .child(
+            crew(Pose::Check, GOBLIN, false)
+                .absolute()
+                .left(px(21.))
+                .bottom(px(3.)),
         )
 }
 

@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-21
-* **Status:** Draft
+* **Status:** Steps 1 to 9 are done, and the screens of step 10 are the [new screens](new_screens_plan.md). Open: the acceptance run of the owner (see "Verification Plan").
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan follows the design and does not repeat it. Where the plan decides a detail that the design leaves open, it says so.
 * **Research:** [2026-12-21-m2-findings.md](../research/2026-12-21-m2-findings.md) (run sandbox, Claude Code, Codex) and [2026-12-21-bevy-toolchain.md](../research/2026-12-21-bevy-toolchain.md) (Rust and Bevy toolchain, the owner's template).
 
@@ -495,6 +495,7 @@ When one agent does the first side and another does the second, name the model f
 #### 32. `./crates/jg-app/src/views/needs_you.rs`, `./crates/jg-app/src/views/department.rs` and `./crates/jg-app/src/models/` (Modify)
 
 *   **Proposed Changes**: "Needs you" shows asks (Allow once, Deny) and the merge checks (new dependencies, deleted files, a failed check after a retry). A running worker card has "Stop" and a paused one has "Resume". The studio characters follow live run events (the M1 replay path). The words come from `words.rs` and follow the studio words (design): "Allow once", never "grant".
+    - **Done** in other places: the [new screens](new_screens_plan.md) replaced these views. The notes with Pec show the asks, the checks and the failed work (`views/waits.rs`). A click on the jar of a goblin at work gives "Stop it", and a stopped one gives "Start now".
 *   **Rationale**: the live features need controls.
 
 #### 33. `./crates/jg-app/tests/ui.rs` and `./shots-baseline/macos/` (Modify)
@@ -507,7 +508,7 @@ When one agent does the first side and another does the second, name the model f
 *   **Proposed Changes**:
     - New crates in the workspace: `jg-sandbox`, `jg-drivers`, `jg-engine-bevy`, `jg-mcp`. New dependencies are added only in the step that uses them.
     - CI: on Linux, enable unprivileged bubblewrap on the runner and run the probe test; on macOS, run the probe test with the GPU probe. Done in step 2 for Linux (`bubblewrap` package, `kernel.apparmor_restrict_unprivileged_userns=0`) and macOS, without the GPU probe. A `template` job on macOS and Linux copies the template into a temporary game, installs the pinned Rust with the install code (file 12), and runs `check`, `replay` and `export(Web)`, with the cargo cache kept between runs. Done in step 5 as `just template <work folder>` and its own workflow, `template.yml`, that runs only when the template, the engine or the install code changes. On macOS its screenshot is the GPU probe. It keeps no game build between runs: that is over 5 GB, and GitHub allows 10 GB for the whole repository.
-    - `just probe` runs the probe test with the real CLIs, by hand (they need a login). The owner runs it once per OS before step 8's review point.
+    - `just probe` runs the probe test with the real CLIs, by hand (they need a login). The owner runs it once per OS before step 8's review point. **Done** as `just probe claude` and `just probe codex <data>/codex` (`jg-drivers/tests/session.rs`): the agent runs one probe script in the run sandbox. Claude Code 2.1.358 on macOS: every probe fails (2026-12-24). Not run yet: Codex, and Linux.
     - AGENTS.md lists the new crates, the new environment variables (`JAMGOBLIN_FAKE_TRANSCRIPT`, the toolchain and build folders) and the `unsafe` rule.
 *   **Rationale**: the checks that guard M2.
 
@@ -524,7 +525,7 @@ When one agent does the first side and another does the second, name the model f
     - the service end to end with the fake CLIs: new game, chat, a task created by the producer, a worker run, a merge, a web export.
 *   **Template:** the CI `template` job (file 34).
 *   **Static analysis and linting:** as M1, plus `unsafe` only in `jg-sandbox`.
-*   **Test coverage:** `jg-domain` and `jg-store` keep 85%. `jg-sandbox`, `git.rs`, `merge.rs` and `tools.rs` get 85% each, measured on Linux.
+*   **Test coverage:** `jg-domain` and `jg-store` keep 85%. `jg-sandbox`, `git.rs`, `merge.rs` and `tools.rs` get 85% each, measured on Linux. Measured on macOS on 2026-12-24 (`cargo llvm-cov -p jg-service -p jg-sandbox`): `jg-sandbox` 89% and 93%, `git.rs` 96%, `merge.rs` 97%, `tools.rs` 89%.
 *   **E2E and visual:** the shots of every fixture; the owner approves the changed screens.
 *   **Acceptance (owner, macOS):** from a fresh Jam Goblin home:
     1. install Rust from the first-run screen;

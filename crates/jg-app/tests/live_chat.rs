@@ -55,3 +55,24 @@ fn a_game_with_no_chat_shows_its_first_messages() {
     model.apply_run_event(&old, Some(9), &hello);
     assert_eq!(said(&model).0.len(), 2);
 }
+
+#[test]
+fn a_new_day_keeps_the_talk() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/new-project")
+        .canonicalize()
+        .unwrap();
+    let id = ProjectId::from_canonical_path(&root.to_string_lossy());
+    let mut model = ProjectModel::from_snapshot(id, jg_store::load_project(&root).unwrap());
+    for (day, text) in [
+        (date!(2026 - 12 - 22), "Good night"),
+        (date!(2026 - 12 - 23), "Good morning"),
+    ] {
+        let event = format!(r#""kind":"message","role":"director","text":"{text}""#);
+        let said = line("c-1", 1, &event);
+        model.apply_run_event(&LogRef::Chat(day), Some(0), &said);
+    }
+    let chat = model.chat.as_ref().unwrap();
+    let said: Vec<_> = chat.said().map(|said| said.text.as_str()).collect();
+    assert_eq!(said, ["Good night", "Good morning"]);
+}

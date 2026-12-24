@@ -207,7 +207,8 @@ impl RootView {
             .child(face(look))
             .child(words)
             .when(!lost, |paper| paper.child(close));
-        let place = div().absolute().top(px(12.)).left_0().right_0();
+        // Under the buttons of the top bar.
+        let place = div().absolute().top(px(70.)).left_0().right_0();
         Some(place.flex().justify_center().px(px(24.)).child(paper))
     }
 }

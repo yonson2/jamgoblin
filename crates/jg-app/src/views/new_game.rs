@@ -11,6 +11,7 @@ use jg_protocol::jg_domain::card::{CardLine, GameCard};
 
 use crate::ids;
 use crate::models::AppState;
+use crate::models::chat::ChatModel;
 use crate::models::project::ProjectModel;
 use crate::theme::{FONT, Look};
 use crate::views::Screen;
@@ -52,16 +53,13 @@ impl Talk {
     }
 
     fn of(project: &ProjectModel) -> Self {
-        let messages = project
-            .chat
-            .as_ref()
-            .map_or(&[][..], |chat| chat.messages.as_slice());
+        let mut messages = project.chat.iter().flat_map(ChatModel::said);
         let director = |role: &str| role == "director";
-        let idea = messages.iter().find(|said| director(&said.role));
+        let idea = messages.clone().find(|said| director(&said.role));
         Self {
             idea: idea.map_or(String::new(), |said| said.text.clone()),
             pec: messages
-                .last()
+                .next_back()
                 .filter(|said| !director(&said.role))
                 .map(|said| said.text.clone()),
             works: project.producer_is_working(),

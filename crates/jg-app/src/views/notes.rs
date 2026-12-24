@@ -14,13 +14,13 @@ use gpui_kit::{
 };
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RunId};
 use jg_protocol::jg_domain::note::{Note, NoteId, picture_path, time_text};
-use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::jg_domain::version::{Version, VersionState};
 
 use time::OffsetDateTime;
 
 use crate::ids;
 use crate::models::AppState;
+use crate::models::chat::ChatModel;
 use crate::models::project::{ProjectModel, version_title};
 use crate::theme::Look;
 use crate::views::director::{Bindings, Controls};
@@ -130,6 +130,19 @@ impl NotesView {
         }
     }
 
+    /// A message that the service refused goes back into the pocket.
+    fn take_back(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut text) = self.state.update(cx, |state, _| state.unsent.take()) else {
+            return;
+        };
+        let newer = self.input.read(cx).value();
+        if !newer.trim().is_empty() {
+            text = format!("{text}\n{newer}");
+        }
+        self.input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+    }
+
     pub fn compares(&mut self, version: Option<u32>, cx: &mut Context<Self>) {
         self.compares = version;
         cx.notify();
@@ -163,7 +176,7 @@ impl NotesView {
             return;
         };
         let project = project.read(cx);
-        let messages = project.chat.iter().flat_map(|chat| &chat.messages);
+        let messages = project.chat.iter().flat_map(ChatModel::said);
         let new: Vec<Note> = messages
             .filter_map(|said| said.note.clone())
             .filter(|note| !self.pictures.contains_key(&note.id))
@@ -230,8 +243,8 @@ impl NotesView {
         let mut streams = false;
         if let Some(chat) = &project.chat {
             let mut before = "";
-            let mut decided = decided(project, &chat.cursor.log).into_iter().peekable();
-            for (index, said) in chat.messages.iter().enumerate() {
+            let mut decided = decided(project, chat).into_iter().peekable();
+            for (index, said) in chat.said().enumerate() {
                 while let Some(version) = decided.next_if(|v| v.decided < Some(said.at)) {
                     items.push(old_version(version, &look));
                     before = "";
@@ -286,12 +299,13 @@ impl NotesView {
     }
 }
 
-/// What the director decided about the versions on the day of the chat, the oldest first.
-fn decided<'a>(project: &'a ProjectModel, log: &LogRef) -> Vec<&'a Version> {
+/// What the director decided about the versions since the chat starts, the oldest first.
+fn decided<'a>(project: &'a ProjectModel, chat: &ChatModel) -> Vec<&'a Version> {
+    let first = chat.said().next().map(|said| said.at.date());
     let mut versions = project.versions();
     versions.retain(|version| {
         let day = version.decided.map(OffsetDateTime::date);
-        matches!(log, LogRef::Chat(chat) if day == Some(*chat))
+        day.is_some_and(|day| first.is_some_and(|first| first <= day))
     });
     versions.sort_by_key(|version| version.decided);
     versions
@@ -333,6 +347,7 @@ impl Render for NotesView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.load_pictures(cx);
         self.say_what_to_write(window, cx);
+        self.take_back(window, cx);
         let look = Look::of(cx);
         let Some(project) = self.state.read(cx).project.clone() else {
             return div();
