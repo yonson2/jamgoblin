@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use jg_stage::{Event, Game, Launch, Phase, Take};
+use jg_stage::{Event, Game, Launch, Phase, Picture, Take};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 const SIZE: (u32, u32) = (390, 844);
@@ -37,16 +37,21 @@ fn start() -> (Game, UnboundedReceiver<Event>) {
     })
 }
 
+async fn picture(game: &Game, events: &mut UnboundedReceiver<Event>) -> Picture {
+    game.step();
+    match events.recv().await {
+        Some(Event::Picture(picture)) => picture,
+        other => panic!("no picture: {other:?}"),
+    }
+}
+
 /// The end of the run: its state, then one more picture.
 async fn end(game: &Game, events: &mut UnboundedReceiver<Event>) -> (String, Vec<u8>) {
     game.state();
     let Some(Event::State(state)) = events.recv().await else {
         panic!("no state");
     };
-    game.step();
-    let Some(Event::Picture(picture)) = events.recv().await else {
-        panic!("no picture");
-    };
+    let picture = picture(game, events).await;
     assert_eq!((picture.run, picture.run_step), (1, STEPS + 1));
     (state, picture.pixels)
 }
@@ -58,16 +63,12 @@ async fn a_take_of_a_real_game_is_exact() {
     let (seen, mut events) = start();
     // The time on the title changes nothing.
     for _ in 0..25 {
-        seen.step();
-        assert!(matches!(events.recv().await, Some(Event::Picture(_))));
+        picture(&seen, &mut events).await;
     }
     seen.replay(take.clone());
     let started = Instant::now();
     for step in 0..STEPS {
-        seen.step();
-        let Some(Event::Picture(picture)) = events.recv().await else {
-            panic!("no picture");
-        };
+        let picture = picture(&seen, &mut events).await;
         if step == 0 {
             let mut names = picture.things.iter().map(|thing| &thing.name);
             assert!(names.any(|name| name == "Player"), "{:?}", picture.things);
@@ -79,8 +80,7 @@ async fn a_take_of_a_real_game_is_exact() {
 
     let (fast, mut events) = start();
     fast.replay(take);
-    fast.step();
-    assert!(matches!(events.recv().await, Some(Event::Picture(_))));
+    picture(&fast, &mut events).await;
     let started = Instant::now();
     fast.skip(STEPS - 1);
     let second = end(&fast, &mut events).await;
