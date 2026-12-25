@@ -23,7 +23,7 @@
 use std::{
     fmt::Write as _,
     io::{self, BufRead, Write},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use bevy::{
@@ -62,6 +62,8 @@ use crate::{
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 60);
 /// The steps on a new screen before `play` leaves it.
 const SETTLE_STEPS: u32 = 10;
+/// A first load takes seconds, also on a slow computer.
+const LONGEST_LOAD: Duration = Duration::from_secs(60);
 
 /// The size of the picture (`GAME_LIVE`).
 pub fn size() -> Option<UVec2> {
@@ -306,9 +308,18 @@ fn read_picture(
     Some(pixels)
 }
 
-/// Loads the game and sets the state that starts a run.
-fn start_run(app: &mut App) {
+/// Loads the game and sets the state that starts a run. `false`: a file does not load, so the
+/// first screen would stay forever.
+#[must_use]
+fn start_run(app: &mut App) -> bool {
+    let start = Instant::now();
     while *app.world().resource::<State<Screen>>().get() == Screen::Loading {
+        if start.elapsed() > LONGEST_LOAD {
+            error!(
+                "GAME_LIVE: the game does not load. Is BEVY_ASSET_ROOT the folder with `assets`?"
+            );
+            return false;
+        }
         app.update();
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -319,6 +330,7 @@ fn start_run(app: &mut App) {
     app.world_mut()
         .resource_mut::<NextState<Screen>>()
         .set(Screen::Gameplay);
+    true
 }
 
 fn set_sound(world: &mut World, on: bool) {
@@ -411,7 +423,11 @@ fn play_live(mut app: App) -> AppExit {
                     break;
                 }
             }
-            "play" => start_run(&mut app),
+            "play" => {
+                if !start_run(&mut app) {
+                    return AppExit::error();
+                }
+            }
             "sound" => set_sound(app.world_mut(), line.ends_with("on")),
             "pause" => {
                 paused = true;

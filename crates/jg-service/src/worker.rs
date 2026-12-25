@@ -694,6 +694,8 @@ impl Worker<'_> {
             ("CARGO_HOME", tools.cargo_home.into_os_string()),
             ("CARGO_TARGET_DIR", work.build.clone().into_os_string()),
             ("CARGO_TERM_COLOR", "never".into()),
+            // A game that the agent starts without cargo finds its files.
+            ("BEVY_ASSET_ROOT", work.folder.join("game").into_os_string()),
             ("XDG_CACHE_HOME", cache.join("xdg").into_os_string()),
             ("npm_config_cache", cache.join("npm").into_os_string()),
             ("PIP_CACHE_DIR", cache.join("pip").into_os_string()),
