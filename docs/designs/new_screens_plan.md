@@ -53,7 +53,21 @@ A test on 2026-12-23 ran the template game with no window and showed it in a GPU
 | Size of a kept program | 151 MB |
 | Sound in the sandbox | macOS opens the sound device. Linux: not yet, the sandbox hides it. |
 
-**Not measured:** 60 pictures each second in the window (Low Power Mode is the probable cause of the 30), power use, Windows, Linux. Step 1 and step 3 measure them.
+**The window, 2026-12-25** (the owner's first game, 780 x 1688, release build, M1 Pro, 120 Hz screen, on the charger, no Low Power Mode, a finger from side to side for two minutes):
+
+| Question | Result |
+|---|---|
+| Pictures while the window is active | 60.0 each second for 119 s |
+| Pictures that missed their place | 5 of 7163 (0.07%), the longest gap 41 ms |
+| Pictures one screen frame (8 ms) late | 353 of 7163 (4.9%). The next one makes up for it. |
+| Touch to picture, up to the drawing in the app | median 17 ms, the slowest 33 ms |
+| The game makes a picture | median 8 ms |
+| Processor power | app 0.3 W, game 0.3 W, together about 60% of one core. The graphics card is not in it. |
+| Memory after two minutes | app 194 MB, game 186 MB |
+
+GPUI draws an inactive window at 30 frames each second, and also every window in Low Power Mode (`WindowOptions::inactive_frame_interval`, `low_power_frame_interval`). That is the 30 of the first measurement. We keep it: it saves power, and the game keeps its speed.
+
+**Not measured:** Windows, Linux, the power of the graphics card, and the time from the drawing to the light of the screen.
 
 ## Decisions taken in this plan
 
