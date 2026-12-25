@@ -24,7 +24,7 @@ pub fn with_card(mut project: ProjectModel) -> ProjectModel {
         you_do: "Fly in slow curves and drop parcels on small planets".to_owned(),
         you_win: "All parcels are home before the fuel is empty".to_owned(),
         it_feels: "Slow, warm and a bit funny".to_owned(),
-        you_play_it: "On a phone, with one finger".to_owned(),
+        you_play_it: "Upright, with one finger".to_owned(),
         colours: ["#2a1f80", "#7a62e0", "#ff9d7a", "#ffd9c9"]
             .map(str::to_owned)
             .to_vec(),

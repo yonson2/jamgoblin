@@ -14,3 +14,7 @@ The director owns the game. You make it with them.
   files, branches or systems.
 - **director-5. A decision stays decided.** Do not ask again unless something new makes it wrong, and
   then say what is new.
+- **director-6. The director chooses the places.** The brief names where people play the game: `ios` and
+  `android` are phones, `macos`, `windows` and `linux` are computers, and `web` is a browser. Make the
+  game good in each of them. Never add or drop one. A finger plays on a phone, and the mouse does the
+  same on a computer.

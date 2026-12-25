@@ -357,6 +357,9 @@ fn project(name: &str) -> (ProjectModel, PathBuf) {
     (project, root)
 }
 
+/// Where people play the game of the idea.
+const PLACES: &[&str] = &["place-ios", "place-web"];
+
 /// The app with games on the shelf. A project on the `NewGame` screen is an idea.
 fn app(
     project: Option<(ProjectModel, PathBuf)>,
@@ -789,7 +792,7 @@ fn main() {
     });
     for (size, name) in [(large, "large"), (small, "small")] {
         let mode = if size == large { day } else { night };
-        draw(&format!("idea-{name}"), mode, size, &[], |cx| {
+        draw(&format!("idea-{name}"), mode, size, PLACES, |cx| {
             app(None, Screen::NewGame, cx)
         });
         draw(&format!("asks-{name}"), mode, size, &[], |cx| {

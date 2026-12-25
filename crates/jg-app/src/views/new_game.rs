@@ -8,6 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px, relative,
 };
 use jg_protocol::jg_domain::card::{CardLine, GameCard};
+use jg_protocol::jg_domain::project::Target;
 
 use crate::ids;
 use crate::models::AppState;
@@ -17,8 +18,8 @@ use crate::theme::{FONT, Look};
 use crate::views::Screen;
 use crate::views::kit::motion::{Turns, breathe, enter, fade, on_paper, part, pulse};
 use crate::views::kit::{
-    Ink, InkButton, Pose, card, crew, game_jar, game_look, game_name, say, shelf, title, top_bar,
-    wall_paper,
+    Ink, InkButton, Pose, card, crew, game_jar, game_look, game_name, say, shelf, title, toggle,
+    top_bar, wall_paper,
 };
 use crate::words;
 
@@ -30,6 +31,8 @@ pub struct NewGameView {
     idea: Entity<TextareaState>,
     fix: Entity<InputState>,
     line: Entity<InputState>,
+    /// Where people play the game. Nothing is on before the director chooses.
+    targets: Vec<Target>,
     /// The line that the director writes now.
     writes: Option<CardLine>,
     /// What the view showed last. It stays while the view goes, because the idea is a game then.
@@ -40,6 +43,7 @@ pub struct NewGameView {
 #[derive(Clone)]
 struct Talk {
     idea: String,
+    targets: Vec<Target>,
     /// Pec's last words, when nothing came after them.
     pec: Option<String>,
     works: bool,
@@ -48,9 +52,10 @@ struct Talk {
 }
 
 impl Talk {
-    fn opens(idea: String) -> Self {
+    fn opens(idea: String, targets: Vec<Target>) -> Self {
         Self {
             idea,
+            targets,
             pec: None,
             works: true,
             says: String::new(),
@@ -63,6 +68,7 @@ impl Talk {
         let idea = messages.clone().find(|said| director(&said.role));
         Self {
             idea: idea.map_or(String::new(), |said| said.text.clone()),
+            targets: project.targets().to_vec(),
             pec: messages
                 .next_back()
                 .filter(|said| !director(&said.role))
@@ -110,6 +116,7 @@ impl NewGameView {
             idea,
             fix,
             line,
+            targets: Vec::new(),
             writes: None,
             last: None,
         }
@@ -122,12 +129,13 @@ impl NewGameView {
             return self.last.clone();
         }
         let sent = || self.idea.read(cx).value().trim().to_owned();
+        let opens = || Talk::opens(sent(), self.targets.clone());
         if !state.has_idea() {
             // The service makes a place for the idea.
-            return state.creating.then(|| (Talk::opens(sent()), None));
+            return state.creating.then(|| (opens(), None));
         }
         let Some(project) = &state.project else {
-            return Some((Talk::opens(sent()), None));
+            return Some((opens(), None));
         };
         let project = project.read(cx);
         let mut talk = Talk::of(project);
@@ -141,10 +149,54 @@ impl NewGameView {
 
     fn start(&self, cx: &mut Context<Self>) {
         let idea = self.idea.read(cx).value().trim().to_owned();
-        if !idea.is_empty() && self.can_ask(cx) {
+        if !idea.is_empty() && !self.targets.is_empty() && self.can_ask(cx) {
+            let targets = self.targets.clone();
             self.state
-                .update(cx, |state, cx| state.start_idea(idea, cx));
+                .update(cx, |state, cx| state.start_idea(idea, targets, cx));
         }
+    }
+
+    /// The places to choose from. `small`: with no icons. `works`: Pec changes the card now.
+    fn places(chosen: &[Target], small: bool, works: bool, look: &Look, cx: &Context<Self>) -> Div {
+        let mut offered = vec![Target::Android, computer(), Target::Web];
+        if cfg!(target_os = "macos") {
+            // Only a Mac can put a game on an iPhone.
+            offered.insert(0, Target::Ios);
+        }
+        let toggles = offered.into_iter().map(|target| {
+            let (ink, label) = place(target);
+            let on = chosen.contains(&target);
+            let mut next: Vec<_> = chosen.iter().copied().filter(|t| *t != target).collect();
+            if !on {
+                next.push(target);
+                next.sort_unstable();
+            }
+            toggle(
+                ids::place(target.as_str()),
+                (!small).then_some(ink),
+                label,
+                on,
+                look,
+            )
+            .disabled(works)
+            .when(works, |toggle| toggle.opacity(0.5))
+            .when(!works, |toggle| {
+                toggle
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |view, _, _, cx| view.go_to(next.clone(), cx)))
+            })
+        });
+        div().flex().flex_wrap().gap(px(8.)).children(toggles)
+    }
+
+    fn go_to(&mut self, targets: Vec<Target>, cx: &mut Context<Self>) {
+        if !self.state.read(cx).has_idea() {
+            self.targets = targets;
+        } else if !targets.is_empty() {
+            self.state
+                .update(cx, |state, cx| state.change_targets(targets, cx));
+        }
+        cx.notify();
     }
 
     fn can_ask(&self, cx: &App) -> bool {
@@ -228,7 +280,7 @@ impl NewGameView {
     }
 
     /// The idea as the director wrote it, on cloth.
-    fn idea_note(&self, idea: String, look: &Look) -> Div {
+    fn idea_note(&self, talk: &Talk, look: &Look, cx: &Context<Self>) -> Div {
         let state = self.state.clone();
         div()
             .flex_none()
@@ -262,8 +314,9 @@ impl NewGameView {
                     .text_size(px(18.))
                     .line_height(px(25.))
                     .line_clamp(4)
-                    .child(idea),
+                    .child(talk.idea.clone()),
             )
+            .child(Self::places(&talk.targets, true, talk.works, look, cx).mt(px(12.)))
     }
 
     fn left(
@@ -275,7 +328,7 @@ impl NewGameView {
         cx: &Context<Self>,
     ) -> Div {
         // What is under the heading and the idea.
-        let room = (height - if talk.is_some() { 330. } else { 270. }).clamp(150., 384.);
+        let room = (height - if talk.is_some() { 380. } else { 270. }).clamp(150., 384.);
         let heading = match (talk, game) {
             (None, _) => words::WHAT_GAME,
             (Some(_), Some(_)) => words::IS_THIS_YOUR_GAME,
@@ -332,11 +385,7 @@ impl NewGameView {
             }))
             .map(|left| match talk {
                 Some(talk) if talk.idea.is_empty() => left,
-                Some(talk) => left.child(enter(
-                    "idea-note",
-                    1,
-                    self.idea_note(talk.idea.clone(), look),
-                )),
+                Some(talk) => left.child(enter("idea-note", 1, self.idea_note(talk, look, cx))),
                 None => left.child(enter(
                     "what-game",
                     1,
@@ -366,6 +415,12 @@ impl NewGameView {
         let state = self.state.read(cx);
         let empty = self.idea.read(cx).value().trim().is_empty();
         let missing = state.tools.none_found();
+        let nowhere = self.targets.is_empty();
+        let hint = match (missing, empty, nowhere) {
+            (true, ..) => Some(words::NEEDS_AGENT_TOOL),
+            (_, false, true) => Some(words::CHOOSE_WHERE),
+            _ => None,
+        };
         div()
             .p(px(27.))
             .flex()
@@ -385,6 +440,20 @@ impl NewGameView {
             .child(
                 div()
                     .flex()
+                    .flex_col()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .text_color(look.soft)
+                            .font_weight(FontWeight::BOLD)
+                            .child(words::WHERE_PLAY),
+                    )
+                    .child(Self::places(&self.targets, false, false, look, cx)),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .flex()
                     .items_center()
                     .gap(px(16.))
                     .child(
@@ -392,18 +461,13 @@ impl NewGameView {
                             .icon(Ink::Send)
                             .jam()
                             .big()
-                            .disabled(empty || !self.can_ask(cx))
+                            .disabled(empty || nowhere || !self.can_ask(cx))
                             .on_click(cx.listener(|view, _, _, cx| view.start(cx))),
                     )
-                    .when(missing, |row| {
-                        row.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(look.soft)
-                                .child(words::NEEDS_AGENT_TOOL),
-                        )
-                    }),
+                    .children(hint.map(|hint| {
+                        let hint = div().text_color(look.soft).child(hint);
+                        div().flex_1().min_w_0().child(enter("hint", 0, hint))
+                    })),
             )
     }
 
@@ -647,6 +711,28 @@ impl NewGameView {
                             ),
                     ),
             )
+    }
+}
+
+/// The system that Jam Goblin runs on. It makes the game's program for no other computer.
+fn computer() -> Target {
+    if cfg!(target_os = "macos") {
+        Target::Macos
+    } else if cfg!(windows) {
+        Target::Windows
+    } else {
+        Target::Linux
+    }
+}
+
+fn place(target: Target) -> (Ink, &'static str) {
+    match target {
+        Target::Ios => (Ink::Phone, words::IPHONE),
+        Target::Android => (Ink::Phone, words::ANDROID),
+        Target::Macos => (Ink::Laptop, words::MAC),
+        Target::Windows => (Ink::Laptop, words::WINDOWS),
+        Target::Linux => (Ink::Laptop, words::LINUX),
+        Target::Web => (Ink::Globe, words::BROWSER),
     }
 }
 

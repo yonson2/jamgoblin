@@ -13,6 +13,7 @@ use jg_domain::common::{DecisionId, Entry, ItemRef, RelPath};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
 use jg_domain::note::{Note, picture_path};
+use jg_domain::project::{Target, write_project_config};
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
 use jg_drivers::{Session, SessionSpec, Tools};
 use jg_protocol::{NewNote, PushEvent, ReplyBody, ReplyResult};
@@ -37,6 +38,7 @@ const INSTRUCTIONS: &[&str] = &[
 const IDEA: &str = include_str!("../../../templates/process/roles/idea.md");
 /// Why the card cannot change now.
 const WORKS: &str = "Pec still works on the card";
+const NO_PLACE: &str = "choose where people play the game";
 /// What the director says with the button.
 const MAKE_IT: &str = "Make it";
 /// The role of the director's messages in a chat log.
@@ -79,14 +81,17 @@ pub fn is_working(project: &LoadedProject) -> bool {
 }
 
 /// Makes a draft of the idea, and gives it to the producer.
-pub async fn start_idea(service: &Arc<Service>, idea: &str) -> ReplyResult {
+pub async fn start_idea(service: &Arc<Service>, idea: &str, targets: Vec<Target>) -> ReplyResult {
     if idea.trim().is_empty() {
         return rejected("the idea is empty");
+    }
+    if targets.is_empty() {
+        return rejected(NO_PLACE);
     }
     if !has_agent(service) {
         return rejected(NO_AGENT);
     }
-    let made = service.projects.draft().await;
+    let made = service.projects.draft(targets).await;
     let project = match &made {
         ReplyResult::Ok(ReplyBody::Created { project, .. }) => service.projects.get(project),
         _ => None,
@@ -109,15 +114,45 @@ pub async fn change_card(
     if is_working(project) {
         return rejected(WORKS);
     }
+    write_draft(project, move |snapshot| {
+        let card = snapshot.card.as_ref().and_then(Entry::ok);
+        let mut card = card.ok_or("there is no card yet")?.clone();
+        *card.line_mut(line) = text;
+        let card = card.tidy()?;
+        Ok((RelPath::new(GAME_CARD), write_card(&card)))
+    })
+    .await
+}
+
+/// The director changes where people play the game.
+pub async fn change_targets(project: &Arc<LoadedProject>, targets: Vec<Target>) -> ReplyResult {
+    if !project.draft {
+        return rejected("this game is made already");
+    }
+    if targets.is_empty() {
+        return rejected(NO_PLACE);
+    }
+    if is_working(project) {
+        return rejected(WORKS);
+    }
+    write_draft(project, move |snapshot| {
+        let config = snapshot.config.ok().ok_or("the idea does not open")?;
+        let mut config = config.clone();
+        config.targets = targets;
+        let path = RelPath::new("jamgoblin.toml");
+        Ok((path, write_project_config(&config)))
+    })
+    .await
+}
+
+async fn write_draft(
+    project: &Arc<LoadedProject>,
+    change: impl FnOnce(&ProjectSnapshot) -> Result<(RelPath, String), String> + Send + 'static,
+) -> ReplyResult {
     let project = Arc::clone(project);
     let written = tokio::task::spawn_blocking(move || {
-        project.write_item(|snapshot| {
-            let card = snapshot.card.as_ref().and_then(Entry::ok);
-            let mut card = card.ok_or("there is no card yet")?.clone();
-            *card.line_mut(line) = text;
-            let card = card.tidy()?;
-            Ok((RelPath::new(GAME_CARD), write_card(&card), String::new()))
-        })
+        project
+            .write_item(|snapshot| change(snapshot).map(|(path, text)| (path, text, String::new())))
     });
     match written.await {
         Ok(Ok(_)) => ReplyResult::Ok(ReplyBody::Done),
@@ -568,6 +603,7 @@ pub fn shim() -> Result<PathBuf> {
 fn brief(root: &Path, draft: bool) -> Result<String> {
     let snapshot = jg_store::load_project(root)?;
     let mut text = String::from("# The brief\n\n");
+    text.push_str(&places(&snapshot));
     text.push_str("## The card\n\n");
     match snapshot.card.as_ref().and_then(Entry::ok) {
         Some(card) => text.push_str(&write_card(card)),
@@ -584,6 +620,19 @@ fn brief(root: &Path, draft: bool) -> Result<String> {
     }
     write_chat(&mut text, root, &snapshot)?;
     Ok(text)
+}
+
+/// Where people play the game, as the director chose it.
+pub fn places(snapshot: &ProjectSnapshot) -> String {
+    let targets = snapshot.config.ok().map(|config| &config.targets);
+    let Some(targets) = targets.filter(|targets| !targets.is_empty()) else {
+        return String::new();
+    };
+    let names: Vec<_> = targets.iter().map(|target| target.as_str()).collect();
+    format!(
+        "## Where people play it\n\nThe director chose: {}.\n\n",
+        names.join(", ")
+    )
 }
 
 fn write_decisions(text: &mut String, snapshot: &ProjectSnapshot) {

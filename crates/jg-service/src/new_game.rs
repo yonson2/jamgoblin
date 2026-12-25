@@ -24,15 +24,21 @@ const PACK_VERSION: &str = "0.1.0";
 const CHAT: &str = ".jamgoblin/chat";
 
 /// Makes a draft in a new folder inside `drafts`. Returns the folder.
-pub fn draft(drafts: &Path) -> Result<PathBuf> {
+pub fn draft(drafts: &Path, targets: Vec<Target>) -> Result<PathBuf> {
     let root = drafts.join(&tokens::random()?[..12]);
     fs::create_dir_all(&root)?;
-    jg_store::write_config(&root, &config("New game", OffsetDateTime::now_utc()))?;
+    let config = config("New game", targets, OffsetDateTime::now_utc());
+    jg_store::write_config(&root, &config)?;
     Ok(root)
 }
 
 /// Makes the game in a new folder inside `parent`, with the talk of its draft. Returns the folder.
-pub fn create(parent: &Path, card: &GameCard, draft: Option<&Path>) -> Result<PathBuf> {
+pub fn create(
+    parent: &Path,
+    card: &GameCard,
+    targets: Vec<Target>,
+    draft: Option<&Path>,
+) -> Result<PathBuf> {
     if !parent.is_absolute() {
         bail!("{} is not a folder", parent.display());
     }
@@ -45,31 +51,31 @@ pub fn create(parent: &Path, card: &GameCard, draft: Option<&Path>) -> Result<Pa
         _ => anyhow::Error::new(error).context(format!("cannot make {}", root.display())),
     })?;
     // The folder is new, so a failure leaves nothing of the director's to lose.
-    if let Err(error) = fill(&root, card, draft) {
+    if let Err(error) = fill(&root, card, targets, draft) {
         let _ = fs::remove_dir_all(&root);
         return Err(error);
     }
     Ok(root)
 }
 
-fn config(title: &str, now: DateTime) -> ProjectConfig {
+fn config(title: &str, targets: Vec<Target>, now: DateTime) -> ProjectConfig {
     ProjectConfig {
         schema_version: SCHEMA_VERSION,
         process_pack_version: PACK_VERSION.to_owned(),
         engine: Engine::Bevy,
         engine_version: BEVY_VERSION.to_owned(),
-        targets: vec![Target::Web],
+        targets,
         title: title.to_owned(),
         created: now.date(),
         artwork: None,
     }
 }
 
-fn fill(root: &Path, card: &GameCard, draft: Option<&Path>) -> Result<()> {
+fn fill(root: &Path, card: &GameCard, targets: Vec<Target>, draft: Option<&Path>) -> Result<()> {
     let title = &card.name;
     scaffold(root, title, &app_id(title))?;
     let now = OffsetDateTime::now_utc();
-    jg_store::write_config(root, &config(title, now))?;
+    jg_store::write_config(root, &config(title, targets, now))?;
     jg_store::write_file(root, &RelPath::new(GAME_CARD), &write_card(card))?;
     if let Some(talk) = draft.map(|draft| draft.join(CHAT))
         && talk.is_dir()
@@ -152,14 +158,14 @@ pub mod tests {
             you_do: "Tap to jump".to_owned(),
             you_win: "You reach the top of the tower".to_owned(),
             it_feels: "Calm and green".to_owned(),
-            you_play_it: "On a phone, with one finger".to_owned(),
+            you_play_it: "Upright, with one finger".to_owned(),
             colours: Vec::new(),
         }
     }
 
     /// Moss Knight, with decision 0001 open.
     pub fn moss_knight(parent: &Path) -> PathBuf {
-        let root = create(parent, &card("Moss Knight"), None).unwrap();
+        let root = create(parent, &card("Moss Knight"), vec![Target::Web], None).unwrap();
         let decision = write_decision(&Decision {
             id: DecisionId(1),
             title: "The tower".to_owned(),
@@ -188,12 +194,13 @@ pub mod tests {
     #[test]
     fn a_new_game_loads_with_no_failed_check() {
         let home = tempfile::tempdir().unwrap();
-        let draft = draft(&home.path().join("drafts")).unwrap();
+        let draft = draft(&home.path().join("drafts"), vec![Target::Ios]).unwrap();
         let day = Path::new(CHAT).join("2026-12-24.jsonl");
         fs::create_dir_all(draft.join(CHAT)).unwrap();
         fs::write(draft.join(&day), "").unwrap();
         let games = home.path().join("games");
-        let create = |parent: &Path, name| create(parent, &card(name), Some(&draft));
+        let create =
+            |parent: &Path, name| create(parent, &card(name), vec![Target::Ios], Some(&draft));
         let root = create(&games, "Moss Knight").unwrap();
         assert_eq!(root, games.join("moss-knight"));
         assert!(root.join(day).is_file());

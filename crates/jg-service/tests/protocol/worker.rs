@@ -4,6 +4,7 @@
 use jg_domain::asset::Badge;
 use jg_domain::common::{RelPath, RunId, TaskId};
 use jg_domain::event::{Outcome, Role, StateKind};
+use jg_domain::project::Target;
 use jg_domain::snapshot::{RunState, RunSummary};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
 use jg_domain::version::{Version, VersionState, sorted, version_picture};
@@ -107,6 +108,7 @@ async fn studio_for(idea: &str, agent: &str) -> Option<Studio> {
 
     let start = CommandBody::StartIdea {
         idea: idea.to_owned(),
+        targets: vec![Target::Ios],
     };
     let (draft, _) = created(client.command(start).await);
     // Pec first writes the card.
@@ -127,7 +129,7 @@ async fn studio_for(idea: &str, agent: &str) -> Option<Studio> {
 }
 
 impl Client {
-    async fn done(&mut self, body: CommandBody) {
+    pub async fn done(&mut self, body: CommandBody) {
         let reply = self.command(body).await;
         assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
     }

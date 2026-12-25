@@ -85,7 +85,7 @@ fn describe_game() -> Tool {
             "you_do": line(CardLine::YouDo, "What the player does, with the touch or the key"),
             "you_win": line(CardLine::YouWin, "What makes it go well, and what ends it"),
             "it_feels": line(CardLine::ItFeels, "The mood and the look"),
-            "you_play_it": line(CardLine::YouPlayIt, "Where and how"),
+            "you_play_it": line(CardLine::YouPlayIt, "How, not where: the director chose the places"),
             "colours": {
                 "type": "array",
                 "items": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
@@ -1059,7 +1059,7 @@ pub mod tests {
     async fn an_idea_gives_one_card_and_nothing_else() {
         let home = tempfile::tempdir().unwrap();
         let projects = Projects::new(None, home.path().to_path_buf());
-        let root = crate::new_game::draft(&projects.drafts()).unwrap();
+        let root = crate::new_game::draft(&projects.drafts(), Vec::new()).unwrap();
         let ReplyResult::Ok(ReplyBody::Opened { project }) = projects.open(root).await else {
             panic!("the draft did not open");
         };

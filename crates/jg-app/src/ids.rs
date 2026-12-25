@@ -80,6 +80,11 @@ pub fn jar(index: usize) -> String {
     format!("jar-{index}")
 }
 
+/// Where people play the game: `ios`, `web`.
+pub fn place(target: &str) -> String {
+    format!("place-{target}")
+}
+
 pub fn change_line(line: &str) -> String {
     format!("change-{line}")
 }

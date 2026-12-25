@@ -24,6 +24,7 @@ use jg_app::views::root::RootView;
 use jg_app::words;
 use jg_protocol::jg_domain::card::CardLine;
 use jg_protocol::jg_domain::note::{picture_path, take_path};
+use jg_protocol::jg_domain::project::Target;
 use jg_protocol::paths::{Folders, director_token_path, service_socket};
 use jg_protocol::{PROTOCOL_VERSION, PlayBuild};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -184,6 +185,11 @@ fn an_idea_becomes_a_game_through_the_screens(cx: &mut TestAppContext) {
     rig.click(cx, ids::NEW_JAR);
     rig.click(cx, ids::IDEA);
     rig.write(cx, "A comet brings the mail");
+    cx.update(|cx| assert!(!rig.state.read(cx).creating, "nobody chose a place"));
+    for place in ["web", "android"] {
+        rig.click(cx, &ids::place(place));
+    }
+    rig.click(cx, ids::TELL_THE_IDEA);
     rig.wait(cx, "the card", |state, cx| card(state, cx).is_some());
 
     rig.click(cx, &ids::change_line(CardLine::YouWin.as_str()));
@@ -191,6 +197,21 @@ fn an_idea_becomes_a_game_through_the_screens(cx: &mut TestAppContext) {
     rig.write(cx, "All the mail is home");
     rig.wait(cx, "the new line", |state, cx| {
         card(state, cx).is_some_and(|card| card.you_win == "All the mail is home")
+    });
+
+    let places = |state: &AppState, cx: &gpui_kit::App| {
+        let project = state.project.as_ref().unwrap().read(cx);
+        project.targets().to_vec()
+    };
+    cx.update(|cx| {
+        assert_eq!(
+            places(rig.state.read(cx), cx),
+            [Target::Web, Target::Android]
+        );
+    });
+    rig.click(cx, &ids::place("web"));
+    rig.wait(cx, "one place less", |state, cx| {
+        places(state, cx) == [Target::Android]
     });
 
     rig.click(cx, ids::MAKE_IT);

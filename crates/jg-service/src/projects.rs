@@ -9,7 +9,7 @@ use anyhow::{Context as _, anyhow};
 use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
 use jg_domain::common::{Entry, ProjectId, RelPath};
 use jg_domain::event::Role;
-use jg_domain::project::ProjectConfig;
+use jg_domain::project::{ProjectConfig, Target};
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, replay_start};
 use jg_protocol::{
     GAME_IN_USE, Glance, MAX_BLOB_CHUNK, PlayBuild, PushEvent, ReplyBody, ReplyResult, WebBuild,
@@ -82,10 +82,10 @@ impl Projects {
     }
 
     /// Makes a draft for a new idea and opens it. The ideas before it go.
-    pub async fn draft(&self) -> ReplyResult {
+    pub async fn draft(&self, targets: Vec<Target>) -> ReplyResult {
         self.drop_drafts();
         let drafts = self.drafts();
-        self.make(move || new_game::draft(&drafts)).await
+        self.make(move || new_game::draft(&drafts, targets)).await
     }
 
     /// Makes the game of a draft in a new folder inside `parent`, and opens it. The draft goes.
@@ -95,7 +95,11 @@ impl Projects {
             let snapshot = jg_store::load_project(&root)?;
             let card = snapshot.card.context("the game has no card yet")?;
             let card = card.parsed.map_err(|failure| anyhow!(failure.problem))?;
-            new_game::create(&parent, &card, Some(&root))
+            let config = snapshot
+                .config
+                .parsed
+                .map_err(|failure| anyhow!(failure.problem))?;
+            new_game::create(&parent, &card, config.targets, Some(&root))
         });
         let made = made.await;
         if matches!(made, ReplyResult::Ok(_)) {

@@ -25,7 +25,7 @@ pub use crew::{Pose, crew, crew_at_work, face};
 pub use icon::{Ink, icon};
 pub use jar::{Cloth, Fill, Pattern, game_jar, game_look, game_name, version_jar};
 pub use note::{note, old, say, say_more};
-pub use pick::{choice, choices, pick_card, pick_line};
+pub use pick::{choice, choices, pick_card, pick_line, toggle};
 pub use shelf::{shelf, wall_paper};
 pub use tag::{Voice, tag};
 

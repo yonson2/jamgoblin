@@ -2,7 +2,7 @@
 
 * **Author:** Peter
 * **Date:** 2026-12-25
-* **Status:** Waits for the owner's approval. No code of M3 is written before that.
+* **Status:** Approved by the owner on 2026-12-25.
 * **Design:** [jam_goblin.md](jam_goblin.md). This plan changes some of its details: see "Changes to the design".
 * **Comes after:** the [M2 plan](m2_plan.md) and the [new screens](new_screens_plan.md).
 
@@ -19,7 +19,7 @@ M3 adds three things:
 | **Format 1** | The files of a game get a fixed format. A newer Jam Goblin moves an older game forward by itself, in one commit. |
 
 **Not in M3:**
-- App Store, TestFlight, Google Play and itch.io uploads (Q9, later);
+- App Store, TestFlight, Google Play and itch.io uploads (Q9, out of scope for now);
 - signing a Mac game with a paid Apple account and Apple's own check of it (with the same work for Jam Goblin itself, R4);
 - the block of a commercial export when usage rights are not clear, paid media and budgets (M4). In M3, Share only shows what is not clear;
 - hand tests of the Windows and Linux builds (after the macOS launch). CI builds them;
@@ -75,6 +75,7 @@ Tests for this plan, on 2026-12-25, with the template game (M1 Pro, macOS 27.3, 
 |---|---|
 | One place | A Share screen, from the button that is "Play in browser" today. It has one card for each place: Browser, Mac, iPhone, Android. Each card says one thing: ready, being made, or what is missing. |
 | Which version | Always the game as it is on `main`. |
+| Which places | The director chooses them with the idea: iPhone, Android, this computer, browser. No agent chooses, adds or drops one (owner, 2026-12-25). `targets` in `jamgoblin.toml` holds them, and Pec and the workers read them. The Share screen shows these places first, and can add one. |
 | Who builds | The service, in the work folder and build folder of the web build, one after the other. The compiler runs in the run sandbox. The result goes to `<data>/exports/<project id>/<target>/`, and Share saves it where the director says. |
 | Own wrappers | A game gives only its program, its assets, its icon, its name and its number. The Xcode project and the Gradle project belong to Jam Goblin, not to the game. So code that an agent wrote never runs outside the sandbox, also when Xcode must run outside it to sign. The copies in `game/mobile/ios` and `game/mobile/android` leave the template. |
 | Mac | `<Name>.app` for Apple silicon, in a zip. It gets a local signature. On another Mac, macOS warns, and the friend must allow it once in System Settings. Share says so and proposes the browser version for friends. Intel Macs use the browser version. |
@@ -94,9 +95,9 @@ Tests for this plan, on 2026-12-25, with the template game (M1 Pro, macOS 27.3, 
 | What is frozen | Every file in `.jamgoblin/`, `jamgoblin.toml`, the sidecars and the event log. |
 | One number | `schema_version` counts for all of them. **Each** change of a file, also a new optional field, raises it by one and brings its step. An older Jam Goblin refuses a newer game and names the version that it needs, as today. |
 | How a game moves | When the service opens a game with a lower number, it runs the steps one after the other, in one commit with no other change. `git revert` undoes it. It runs no code of the game. If a file does not parse, nothing changes and the game shows the failed check. |
-| Version 0 | It gets a step too, although the design says that it needs none: the first real games have it, and it tests the mechanism. |
+| Version 0 | It gets a step too. It empties `targets` when it is only `web`, because nobody chose that. It exists although the design says that it needs none: the first real games have it, and it tests the mechanism. |
 | Logs | Old lines are never written again. A reader knows each older `v`. |
-| Clean up before the freeze | These leave the format, because nothing uses them: `artwork` (the easel of the old studio), `targets` (Share decides now), `reviews` in a task, and the review points and the verdict that no code writes. |
+| Clean up before the freeze | These leave the format, because nothing uses them: `artwork` (the easel of the old studio), `reviews` in a task, and the review points and the verdict that no code writes. |
 | Process pack | `process_pack_version` leaves too. The design keeps old packs for old games. But the rules, the tools and the code of a pack belong together, and every game uses the pack of the app already. The start of each run records the version of the pack instead. |
 | Guard | One small game of each version stays in `fixtures/_formats/<number>/` for ever. A test opens each one. Another test compares the files that this version writes with the stored ones, so a change without a new number fails. |
 
@@ -109,11 +110,13 @@ Each step ends with `just check`, commits on `main` and a green CI. Each step th
 3. **The second opinion on the screens** (files 8, 9). **Review point 1:** Pec plans a task in one of the owner's games, and the owner sees the second opinion on it.
 4. **Format 1** (files 10 to 13). The clean up, the steps, the guard. The owner's games move. A copy of each one is tried first.
 5. **Mac and browser** (files 14 to 17). Icon, id, number, `.app`, the web zip. First the look of the Share screen as pictures; the owner approves it before the code. **Review point 2:** the owner opens the game from the Applications folder.
-6. **The first phone** (files 18 to 20).
-7. **The second phone** (files 21, 22).
+6. **iPhone** (files 18 to 20).
+7. **Android** (files 21, 22).
 8. **Acceptance** by the owner, and the changes to the design file.
 
-Steps 5 to 7 do not need steps 1 to 4, and the reverse. If the owner wants the phone first, the order can change.
+Steps 5 to 7 do not need steps 1 to 4, and the reverse.
+
+Before step 1, one change that the owner asked for: the director chooses where people play the game (`StartIdea`, `ChangeTargets`, the idea screen, and the rules of Pec and the workers).
 
 ## Target files
 
@@ -144,13 +147,13 @@ Steps 5 to 7 do not need steps 1 to 4, and the reverse. If the owner wants the p
 17. **`templates/bevy-2d/game/` (modify).** `icon.png`; `mobile/` keeps only the Rust library for Android.
 18. **`templates/wrappers/ios/` and `templates/wrappers/android/` (create from `game/mobile/`).** With the program already built, and no call to cargo.
 19. **`crates/jg-service/src/phones.rs` (create).** What is there (Xcode, an account, Android Studio, a phone), and the next step in plain words.
-20. **`crates/jg-engine-bevy/src/ios.rs` or `android.rs` (create).** The first phone.
-21. **The other one of file 20 (create).** The second phone.
+20. **`crates/jg-engine-bevy/src/ios.rs` (create).**
+21. **`crates/jg-engine-bevy/src/android.rs` (create).**
 22. **`.github/workflows/template.yml` (modify).** A weekly run. The desktop build on the three systems. On macOS the iPhone simulator without a window, and the APK. The template game must reach its first picture.
 
 ## Changes to the design
 
-The design file changes when the owner approves this plan:
+The design file changes with the step that does the work:
 - a reviewer works in the worker's folder, read-only, not in a disposable worktree;
 - the review points are only `task` for now, and `Approve` is gone;
 - version 0 has a step to version 1;
@@ -179,11 +182,15 @@ The design file changes when the owner approves this plan:
     3. The game runs from the Applications folder.
     4. The game runs on the owner's phone.
 
+## Answers of the owner (2026-12-25)
+
+1. Both phones. iPhone is first in the order of work.
+2. The owner has a paid Apple developer account. A free one must still work for other directors.
+3. The director's own phone only. Jam Goblin publishes to no store for now.
+4. Only planned tasks get a second opinion, not notes.
+5. The trial may use the owner's Claude subscription.
+6. The second opinion is first.
+
 ## Unresolved questions
 
-1. Which phone first: iPhone or Android?
-2. Paid Apple developer account: have one, or free one for now?
-3. Own phone only in M3, stores later: ok?
-4. Review only planned tasks, not your notes: ok?
-5. Trial = about 9 short runs on your Claude subscription: ok?
-6. Order: second opinion first, or Share first?
+1. Wide games and keys on the stage, for computer games: in M3, or later?

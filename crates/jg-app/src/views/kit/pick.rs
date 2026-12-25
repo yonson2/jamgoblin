@@ -7,7 +7,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px, transparent_black,
 };
 
-use super::drop_shadow;
+use super::{Ink, drop_shadow, icon};
 use crate::theme::{INK, Look};
 
 /// A card with a name and, below it, one or more `pick_line`. The one that the director picked is mint.
@@ -43,6 +43,31 @@ pub fn pick_line(text: impl Into<SharedString>, picked: bool, look: &Look) -> Di
         .line_height(px(18.))
         .when(!picked, |line| line.text_color(look.soft))
         .child(text.into())
+}
+
+/// A small thing that the director turns on and off. More than one can be on.
+pub fn toggle(id: String, ink: Option<Ink>, label: &'static str, on: bool, look: &Look) -> Button {
+    let focus = look.jam_text;
+    let text = if on { INK } else { look.text };
+    Button::new(SharedString::from(id))
+        .accessibility_label(label)
+        .selected(on)
+        .flex_none()
+        .h(px(if ink.is_some() { 40. } else { 36. }))
+        .px(px(13.))
+        .gap(px(7.))
+        .border(px(2.5))
+        .border_color(look.line)
+        .rounded(px(14.))
+        .bg(if on { look.mint } else { look.panel })
+        .text_color(text)
+        .text_size(px(15.))
+        .font_weight(FontWeight::BOLD)
+        .shadow(drop_shadow(if on { 1. } else { 3. }, look.shade))
+        .when(on, |button| button.top(px(2.)))
+        .focus_visible(move |style| style.border_color(focus))
+        .children(ink.map(|ink| icon(ink, 20., text)))
+        .child(label)
 }
 
 /// The words beside each other, from `choice`.

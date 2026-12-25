@@ -11,6 +11,7 @@ use jg_protocol::jg_domain::common::{
 };
 use jg_protocol::jg_domain::decision::Decision;
 use jg_protocol::jg_domain::event::{Event, EventLine, Role};
+use jg_protocol::jg_domain::project::Target;
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
     GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
@@ -84,6 +85,12 @@ impl ProjectModel {
             .config
             .ok()
             .map_or(words::APP_NAME, |config| config.title.as_str())
+    }
+
+    /// Where people play the game, as the director chose it.
+    pub fn targets(&self) -> &[Target] {
+        let config = self.snapshot.config.ok();
+        config.map_or(&[], |config| &config.targets)
     }
 
     pub fn card(&self) -> Option<&GameCard> {

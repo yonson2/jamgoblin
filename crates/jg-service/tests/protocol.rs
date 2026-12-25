@@ -302,11 +302,17 @@ fn created(reply: ReplyResult) -> (ProjectId, PathBuf) {
     }
 }
 
+fn start_idea(idea: &str) -> CommandBody {
+    CommandBody::StartIdea {
+        idea: idea.to_owned(),
+        targets: vec![Target::Ios],
+    }
+}
+
 impl Client {
     /// A draft with a card, when the producer has ended its turn. The fake CLI writes no card.
     async fn idea(&mut self, idea: &str) -> (ProjectId, PathBuf) {
-        let idea = idea.to_owned();
-        let (draft, path) = created(self.command(CommandBody::StartIdea { idea }).await);
+        let (draft, path) = created(self.command(start_idea(idea)).await);
         let card = "name = \"Moss Knight\"\nyou_are = \"A knight\"\nyou_do = \"Tap to jump\"\n\
                     you_win = \"The top\"\nit_feels = \"Calm\"\nyou_play_it = \"On a phone\"\n";
         std::fs::write(path.join(GAME_CARD), card).unwrap();
@@ -1028,15 +1034,26 @@ async fn a_new_game_is_made_and_opened() {
     let mut client = Client::ready(&service).await;
     let parent = tempfile::tempdir().unwrap();
     let games = parent.path().join("Jam Goblin");
-    let idea = |idea: &str| CommandBody::StartIdea {
-        idea: idea.to_owned(),
+    assert!(is_rejected(&client.command(start_idea("  ")).await));
+    let nowhere = CommandBody::StartIdea {
+        idea: "A tower".to_owned(),
+        targets: Vec::new(),
     };
-    assert!(is_rejected(&client.command(idea("  ")).await));
+    assert!(is_rejected(&client.command(nowhere).await));
     // An idea that the director leaves makes no game, and goes with the next one.
     let (_, left) = client.idea("A tower").await;
     let (draft, draft_path) = client.idea("A knight made of moss").await;
     assert!(!left.exists());
     assert!(!games.exists());
+
+    let places = |targets| CommandBody::ChangeTargets {
+        project: draft.clone(),
+        targets,
+    };
+    assert!(is_rejected(&client.command(places(Vec::new())).await));
+    client
+        .done(places(vec![Target::Android, Target::Web]))
+        .await;
 
     let (project, path) = client.make_game(&draft, &games).await;
     assert_eq!(path, games.join("moss-knight"));
@@ -1044,6 +1061,8 @@ async fn a_new_game_is_made_and_opened() {
     assert!(!draft_path.exists());
     let snapshot = client.subscribe(&project).await;
     assert_eq!(snapshot.checks, []);
+    let config = snapshot.config.ok().unwrap();
+    assert_eq!(config.targets, [Target::Android, Target::Web]);
     assert_eq!(snapshot.card.unwrap().ok().unwrap().you_do, "Tap to hop");
     let glance = CommandBody::Glance { path };
     let ReplyResult::Ok(ReplyBody::Glance(glance)) = client.command(glance).await else {

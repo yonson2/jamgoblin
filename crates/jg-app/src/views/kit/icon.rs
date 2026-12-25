@@ -11,9 +11,12 @@ pub enum Ink {
     Eye,
     Full,
     Gear,
+    Globe,
+    Laptop,
     Loop,
     Pause,
     Pencil,
+    Phone,
     Play,
     Plus,
     Search,
@@ -47,6 +50,15 @@ impl Ink {
             }
             Self::Pause => r#"<path d="M7 5v12M15 5v12" stroke-width="4"/>"#,
             Self::Pencil => r#"<path d="M4 18l1-4.5L14.5 4 18 7.5 8.5 17zM12.5 6l3.5 3.5"/>"#,
+            Self::Phone => {
+                r#"<rect x="6" y="2.5" width="10" height="17" rx="2.5"/><path d="M10 16.5h2"/>"#
+            }
+            Self::Globe => {
+                r#"<circle cx="11" cy="11" r="8"/><path d="M3 11h16M11 3c-5 5-5 11 0 16M11 3c5 5 5 11 0 16"/>"#
+            }
+            Self::Laptop => {
+                r#"<rect x="4.5" y="4.5" width="13" height="9.5" rx="1.5"/><path d="M2.5 17.5h17"/>"#
+            }
             Self::Play => r#"<path d="M7 4.5v13l11-6.5z" fill="black"/>"#,
             Self::Plus => r#"<path d="M11 4v14M4 11h14"/>"#,
             Self::Search => r#"<circle cx="9.5" cy="9.5" r="5.5"/><path d="m13.8 13.8 4.7 4.7"/>"#,

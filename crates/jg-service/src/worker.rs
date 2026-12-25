@@ -785,6 +785,7 @@ pub fn instructions(root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> Str
         })
         .collect();
     let card = snapshot.card.as_ref().and_then(Entry::ok);
+    let places = producer::places(snapshot);
     let game = card.map_or(String::new(), |card| {
         format!("# The game\n\n{}\n", write_card(card))
     });
@@ -799,7 +800,7 @@ pub fn instructions(root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> Str
         )
     });
     format!(
-        "{}\n{game}# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
+        "{}\n{game}{places}# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
          {note}# Your task\n\n{}",
         INSTRUCTIONS.join("\n"),
         department(task.department),
@@ -874,6 +875,7 @@ mod tests {
         assert!(text.starts_with("# You are a worker"));
         assert!(text.contains("\nCode: Writes the game in Rust"), "{text}");
         assert!(text.contains(": Make this game. A knight of moss.\n"));
+        assert!(text.contains("The director chose: web.\n"));
         assert!(text.ends_with("Jump on moss.\n"));
         let pack: toml::Table = PACK.parse().unwrap();
         for department in ["producer", "art", "audio", "story", "code", "qa"] {

@@ -163,7 +163,13 @@ impl Session {
                 }
                 reply
             }
-            CommandBody::StartIdea { idea } => producer::start_idea(&self.service, &idea).await,
+            CommandBody::StartIdea { idea, targets } => {
+                producer::start_idea(&self.service, &idea, targets).await
+            }
+            CommandBody::ChangeTargets { project, targets } => match self.project(&project) {
+                Ok(draft) => producer::change_targets(&draft, targets).await,
+                Err(rejected) => rejected,
+            },
             CommandBody::ChangeCard {
                 project,
                 line,

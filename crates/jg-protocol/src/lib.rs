@@ -133,6 +133,13 @@ pub enum CommandBody {
     /// Goblin's own data. A new idea deletes the drafts before it. The reply is `Created`.
     StartIdea {
         idea: String,
+        /// Where people play the game. At least one: the director chooses, never the producer.
+        targets: Vec<Target>,
+    },
+    /// Changes where people play the game of a draft. Rejected while the producer works.
+    ChangeTargets {
+        project: ProjectId,
+        targets: Vec<Target>,
     },
     /// Changes one line of a draft's card, with no agent. Rejected while the producer works.
     ChangeCard {

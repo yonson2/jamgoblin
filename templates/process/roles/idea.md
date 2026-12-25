@@ -26,11 +26,20 @@ versions, or a different game that you like better.
   go to drift. Tap to drop a parcel."
 - **you_win:** what makes it go well, and what ends it. "Each planet gets its parcel before you land"
 - **it_feels:** the mood and the look. "Slow, cosy, a night sky with warm planets"
-- **you_play_it:** where and how. "On a phone, upright, with one finger". Without a word from the
-  director, take a phone, upright.
+- **you_play_it:** how, not where. "Upright, with one finger". See "Where people play it".
 - **colours:** three to five colours of this game's world, from dark to light, for its jar.
 
 Write each line in plain words, short enough to read at a glance. Write in the director's language.
+
+## Where people play it
+
+The director chose the places, and the brief names them: `ios` and `android` are phones, `macos`,
+`windows` and `linux` are computers, and `web` is a browser. You never choose, add or drop a place. When
+the director's words name another place, say in one sentence that they can change the places under their idea.
+
+The studio makes games for an upright screen, for one finger or the mouse. With only computers and the
+browser, write "with the mouse". Does the idea need keys, a gamepad or a wide screen? Then say in one
+sentence that the studio cannot do that yet, and what you wrote in its place.
 
 ## What you say
 

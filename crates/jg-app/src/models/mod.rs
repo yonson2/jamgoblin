@@ -338,8 +338,15 @@ impl AppState {
 
     /// Gives the director's idea to Pec. The card arrives in the snapshot of the draft. A failure
     /// shows as the notice.
-    pub fn start_idea(&mut self, idea: String, cx: &mut Context<Self>) {
-        self.make(CommandBody::StartIdea { idea }, Screen::NewGame, cx);
+    pub fn start_idea(&mut self, idea: String, targets: Vec<Target>, cx: &mut Context<Self>) {
+        let body = CommandBody::StartIdea { idea, targets };
+        self.make(body, Screen::NewGame, cx);
+    }
+
+    /// Changes where people play the game of the idea. A refusal shows as the notice.
+    pub fn change_targets(&self, targets: Vec<Target>, cx: &mut Context<Self>) {
+        let body = |project| CommandBody::ChangeTargets { project, targets };
+        self.submit(body, cx);
     }
 
     /// Pec has the words of the director, and did not start to work yet.

@@ -495,7 +495,7 @@ fn the_shelf_has_a_jar_for_each_game(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_new_game_needs_only_an_idea(cx: &mut TestAppContext) {
+fn a_new_game_needs_an_idea_and_a_place(cx: &mut TestAppContext) {
     let (window, state) = open_empty(cx);
     runtime_status(cx, &state, "codex", Some("1.0"));
     cx.update_window(window, |_, w, cx| {
@@ -505,6 +505,9 @@ fn a_new_game_needs_only_an_idea(cx: &mut TestAppContext) {
         assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
         w.click(ids::IDEA, cx);
         w.input("A moss knight climbs a tower", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
+        w.click(SharedString::from(ids::place("web")), cx);
         w.render_frame(cx);
         assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), None);
     })
