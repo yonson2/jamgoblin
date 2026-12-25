@@ -118,6 +118,30 @@ Steps 5 to 7 do not need steps 1 to 4, and the reverse.
 
 Before step 1, one change that the owner asked for: the director chooses where people play the game (`StartIdea`, `ChangeTargets`, the idea screen, and the rules of Pec and the workers).
 
+### Result of the trial (2026-12-25)
+
+`tools/review-trial/` holds it. Claude Code with `claude-opus-5-6`, one session for each change:
+
+| Change | Planted fault | Found as `must` | Time |
+|---|---|---|---|
+| Three lives | One touch takes all three | Yes, seen in the game | 117 s |
+| Gold coins | More than half fall outside the screen | Yes, seen in the game | 121 s |
+| Best score in the run | It covers the score | Yes, seen in the game | 39 s |
+| Best score on the title | It is the last score | Yes, from the code | 17 s |
+| The enemies turn | They also come much faster | Yes, from the code | 31 s |
+| Count the runs | An update loses the old best score | Yes, from the code | 28 s |
+| Three lives | None | **One false `must`** | 483 s |
+| Gold coins | None | None, two `could` | 83 s |
+| Best score in the run | None | None, one `could` | 59 s |
+
+- **Six of six faults, and a median of 59 seconds.** No review wrote a file in the game.
+- **One false `must`, so the third condition is not met.** It wants to take out the short safe time after a
+  hit. The work log of that change did not explain the safe time, and the role did not say what to do with a
+  sensible choice. Both say it now. Nobody has tested that yet.
+- **The slow review** made nine pictures one after the other, and each one takes as long as its play time.
+  The role now says to make them at the same time.
+- One `could` was a real side effect that nobody planted: a caught coin also makes the enemies come faster.
+
 ## Target files
 
 ### Second opinion

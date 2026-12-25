@@ -1051,9 +1051,8 @@ async fn a_new_game_is_made_and_opened() {
         targets,
     };
     assert!(is_rejected(&client.command(places(Vec::new())).await));
-    client
-        .done(places(vec![Target::Android, Target::Web]))
-        .await;
+    let changed = client.command(places(vec![Target::Android, Target::Web]));
+    assert_eq!(changed.await, ReplyResult::Ok(ReplyBody::Done));
 
     let (project, path) = client.make_game(&draft, &games).await;
     assert_eq!(path, games.join("moss-knight"));

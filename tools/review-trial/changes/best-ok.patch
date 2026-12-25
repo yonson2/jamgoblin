@@ -1,0 +1,69 @@
+diff --git a/game/src/demo/hud.rs b/game/src/demo/hud.rs
+index 6f186e3..dd11238 100644
+--- a/game/src/demo/hud.rs
++++ b/game/src/demo/hud.rs
+@@ -7,13 +7,14 @@ use super::Run;
+ use crate::{
+     input::Gesture,
+     platform::InSafeTop,
++    save::Save,
+     screens::{Pause, Screen},
+     strings::strings,
+     theme::{font, palette, widget},
+ };
+ 
+ pub(super) fn plugin(app: &mut App) {
+-    app.add_systems(OnEnter(Screen::Gameplay), spawn_hud.spawn());
++    app.add_systems(OnEnter(Screen::Gameplay), spawn_hud);
+     app.add_systems(
+         Update,
+         (show_score.run_if(resource_changed::<Run>), hide_hint).run_if(in_state(Screen::Gameplay)),
+@@ -26,9 +27,10 @@ struct ScoreText;
+ #[derive(Component, Default, Clone)]
+ struct Hint;
+ 
+-fn spawn_hud() -> impl Scene {
++fn spawn_hud(mut commands: Commands, save: Res<Save>) {
+     let hint = strings().hint;
+-    bsn! {
++    let best = format!("{} {}", strings().best, save.best);
++    commands.spawn_scene(bsn! {
+         #Hud
+         Node {
+             position_type: PositionType::Absolute,
+@@ -51,11 +53,21 @@ fn spawn_hud() -> impl Scene {
+             }
+             Pickable::IGNORE
+             Children [
+-                #ScoreText
+-                ScoreText
+-                Text("0")
+-                TextFont { font_size: {font::HUGE} }
+-                TextColor(palette::HEADER_TEXT)
++                #Scores
++                Node { flex_direction: FlexDirection::Column }
++                Pickable::IGNORE
++                Children [
++                    #ScoreText
++                    ScoreText
++                    Text("0")
++                    TextFont { font_size: {font::HUGE} }
++                    TextColor(palette::HEADER_TEXT)
++                    --
++                    #Best
++                    Text(best)
++                    TextFont { font_size: {font::SMALL} }
++                    TextColor(palette::LABEL_TEXT)
++                ]
+                 --
+                 @widget::chip("II", pause)
+             ]
+@@ -70,7 +82,7 @@ fn spawn_hud() -> impl Scene {
+                 TextColor(palette::LABEL_TEXT)
+             ]
+         ]
+-    }
++    });
+ }
+ 
+ fn show_score(run: Res<Run>, mut text: Single<&mut Text, With<ScoreText>>) {

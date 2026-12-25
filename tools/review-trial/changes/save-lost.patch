@@ -1,0 +1,160 @@
+diff --git a/game/src/demo/enemies.rs b/game/src/demo/enemies.rs
+index 09ff05a..5d20844 100644
+--- a/game/src/demo/enemies.rs
++++ b/game/src/demo/enemies.rs
+@@ -131,8 +131,8 @@ fn hit_player(
+     sounds.write(Sfx::Hit);
+     haptics.write(Haptic::Rumble);
+     run.over = true;
+-    if run.score > save.best {
+-        save.best = run.score;
++    if run.score > save.best_score {
++        save.best_score = run.score;
+     }
+     next_screen.set(Screen::GameOver);
+ }
+diff --git a/game/src/demo/mod.rs b/game/src/demo/mod.rs
+index 83a1497..5cd7257 100644
+--- a/game/src/demo/mod.rs
++++ b/game/src/demo/mod.rs
+@@ -10,13 +10,17 @@ mod player;
+ 
+ use bevy::prelude::*;
+ 
+-use crate::{AppSystems, PausableSystems, screens::Screen};
++use crate::{AppSystems, PausableSystems, save::Save, screens::Screen};
+ 
+ pub(super) fn plugin(app: &mut App) {
+     app.init_resource::<Run>();
+-    app.add_systems(OnEnter(Screen::Gameplay), |mut run: ResMut<Run>| {
+-        *run = default();
+-    });
++    app.add_systems(
++        OnEnter(Screen::Gameplay),
++        |mut run: ResMut<Run>, mut save: ResMut<Save>| {
++            *run = default();
++            save.runs += 1;
++        },
++    );
+     // Each gameplay system has its place in a step: a seed then plays the same run.
+     app.configure_sets(
+         FixedUpdate,
+diff --git a/game/src/save.rs b/game/src/save.rs
+index 9d7bfea..e5d6ce1 100644
+--- a/game/src/save.rs
++++ b/game/src/save.rs
+@@ -23,7 +23,9 @@ pub(super) fn plugin(app: &mut App) {
+ pub struct Save {
+     pub settings: Settings,
+     /// The demo's best score.
+-    pub best: u32,
++    pub best_score: u32,
++    /// The runs that the player started.
++    pub runs: u32,
+ }
+ 
+ #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+@@ -168,7 +170,8 @@ mod tests {
+                 sound: false,
+                 haptics: false,
+             },
+-            best: 12,
++            best_score: 12,
++            runs: 3,
+         };
+         let text = serde_json::to_string_pretty(&save).unwrap();
+         assert_eq!(serde_json::from_str::<Save>(&text).unwrap(), save);
+@@ -181,7 +184,8 @@ mod tests {
+                     haptics: false,
+                     ..default()
+                 },
+-                best: 0,
++                best_score: 0,
++                runs: 0,
+             }
+         );
+     }
+@@ -196,9 +200,9 @@ mod tests {
+             .add_systems(Update, write.run_if(changed));
+         app.update();
+         assert!(!path.exists(), "a loaded save is not written again");
+-        app.world_mut().resource_mut::<Save>().best = 7;
++        app.world_mut().resource_mut::<Save>().best_score = 7;
+         app.update();
+-        assert_eq!(load(&path).best, 7);
++        assert_eq!(load(&path).best_score, 7);
+ 
+         std::fs::write(&path, "not json").unwrap();
+         assert_eq!(load(&path), Save::default());
+diff --git a/game/src/screens/game_over.rs b/game/src/screens/game_over.rs
+index 02a427a..4f55aae 100644
+--- a/game/src/screens/game_over.rs
++++ b/game/src/screens/game_over.rs
+@@ -27,7 +27,7 @@ pub(super) fn plugin(app: &mut App) {
+ fn spawn_game_over_screen(mut commands: Commands, run: Res<Run>, save: Res<Save>) {
+     let s = strings();
+     let score = format!("{} {}", s.score, run.score);
+-    let best = format!("{} {}", s.best, save.best);
++    let best = format!("{} {}", s.best, save.best_score);
+     commands.spawn_scene(bsn! {
+         @widget::ui_root("Game Over Screen")
+         DespawnOnExit<Screen>(Screen::GameOver)
+diff --git a/game/src/screens/title.rs b/game/src/screens/title.rs
+index 228b266..71370cc 100644
+--- a/game/src/screens/title.rs
++++ b/game/src/screens/title.rs
+@@ -3,26 +3,29 @@
+ use bevy::prelude::*;
+ 
+ use super::Screen;
+-use crate::{strings::strings, theme::widget};
++use crate::{save::Save, strings::strings, theme::widget};
+ 
+ pub(super) fn plugin(app: &mut App) {
+-    app.add_systems(OnEnter(Screen::Title), spawn_title_screen.spawn());
++    app.add_systems(OnEnter(Screen::Title), spawn_title_screen);
+ }
+ 
+-fn spawn_title_screen() -> impl Scene {
+-    bsn! {
++fn spawn_title_screen(mut commands: Commands, save: Res<Save>) {
++    let line = format!("{} {}", strings().runs, save.runs);
++    commands.spawn_scene(bsn! {
+         @widget::ui_root("Title Screen")
+         DespawnOnExit<Screen>(Screen::Title)
+         Children [
+             @widget::header(strings().game_name)
+             --
++            @widget::label(line)
++            --
+             Node { height: rem(40) }
+             --
+             @widget::button(strings().play, enter_gameplay)
+             --
+             @widget::button(strings().settings, enter_settings)
+         ]
+-    }
++    });
+ }
+ 
+ fn enter_gameplay(_: On<PointerClick>, mut next_screen: ResMut<NextState<Screen>>) {
+diff --git a/game/src/strings.rs b/game/src/strings.rs
+index 6e74a4a..450bd9e 100644
+--- a/game/src/strings.rs
++++ b/game/src/strings.rs
+@@ -25,6 +25,7 @@ pub struct Strings {
+     pub share_text: &'static str,
+     /// The demo's hint, until the first drag.
+     pub hint: &'static str,
++    pub runs: &'static str,
+ }
+ 
+ const ENGLISH: Strings = Strings {
+@@ -47,6 +48,7 @@ const ENGLISH: Strings = Strings {
+     share: "Share",
+     share_text: concat!("I scored {} in ", env!("APP_NAME"), "!"),
+     hint: "Drag to move",
++    runs: "Runs",
+ };
+ 
+ pub fn strings() -> &'static Strings {

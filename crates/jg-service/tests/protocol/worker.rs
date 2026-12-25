@@ -129,7 +129,7 @@ async fn studio_for(idea: &str, agent: &str) -> Option<Studio> {
 }
 
 impl Client {
-    pub async fn done(&mut self, body: CommandBody) {
+    async fn done(&mut self, body: CommandBody) {
         let reply = self.command(body).await;
         assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
     }

@@ -1,0 +1,63 @@
+diff --git a/game/replay-hashes.txt b/game/replay-hashes.txt
+index 21b6829..6198c95 100644
+--- a/game/replay-hashes.txt
++++ b/game/replay-hashes.txt
+@@ -1,5 +1,5 @@
+ # The replay check's hashes (Jam Goblin runs the replay check). One line per seed: the seed and its
+ # GAME_STATE hash after the scripted run's fixed steps.
+-1 da964666fb0415e6
+-2 d1b822fb8cd7ff02
++1 475f4c4d1bb14b75
++2 df4a9a912c74bcc0
+ 3 1593f17f86bcb2e5
+diff --git a/game/src/demo/enemies.rs b/game/src/demo/enemies.rs
+index 09ff05a..7acf7c9 100644
+--- a/game/src/demo/enemies.rs
++++ b/game/src/demo/enemies.rs
+@@ -5,6 +5,7 @@ use bevy::prelude::*;
+ 
+ use super::{FRAME, Play, Run, player};
+ use crate::{
++    AppSystems, PausableSystems,
+     asset_tracking::LoadResource,
+     audio::Sfx,
+     canvas::Canvas,
+@@ -24,6 +25,11 @@ pub(super) fn plugin(app: &mut App) {
+         FixedUpdate,
+         (spawn, fall, hit_player).chain().in_set(Play::Enemies),
+     );
++    // Drawing only: `Update`.
++    app.add_systems(
++        Update,
++        spin.in_set(AppSystems::Update).in_set(PausableSystems),
++    );
+ }
+ 
+ #[derive(Component, Default, Clone)]
+@@ -33,10 +39,12 @@ pub struct Enemy {
+ }
+ 
+ const RADIUS: f32 = 5.;
++/// How fast an enemy turns, in radians a second.
++const SPIN: f32 = 2.;
+ const FIRST_SPAWN_SECS: f32 = 1.;
+ /// The seconds between two enemies at score 0, what each point takes off, and the least.
+ const SPAWN_SECS: f32 = 0.9;
+-const SPAWN_SECS_A_POINT: f32 = 0.01;
++const SPAWN_SECS_A_POINT: f32 = 0.08;
+ const SPAWN_SECS_MIN: f32 = 0.3;
+ 
+ /// The seconds until the next enemy.
+@@ -111,6 +119,12 @@ fn fall(
+     }
+ }
+ 
++fn spin(time: Res<Time>, mut enemies: Query<&mut Transform, With<Enemy>>) {
++    for mut transform in &mut enemies {
++        transform.rotate_z(SPIN * time.delta_secs());
++    }
++}
++
+ fn hit_player(
+     player: Single<&Transform, With<player::Player>>,
+     enemies: Query<&Transform, With<Enemy>>,

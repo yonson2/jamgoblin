@@ -1,0 +1,207 @@
+diff --git a/game/replay-hashes.txt b/game/replay-hashes.txt
+index 21b6829..8547b56 100644
+--- a/game/replay-hashes.txt
++++ b/game/replay-hashes.txt
+@@ -1,5 +1,5 @@
+ # The replay check's hashes (Jam Goblin runs the replay check). One line per seed: the seed and its
+ # GAME_STATE hash after the scripted run's fixed steps.
+-1 da964666fb0415e6
+-2 d1b822fb8cd7ff02
+-3 1593f17f86bcb2e5
++1 8a9cfcb0c881454a
++2 2c24d79568a31616
++3 42d3ac51f950ee24
+diff --git a/game/src/demo/coins.rs b/game/src/demo/coins.rs
+new file mode 100644
+index 0000000..d06c059
+--- /dev/null
++++ b/game/src/demo/coins.rs
+@@ -0,0 +1,97 @@
++//! The coins: a gold square comes in at the top every few seconds, at a seeded place, and
++//! falls. The player catches it for points; one that leaves at the bottom is gone.
++
++use bevy::prelude::*;
++
++use super::{FRAME, Play, Run, player};
++use crate::{
++    audio::Sfx,
++    canvas::Canvas,
++    rng::{GameRng, Stream},
++    screens::Screen,
++};
++
++pub(super) fn plugin(app: &mut App) {
++    app.init_resource::<NextCoin>();
++    app.add_systems(OnEnter(Screen::Gameplay), |mut next: ResMut<NextCoin>| {
++        next.wait = COIN_SECS;
++    });
++    app.add_systems(
++        FixedUpdate,
++        (spawn, fall, catch).chain().in_set(Play::Coins),
++    );
++}
++
++#[derive(Component, Default, Clone)]
++pub struct Coin;
++
++/// The side of a coin in world units.
++const SIZE: f32 = 8.;
++/// World units a second, down.
++const SPEED: f32 = 45.;
++/// The seconds between two coins.
++const COIN_SECS: f32 = 2.;
++/// What a coin adds to the score.
++const COIN_POINTS: u32 = 3;
++
++/// The seconds until the next coin.
++#[derive(Resource, Default)]
++struct NextCoin {
++    wait: f32,
++}
++
++fn spawn(
++    mut commands: Commands,
++    time: Res<Time>,
++    mut next: ResMut<NextCoin>,
++    mut rng: ResMut<GameRng>,
++    canvas: Res<Canvas>,
++) {
++    next.wait -= time.delta_secs();
++    if next.wait > 0. {
++        return;
++    }
++    next.wait += COIN_SECS;
++    let size = canvas.world_size();
++    let draw = rng.stream(Stream::Coins).u64(0..=1000) as f32 / 1000.;
++    let x = FRAME / 2. + draw * (size.x - FRAME);
++    let transform = Transform::from_xyz(x, size.y + SIZE, 0.);
++    commands.spawn_scene(bsn! {
++        #Coin
++        Coin
++        Sprite { color: {Color::srgb(0.949, 0.757, 0.306)}, custom_size: {Some(Vec2::splat(SIZE))} }
++        transform
++        DespawnOnExit<Screen>(Screen::Gameplay)
++    });
++}
++
++fn fall(
++    mut commands: Commands,
++    time: Res<Time>,
++    mut coins: Query<(Entity, &mut Transform), With<Coin>>,
++) {
++    for (entity, mut transform) in &mut coins {
++        transform.translation.y -= SPEED * time.delta_secs();
++        if transform.translation.y < -SIZE {
++            commands.entity(entity).despawn();
++        }
++    }
++}
++
++fn catch(
++    mut commands: Commands,
++    player: Single<&Transform, With<player::Player>>,
++    coins: Query<(Entity, &Transform), With<Coin>>,
++    mut run: ResMut<Run>,
++    mut sounds: MessageWriter<Sfx>,
++) {
++    let at = player.translation.xy();
++    let reach = player::RADIUS + SIZE / 2.;
++    for (entity, coin) in &coins {
++        if coin.translation.xy().distance_squared(at) < reach * reach {
++            commands.entity(entity).despawn();
++            run.score += COIN_POINTS;
++            sounds.write(Sfx::Point);
++        }
++    }
++}
+diff --git a/game/src/demo/mod.rs b/game/src/demo/mod.rs
+index 83a1497..8c8c597 100644
+--- a/game/src/demo/mod.rs
++++ b/game/src/demo/mod.rs
+@@ -4,6 +4,7 @@
+ //! screen, seeded draws, gameplay in `FixedUpdate`, sounds and haptics as messages, UI in
+ //! BSN. The first tasks replace this folder with the game.
+ 
++mod coins;
+ mod enemies;
+ mod hud;
+ mod player;
+@@ -20,7 +21,7 @@ pub(super) fn plugin(app: &mut App) {
+     // Each gameplay system has its place in a step: a seed then plays the same run.
+     app.configure_sets(
+         FixedUpdate,
+-        (Play::Clock, Play::Player, Play::Enemies)
++        (Play::Clock, Play::Player, Play::Coins, Play::Enemies)
+             .chain()
+             .in_set(AppSystems::Update)
+             .in_set(PausableSystems)
+@@ -30,7 +31,7 @@ pub(super) fn plugin(app: &mut App) {
+         FixedUpdate,
+         (|mut run: ResMut<Run>| run.steps += 1).in_set(Play::Clock),
+     );
+-    app.add_plugins((enemies::plugin, hud::plugin, player::plugin));
++    app.add_plugins((coins::plugin, enemies::plugin, hud::plugin, player::plugin));
+ }
+ 
+ /// The order of the gameplay systems in a fixed step.
+@@ -38,13 +39,14 @@ pub(super) fn plugin(app: &mut App) {
+ enum Play {
+     Clock,
+     Player,
++    Coins,
+     Enemies,
+ }
+ 
+ /// The run in play.
+ #[derive(Resource, Default)]
+ pub struct Run {
+-    /// The enemies that passed the player.
++    /// The enemies that passed the player, and the coins that the player caught.
+     pub score: u32,
+     /// The fixed steps played.
+     steps: u32,
+@@ -57,7 +59,7 @@ pub struct Run {
+ const FRAME: f32 = 16.;
+ 
+ /// A hash of the run's state for the replay check, and a summary: the run, the player,
+-/// each enemy and the RNG. Floats go in by their bits. The hash is FNV-1a 64-bit, not
++/// each enemy, each coin and the RNG. Floats go in by their bits. The hash is FNV-1a 64-bit, not
+ /// `std`'s `DefaultHasher`, whose algorithm can change in a new Rust version.
+ #[cfg(feature = "dev_tools")]
+ pub fn state_hash(world: &mut World) -> (u64, String) {
+@@ -75,6 +77,10 @@ pub fn state_hash(world: &mut World) -> (u64, String) {
+     let mut enemies: Vec<_> = enemies.iter(world).map(bits).collect();
+     enemies.sort();
+     enemies.hash(&mut hasher);
++    let mut coins = world.query_filtered::<&Transform, With<coins::Coin>>();
++    let mut coins: Vec<_> = coins.iter(world).map(bits).collect();
++    coins.sort();
++    coins.hash(&mut hasher);
+     world
+         .resource::<crate::rng::GameRng>()
+         .state()
+diff --git a/game/src/rng.rs b/game/src/rng.rs
+index eff039d..3225ed6 100644
+--- a/game/src/rng.rs
++++ b/game/src/rng.rs
+@@ -28,16 +28,19 @@ pub(super) fn plugin(app: &mut App) {
+ pub enum Stream {
+     /// Where and how fast the demo's enemies come in.
+     Spawns,
++    /// Where the coins come in.
++    Coins,
+ }
+ 
+ impl Stream {
+-    const ALL: [Stream; 1] = [Stream::Spawns];
++    const ALL: [Stream; 2] = [Stream::Spawns, Stream::Coins];
+ 
+     /// Part of the stream's seed. A published seed (a daily run) plays another run if a
+     /// key changes, so a key never changes.
+     fn key(self) -> &'static str {
+         match self {
+             Stream::Spawns => "spawns",
++            Stream::Coins => "coins",
+         }
+     }
+ }

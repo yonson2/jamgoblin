@@ -358,7 +358,7 @@ fn project(name: &str) -> (ProjectModel, PathBuf) {
 }
 
 /// Where people play the game of the idea.
-const PLACES: &[&str] = &["place-ios", "place-web"];
+const PLACES: &[&str] = &["place-android", "place-web"];
 
 /// The app with games on the shelf. A project on the `NewGame` screen is an idea.
 fn app(

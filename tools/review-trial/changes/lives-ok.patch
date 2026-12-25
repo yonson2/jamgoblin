@@ -1,0 +1,179 @@
+diff --git a/game/replay-hashes.txt b/game/replay-hashes.txt
+index 21b6829..c732c68 100644
+--- a/game/replay-hashes.txt
++++ b/game/replay-hashes.txt
+@@ -1,5 +1,5 @@
+ # The replay check's hashes (Jam Goblin runs the replay check). One line per seed: the seed and its
+ # GAME_STATE hash after the scripted run's fixed steps.
+-1 da964666fb0415e6
+-2 d1b822fb8cd7ff02
+-3 1593f17f86bcb2e5
++1 2581905f0a496794
++2 47c362ff039145ff
++3 fdbeeb1705f84425
+diff --git a/game/src/demo/enemies.rs b/game/src/demo/enemies.rs
+index 09ff05a..a0f781e 100644
+--- a/game/src/demo/enemies.rs
++++ b/game/src/demo/enemies.rs
+@@ -33,6 +33,8 @@ pub struct Enemy {
+ }
+ 
+ const RADIUS: f32 = 5.;
++/// How long the player is safe after a hit.
++const SAFE_SECS: f32 = 1.5;
+ const FIRST_SPAWN_SECS: f32 = 1.;
+ /// The seconds between two enemies at score 0, what each point takes off, and the least.
+ const SPAWN_SECS: f32 = 0.9;
+@@ -112,6 +114,7 @@ fn fall(
+ }
+ 
+ fn hit_player(
++    time: Res<Time>,
+     player: Single<&Transform, With<player::Player>>,
+     enemies: Query<&Transform, With<Enemy>>,
+     mut run: ResMut<Run>,
+@@ -120,6 +123,10 @@ fn hit_player(
+     mut haptics: MessageWriter<Haptic>,
+     mut next_screen: ResMut<NextState<Screen>>,
+ ) {
++    run.safe = (run.safe - time.delta_secs()).max(0.);
++    if run.safe > 0. {
++        return;
++    }
+     let at = player.translation.xy();
+     let reach = player::RADIUS + RADIUS;
+     if !enemies
+@@ -130,6 +137,11 @@ fn hit_player(
+     }
+     sounds.write(Sfx::Hit);
+     haptics.write(Haptic::Rumble);
++    run.lives -= 1;
++    if run.lives > 0 {
++        run.safe = SAFE_SECS;
++        return;
++    }
+     run.over = true;
+     if run.score > save.best {
+         save.best = run.score;
+diff --git a/game/src/demo/hud.rs b/game/src/demo/hud.rs
+index 6f186e3..b09adff 100644
+--- a/game/src/demo/hud.rs
++++ b/game/src/demo/hud.rs
+@@ -16,13 +16,20 @@ pub(super) fn plugin(app: &mut App) {
+     app.add_systems(OnEnter(Screen::Gameplay), spawn_hud.spawn());
+     app.add_systems(
+         Update,
+-        (show_score.run_if(resource_changed::<Run>), hide_hint).run_if(in_state(Screen::Gameplay)),
++        (
++            (show_score, show_lives).run_if(resource_changed::<Run>),
++            hide_hint,
++        )
++            .run_if(in_state(Screen::Gameplay)),
+     );
+ }
+ 
+ #[derive(Component, Default, Clone)]
+ struct ScoreText;
+ 
++#[derive(Component, Default, Clone)]
++struct LivesText;
++
+ #[derive(Component, Default, Clone)]
+ struct Hint;
+ 
+@@ -57,6 +64,12 @@ fn spawn_hud() -> impl Scene {
+                 TextFont { font_size: {font::HUGE} }
+                 TextColor(palette::HEADER_TEXT)
+                 --
++                #LivesText
++                LivesText
++                Text("")
++                TextFont { font_size: {font::LARGE} }
++                TextColor(palette::LABEL_TEXT)
++                --
+                 @widget::chip("II", pause)
+             ]
+             --
+@@ -80,6 +93,13 @@ fn show_score(run: Res<Run>, mut text: Single<&mut Text, With<ScoreText>>) {
+     }
+ }
+ 
++fn show_lives(run: Res<Run>, mut text: Single<&mut Text, With<LivesText>>) {
++    let lives = format!("{} {}", strings().lives, run.lives);
++    if text.0 != lives {
++        text.0 = lives;
++    }
++}
++
+ fn hide_hint(
+     mut commands: Commands,
+     mut gestures: MessageReader<Gesture>,
+diff --git a/game/src/demo/mod.rs b/game/src/demo/mod.rs
+index 83a1497..f32b614 100644
+--- a/game/src/demo/mod.rs
++++ b/game/src/demo/mod.rs
+@@ -41,8 +41,11 @@ enum Play {
+     Enemies,
+ }
+ 
++/// The hearts at the start of a run.
++const LIVES: u32 = 3;
++
+ /// The run in play.
+-#[derive(Resource, Default)]
++#[derive(Resource)]
+ pub struct Run {
+     /// The enemies that passed the player.
+     pub score: u32,
+@@ -51,6 +54,22 @@ pub struct Run {
+     /// An enemy hit the player. The gameplay stops in that fixed step: the screen changes
+     /// only with the next frame, and a frame can hold more fixed steps.
+     over: bool,
++    /// The hits that the player can still take.
++    lives: u32,
++    /// The seconds in which nothing can hit the player, after a hit.
++    safe: f32,
++}
++
++impl Default for Run {
++    fn default() -> Self {
++        Self {
++            score: 0,
++            steps: 0,
++            over: false,
++            lives: LIVES,
++            safe: 0.,
++        }
++    }
+ }
+ 
+ /// The side of a sprite's frame in world units: 32 art pixels.
+@@ -67,7 +86,7 @@ pub fn state_hash(world: &mut World) -> (u64, String) {
+     let mut hasher = Fnv::default();
+     let run = world.resource::<Run>();
+     let (score, steps) = (run.score, run.steps);
+-    (score, steps, run.over).hash(&mut hasher);
++    (score, steps, run.over, run.lives, run.safe.to_bits()).hash(&mut hasher);
+     let mut player = world.query_filtered::<&Transform, With<player::Player>>();
+     let player: Vec<_> = player.iter(world).map(bits).collect();
+     player.hash(&mut hasher);
+diff --git a/game/src/strings.rs b/game/src/strings.rs
+index 6e74a4a..b196c0e 100644
+--- a/game/src/strings.rs
++++ b/game/src/strings.rs
+@@ -25,6 +25,7 @@ pub struct Strings {
+     pub share_text: &'static str,
+     /// The demo's hint, until the first drag.
+     pub hint: &'static str,
++    pub lives: &'static str,
+ }
+ 
+ const ENGLISH: Strings = Strings {
+@@ -47,6 +48,7 @@ const ENGLISH: Strings = Strings {
+     share: "Share",
+     share_text: concat!("I scored {} in ", env!("APP_NAME"), "!"),
+     hint: "Drag to move",
++    lives: "Lives",
+ };
+ 
+ pub fn strings() -> &'static Strings {
