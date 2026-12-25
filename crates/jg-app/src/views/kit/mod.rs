@@ -3,6 +3,7 @@
 mod apron;
 mod button;
 mod crew;
+mod fit;
 mod icon;
 mod jar;
 pub mod motion;
@@ -22,6 +23,7 @@ use gpui_kit::{
 pub use apron::{Tool, apron, tool};
 pub use button::InkButton;
 pub use crew::{Pose, crew, crew_at_work, face};
+pub use fit::{Fit, fit};
 pub use icon::{Ink, icon};
 pub use jar::{Cloth, Fill, Pattern, game_jar, game_look, game_name, version_jar};
 pub use note::{note, old, say, say_more};

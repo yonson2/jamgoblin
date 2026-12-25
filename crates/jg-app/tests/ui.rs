@@ -507,8 +507,17 @@ fn a_new_game_needs_an_idea_and_a_place(cx: &mut TestAppContext) {
         w.input("A moss knight climbs a tower", cx);
         w.render_frame(cx);
         assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), Some(true));
-        w.click(SharedString::from(ids::place("web")), cx);
-        w.render_frame(cx);
+        // The places give the game its shape.
+        let computer = ids::place(std::env::consts::OS);
+        for (place, shape) in [
+            (ids::place("web"), jg_app::words::IS_UPRIGHT),
+            (computer, jg_app::words::IS_WIDE),
+            (ids::place("android"), jg_app::words::IS_UPRIGHT),
+        ] {
+            w.click(SharedString::from(place), cx);
+            w.render_frame(cx);
+            assert_eq!(w.find(ids::SHAPE).label(), Some(shape));
+        }
         assert_eq!(w.find(ids::TELL_THE_IDEA).disabled(), None);
     })
     .unwrap();

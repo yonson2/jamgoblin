@@ -13,7 +13,7 @@ use jg_domain::common::{DecisionId, Entry, ItemRef, RelPath};
 use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
 use jg_domain::note::{Note, picture_path};
-use jg_domain::project::{Target, write_project_config};
+use jg_domain::project::{Shape, Target, write_project_config};
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
 use jg_drivers::{Session, SessionSpec, Tools};
 use jg_protocol::{NewNote, PushEvent, ReplyBody, ReplyResult};
@@ -138,6 +138,7 @@ pub async fn change_targets(project: &Arc<LoadedProject>, targets: Vec<Target>) 
     write_draft(project, move |snapshot| {
         let config = snapshot.config.ok().ok_or("the idea does not open")?;
         let mut config = config.clone();
+        config.shape = Shape::of(&targets);
         config.targets = targets;
         let path = RelPath::new("jamgoblin.toml");
         Ok((path, write_project_config(&config)))
@@ -530,7 +531,7 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
         },
         prompt: format!("{brief}\n{}", turn.said.join("\n")),
         model: None,
-        effort: None,
+        effort: Some(agents::EFFORT.into()),
         resume: None,
         tools: Tools {
             program: shim()?,
@@ -622,15 +623,19 @@ fn brief(root: &Path, draft: bool) -> Result<String> {
     Ok(text)
 }
 
-/// Where people play the game, as the director chose it.
+/// Where people play the game, as the director chose it, and its shape.
 pub fn places(snapshot: &ProjectSnapshot) -> String {
-    let targets = snapshot.config.ok().map(|config| &config.targets);
-    let Some(targets) = targets.filter(|targets| !targets.is_empty()) else {
+    let config = snapshot.config.ok();
+    let Some(config) = config.filter(|config| !config.targets.is_empty()) else {
         return String::new();
     };
-    let names: Vec<_> = targets.iter().map(|target| target.as_str()).collect();
+    let names: Vec<_> = config.targets.iter().map(|t| t.as_str()).collect();
+    let shape = match config.shape {
+        Shape::Upright => "upright, for one finger or the mouse",
+        Shape::Wide => "wide, for keys and the mouse",
+    };
     format!(
-        "## Where people play it\n\nThe director chose: {}.\n\n",
+        "## Where people play it\n\nThe director chose: {}. The game is {shape}.\n\n",
         names.join(", ")
     )
 }

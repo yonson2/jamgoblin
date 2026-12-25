@@ -1,17 +1,20 @@
-//! The player: a drag moves it by the finger's travel.
+//! The player: a drag moves it by the finger's travel, and the arrows move it too.
 
 use bevy::{image::TextureAtlasTemplate, prelude::*};
 
 use super::{FRAME, Play};
 use crate::{
-    AppSystems, PausableSystems, asset_tracking::LoadResource, canvas::Canvas, input::Gesture,
+    AppSystems, PausableSystems,
+    asset_tracking::LoadResource,
+    canvas::Canvas,
+    input::{Gesture, Keys},
     screens::Screen,
 };
 
 pub(super) fn plugin(app: &mut App) {
     app.load_resource::<PlayerArt>();
     app.add_systems(OnEnter(Screen::Gameplay), spawn_player);
-    app.add_systems(FixedUpdate, follow_drag.in_set(Play::Player));
+    app.add_systems(FixedUpdate, steer.in_set(Play::Player));
     // Drawing only: `Update`.
     app.add_systems(
         Update,
@@ -25,6 +28,8 @@ pub struct Player;
 /// The player's body in world units. The sprite is larger, so an enemy hits only once the
 /// two clearly overlap.
 pub const RADIUS: f32 = 5.;
+/// How fast the arrows move it, in world units a second.
+const SPEED: f32 = 140.;
 
 /// The idle clip: the frames of the sheet's one row, and their rate, a second.
 const IDLE_FRAMES: u32 = 8;
@@ -74,18 +79,23 @@ fn spawn_player(mut commands: Commands, art: Res<PlayerArt>, canvas: Res<Canvas>
     });
 }
 
-/// The drag's deltas move the player, inside the canvas.
-fn follow_drag(
+/// The drag's deltas and the arrows move the player, inside the canvas.
+fn steer(
     mut gestures: MessageReader<Gesture>,
+    keys: Res<Keys>,
+    time: Res<Time>,
     canvas: Res<Canvas>,
     mut player: Single<&mut Transform, With<Player>>,
 ) {
+    let mut way = keys.arrows() * SPEED * time.delta_secs();
     for gesture in gestures.read() {
         if let Gesture::Drag { delta } = *gesture {
-            let at = player.translation.xy() + canvas.window_to_world(delta);
-            let at = at.clamp(Vec2::ZERO, canvas.world_size());
-            player.translation = at.extend(player.translation.z);
+            way += canvas.window_to_world(delta);
         }
+    }
+    if way != Vec2::ZERO {
+        let at = (player.translation.xy() + way).clamp(Vec2::ZERO, canvas.world_size());
+        player.translation = at.extend(player.translation.z);
     }
 }
 

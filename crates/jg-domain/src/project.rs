@@ -19,6 +19,30 @@ word_enum!(Target {
     Android = "android",
 });
 
+word_enum!(
+    /// The screen that a game is made for: upright for one finger or the mouse, or wide for keys
+    /// and the mouse.
+    Shape {
+        Upright = "upright",
+        Wide = "wide",
+    }
+);
+
+impl Shape {
+    /// A game for a computer and not for a phone is wide. A game only for the browser is upright,
+    /// because people open it on their phones too.
+    pub fn of(targets: &[Target]) -> Self {
+        let any = |of: &[Target]| targets.iter().any(|target| of.contains(target));
+        if any(&[Target::Macos, Target::Windows, Target::Linux])
+            && !any(&[Target::Ios, Target::Android])
+        {
+            Self::Wide
+        } else {
+            Self::Upright
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
     pub schema_version: u32,
@@ -26,6 +50,8 @@ pub struct ProjectConfig {
     pub engine: Engine,
     pub engine_version: String,
     pub targets: Vec<Target>,
+    /// It never changes in a made game.
+    pub shape: Shape,
     pub title: String,
     pub created: Date,
     /// The image the director selected for the studio easel.
@@ -41,6 +67,7 @@ struct RawConfig {
     engine_version: String,
     #[serde(default)]
     targets: Vec<Target>,
+    shape: Option<Shape>,
     title: String,
     created: toml::value::Datetime,
     artwork: Option<String>,
@@ -80,6 +107,7 @@ pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig,
         engine: raw.engine,
         engine_version: raw.engine_version,
         targets: raw.targets,
+        shape: raw.shape.unwrap_or(Shape::Upright),
         title: raw.title,
         created: date_from_toml(&raw.created).map_err(|e| field_error(path, "created", e))?,
         artwork: raw.artwork.map(RelPath::new),
@@ -93,6 +121,10 @@ pub fn write_project_config(config: &ProjectConfig) -> String {
         .str("engine", config.engine.as_str())
         .str("engine_version", &config.engine_version)
         .list("targets", &config.targets)
+        .opt_str(
+            "shape",
+            (config.shape == Shape::Wide).then_some(config.shape.as_str()),
+        )
         .str("title", &config.title)
         .raw("created", format_date(config.created))
         .opt_str("artwork", config.artwork.as_ref().map(RelPath::as_str))

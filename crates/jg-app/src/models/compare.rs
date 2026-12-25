@@ -9,7 +9,8 @@ use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::note::{STEPS, take_path};
 use jg_stage::{End, Event, Game, Launch, Picture, Take, Thing};
 
-use crate::models::stage::{PHONE, Pace, Program, image, new_seed};
+use crate::models::project::ProjectModel;
+use crate::models::stage::{Pace, Program, image, new_seed, screen};
 use crate::models::{AppState, Connection};
 
 /// What it shows of a run: the time before the last step of it, and a little after it.
@@ -37,7 +38,7 @@ pub struct Part {
 }
 
 impl Part {
-    fn of(take: Option<Take>) -> Self {
+    fn of(take: Option<Take>, screen: (u32, u32)) -> Self {
         match take {
             Some(take) => Self {
                 from: take.steps.saturating_sub(BEFORE).max(1),
@@ -46,7 +47,7 @@ impl Part {
                 source: Source::Director,
             },
             None => Self {
-                take: Take::new(new_seed(), PHONE),
+                take: Take::new(new_seed(), screen),
                 from: 1,
                 to: ALONE,
                 source: Source::Nobody,
@@ -116,6 +117,8 @@ pub struct CompareModel {
     /// The version from before, and the new one.
     sides: [Side; 2],
     thing: Option<String>,
+    /// The size of a picture with no take.
+    screen: (u32, u32),
     /// `None` until the take of the note is here.
     part: Option<Part>,
     step: u32,
@@ -146,6 +149,7 @@ impl CompareModel {
             found.point.thing.clone()
         };
         let thing = task.and_then(|task| task.thing.clone()).or_else(pointed);
+        let screen = screen(project.is_some_and(ProjectModel::is_wide));
         let take = project
             .zip(note.as_ref())
             .map(|(project, note)| app.source.read_blob(&project.id, &take_path(note)));
@@ -162,7 +166,7 @@ impl CompareModel {
                 None => None,
             };
             let _ = this.update(cx, |model, cx| {
-                model.part = Some(Part::of(of_note.or(last)));
+                model.part = Some(Part::of(of_note.or(last), model.screen));
                 model.on_state(cx);
             });
         })
@@ -175,6 +179,7 @@ impl CompareModel {
             status: Status::Waits,
             sides: [Side::new(before), Side::new(number)],
             thing,
+            screen,
             part: None,
             step: 0,
             pace: Pace::new(Instant::now()),
@@ -215,7 +220,9 @@ impl CompareModel {
 
     /// The size of both pictures.
     pub fn size(&self) -> (u32, u32) {
-        self.part.as_ref().map_or(PHONE, |part| part.take.size)
+        self.part
+            .as_ref()
+            .map_or(self.screen, |part| part.take.size)
     }
 
     fn fail(&mut self, reason: String, cx: &mut Context<Self>) {

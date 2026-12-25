@@ -1,11 +1,11 @@
-//! The run's UI: the score and the pause button at the top, and a hint until the first
-//! drag.
+//! The run's UI: the score and the pause button at the top, and a hint until the
+//! player moves.
 
 use bevy::prelude::*;
 
 use super::Run;
 use crate::{
-    input::Gesture,
+    input::{Gesture, Keys},
     platform::InSafeTop,
     screens::{Pause, Screen},
     strings::strings,
@@ -83,12 +83,13 @@ fn show_score(run: Res<Run>, mut text: Single<&mut Text, With<ScoreText>>) {
 fn hide_hint(
     mut commands: Commands,
     mut gestures: MessageReader<Gesture>,
+    keys: Res<Keys>,
     hint: Query<Entity, With<Hint>>,
 ) {
-    if gestures
+    let drags = gestures
         .read()
-        .any(|g| matches!(g, Gesture::DragStart { .. }))
-    {
+        .any(|g| matches!(g, Gesture::DragStart { .. }));
+    if drags || keys.arrows() != Vec2::ZERO {
         for hint in &hint {
             commands.entity(hint).despawn();
         }

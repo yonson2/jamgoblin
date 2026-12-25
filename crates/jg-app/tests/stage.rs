@@ -250,3 +250,59 @@ fn a_way_of_a_question_reaches_the_game(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui_kit::test]
+fn a_wide_game_gets_the_keys(cx: &mut TestAppContext) {
+    if !can_play() {
+        return;
+    }
+    cx.executor().allow_parking();
+    let build = ready(fake_game());
+    let stage = cx.new(|_| StageModel::new(false));
+    stage.update(cx, |stage, cx| {
+        stage.set_wide(true);
+        assert!(!stage.key("right", true), "no game yet");
+        stage.begin(None, None, Some(&build), cx);
+    });
+    wait(cx, &stage, "the title", |stage| {
+        *stage.status() == Status::Playing
+    });
+    // Any key starts a run, and an arrow moves the square.
+    let mut now = Instant::now();
+    stage.update(cx, |stage, _| {
+        for key in ["n", "tab", "f1", "é"] {
+            assert!(!stage.key(key, true), "{key} is not a key of the game");
+        }
+        assert!(stage.key("space", true) && stage.key("space", false));
+    });
+    play_to(cx, &stage, &mut now, 5);
+    stage.update(cx, |stage, _| assert!(stage.key("right", true)));
+    play_to(cx, &stage, &mut now, 20);
+    let right = stage.update(cx, |stage, cx| {
+        stage.stop_and_point(cx);
+        stage.point_at_name("Square", cx);
+        let shot = stage.shot().unwrap();
+        assert_eq!(shot.point.size, (1920, 1080));
+        let keys = shot.take.unwrap().keys;
+        let right = keys.iter().find(|press| press.key == "ArrowRight");
+        assert_eq!(right.map(|press| (press.at, press.down)), Some((5, true)));
+        stage.things()[0].x
+    });
+
+    // The old keys play again until the director presses one.
+    stage.update(cx, |stage, cx| {
+        stage.hold(1, cx);
+        stage.let_go(cx);
+    });
+    wait(cx, &stage, "step 1", |stage| {
+        *stage.status() == Status::Paused
+    });
+    assert!(cx.update(|cx| stage.read(cx).things()[0].x) < right);
+    stage.update(cx, StageModel::play);
+    now = Instant::now();
+    stage.update(cx, |stage, _| stage.hover((900, 500)));
+    play_to(cx, &stage, &mut now, 3);
+    cx.update(|cx| assert_eq!(stage.read(cx).length(), 20, "the mouse stops no replay"));
+    stage.update(cx, |stage, _| assert!(stage.key("a", true)));
+    cx.update(|cx| assert_eq!(stage.read(cx).length(), stage.read(cx).step()));
+}

@@ -17,12 +17,15 @@
 //!   touch swipes in logical pixels from the scene's first frame, one after the other,
 //!   through the input layer; the shot waits for their end. A swipe with `hold` keeps the
 //!   finger down at its end. Bevy's picking does not see them, so they press no button.
-//! - `GAME_SHOT_WAIT=<secs>`: with `GAME_SHOT`, the game seconds after the swipes before
-//!   the shot (default 0.5).
+//! - `GAME_KEYS=<key>,<from ms>,<to ms>[;<key>,..]`: with `GAME_SHOT`, keys that are down
+//!   from one time to the other, counted from the scene's first frame, by their names in
+//!   `KeyCode`: `ArrowRight,0,800;Space,300,350`. The shot waits for their end.
+//! - `GAME_SHOT_WAIT=<secs>`: with `GAME_SHOT`, the game seconds after the swipes and the
+//!   keys before the shot (default 0.5).
 //! - `GAME_SHOT_FPS=<n>`: with `GAME_SHOT`, the frames a second (default 60).
 //! - `GAME_SHOT_SIZE=<w>x<h>`: with `GAME_SHOT`, the image size in pixels (default 1080 x
-//!   2400). The UI keeps the desktop window's width of 390 logical pixels at any size, as
-//!   on a phone.
+//!   2400, or 1920 x 1080 for a wide game). The UI keeps the desktop window's width in
+//!   logical pixels (`SCREEN`) at any size.
 //!
 //! A `GAME_SHOT` run opens no window and does not take the focus: `app()` leaves out
 //! winit, the schedule runner drives the frames, and the screen camera draws into an
@@ -38,8 +41,13 @@ use bevy::{
     asset::RenderAssetUsages,
     camera::{ImageRenderTarget, RenderTarget, visibility::RenderLayers},
     ecs::schedule::{LogLevel, ScheduleBuildSettings},
-    input::touch::{TouchInput, TouchPhase},
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+        touch::{TouchInput, TouchPhase},
+    },
     prelude::*,
+    reflect::enums::{DynamicEnum, DynamicVariant},
     render::{
         render_resource::{Extent3d, TextureDimension, TextureFormat},
         view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
@@ -50,7 +58,7 @@ use bevy::{
 };
 
 use crate::{
-    AppSystems, PHONE,
+    AppSystems, SCREEN, WIDE,
     audio::{Sfx, Silent},
     canvas::{Canvas, ScreenCamera, Style, WorldCamera, ZOOM},
     haptics::Haptic,
@@ -63,7 +71,11 @@ use crate::{
 };
 
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
-const SHOT_SIZE: UVec2 = UVec2::new(1080, 2400);
+const SHOT_SIZE: UVec2 = if WIDE {
+    UVec2::new(1920, 1080)
+} else {
+    UVec2::new(1080, 2400)
+};
 /// Frames in the scene's state before the shot: the UI spawns and lays out.
 const SETTLE_FRAMES: u32 = 30;
 /// Frames of one canvas size before `GAME_SCENE` enters its scene.
@@ -182,7 +194,11 @@ pub(super) fn plugin(app: &mut App) {
         .ok()
         .map(|s| s.split(';').map_while(parse_swipe).collect())
         .unwrap_or_default();
-    // The scale factor keeps the UI at the phone's logical width.
+    let keys = std::env::var("GAME_KEYS")
+        .ok()
+        .map(|s| s.split(';').map_while(parse_key).collect())
+        .unwrap_or_default();
+    // The scale factor keeps the UI at the logical width of the game's screen.
     let target = ImageRenderTarget {
         handle: app
             .world_mut()
@@ -193,7 +209,7 @@ pub(super) fn plugin(app: &mut App) {
                 TextureFormat::Rgba8UnormSrgb,
                 None,
             )),
-        scale_factor: size.x as f32 / PHONE.x as f32,
+        scale_factor: size.x as f32 / SCREEN.x as f32,
     };
     let frame = std::env::var("GAME_SHOT_FPS")
         .ok()
@@ -207,7 +223,7 @@ pub(super) fn plugin(app: &mut App) {
     };
     if scene == DevScene::Replay {
         app.insert_resource(Replay {
-            touches: replay_script(),
+            script: replay_script(),
             step: 0,
         })
         // First in each fixed step: the input layer reads its touches in the step, and
@@ -223,12 +239,16 @@ pub(super) fn plugin(app: &mut App) {
             path: path.into(),
             target,
             swipes,
+            keys,
             settle,
             frames: 0,
             requested: false,
         })
         .add_observer(render_offscreen)
-        .add_systems(Update, (drive_shot, play_swipe.after(drive_shot)));
+        .add_systems(
+            Update,
+            (drive_shot, (play_swipe, play_keys).after(drive_shot)),
+        );
 }
 
 fn log_screens(mut transitions: MessageReader<StateTransitionEvent<Screen>>) {
@@ -351,7 +371,8 @@ struct Shot {
     /// The image the screen camera draws into.
     target: ImageRenderTarget,
     swipes: Vec<ScriptedSwipe>,
-    /// Frames after the swipes before the shot.
+    keys: Vec<ScriptedKey>,
+    /// Frames after the swipes and the keys before the shot.
     settle: u32,
     /// Frames since the scene's state began.
     frames: u32,
@@ -398,6 +419,47 @@ fn parse_swipe(s: &str) -> Option<ScriptedSwipe> {
     })
 }
 
+/// One key of `GAME_KEYS`: it is down from the frame `from` to the frame `to`.
+#[derive(Clone, Copy)]
+struct ScriptedKey {
+    key: KeyCode,
+    from: u32,
+    to: u32,
+}
+
+/// `<key>,<from ms>,<to ms>`
+fn parse_key(s: &str) -> Option<ScriptedKey> {
+    let mut parts = s.split(',');
+    let key = key_named(parts.next()?)?;
+    let mut frame = || Some(parts.next()?.parse::<u32>().ok()? * 60 / 1000 + 1);
+    let (from, to) = (frame()?, frame()?);
+    Some(ScriptedKey { key, from, to })
+}
+
+/// The key with this name in `KeyCode`: `ArrowLeft`, `KeyA`, `Space`.
+pub fn key_named(name: &str) -> Option<KeyCode> {
+    let mut key = KeyCode::Space;
+    key.try_apply(&DynamicEnum::new(name, DynamicVariant::Unit))
+        .ok()?;
+    Some(key)
+}
+
+/// A key goes down or up, for the input layer.
+pub fn key_event(key_code: KeyCode, down: bool) -> WindowEvent {
+    WindowEvent::KeyboardInput(KeyboardInput {
+        key_code,
+        logical_key: Key::Dead(None),
+        state: if down {
+            ButtonState::Pressed
+        } else {
+            ButtonState::Released
+        },
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    })
+}
+
 /// The screen camera draws into the shot's image.
 fn render_offscreen(add: On<Add<ScreenCamera>>, mut commands: Commands, shot: Res<Shot>) {
     commands
@@ -420,6 +482,7 @@ fn drive_shot(
     mut exit: MessageWriter<AppExit>,
 ) {
     let swipes: u32 = shot.swipes.iter().map(ScriptedSwipe::events).sum();
+    let swipes = shot.keys.iter().map(|key| key.to).fold(swipes, u32::max);
     let replay = *scene == DevScene::Replay;
     let give_up =
         GIVE_UP_SECS + if replay { REPLAY_SECS } else { 0. } + (shot.settle + swipes) as f32 / 60.;
@@ -527,21 +590,37 @@ fn play_swipe(
     }
 }
 
+/// Plays `GAME_KEYS` into the window events that the input layer reads.
+fn play_keys(shot: Res<Shot>, mut events: MessageWriter<WindowEvent>, mut played: Local<u32>) {
+    if shot.frames == *played {
+        return;
+    }
+    *played = shot.frames;
+    for key in &shot.keys {
+        if key.from == *played {
+            events.write(key_event(key.key, true));
+        } else if key.to == *played {
+            events.write(key_event(key.key, false));
+        }
+    }
+}
+
 /// The replay's length: it logs its state after this many fixed steps from the run's start.
 const REPLAY_STEPS: u32 = 1500;
 
 /// The replay's script and its fixed steps so far.
 #[derive(Resource)]
 struct Replay {
-    /// Each touch event: the fixed step it plays in, its phase and where, in logical pixels.
-    touches: Vec<(u32, TouchPhase, Vec2)>,
+    /// The fixed step that each touch or key plays in.
+    script: Vec<(u32, WindowEvent)>,
     step: u32,
 }
 
-/// The replay's touches, in fixed steps from the run's first: drags that take the player
-/// left, right and up. A game writes its own script, one that reaches each mechanic.
-fn replay_script() -> Vec<(u32, TouchPhase, Vec2)> {
-    let mut touches = vec![];
+/// The replay's touches and keys, in fixed steps from the run's first: drags that take the
+/// player left, right and up, and the arrows. A game writes its own script, one that reaches
+/// each mechanic.
+fn replay_script() -> Vec<(u32, WindowEvent)> {
+    let mut script = vec![];
     let mut drag = |at: u32, from: Vec2, to: Vec2, steps: u32| {
         for k in 0..=steps {
             let phase = match k {
@@ -549,7 +628,15 @@ fn replay_script() -> Vec<(u32, TouchPhase, Vec2)> {
                 k if k == steps => TouchPhase::Ended,
                 _ => TouchPhase::Moved,
             };
-            touches.push((at + k, phase, from.lerp(to, k as f32 / steps as f32)));
+            let event = TouchInput {
+                phase,
+                // In logical pixels.
+                position: from.lerp(to, k as f32 / steps as f32),
+                window: Entity::PLACEHOLDER,
+                force: None,
+                id: 0,
+            };
+            script.push((at + k, WindowEvent::TouchInput(event)));
         }
     };
     drag(60, Vec2::new(195., 600.), Vec2::new(60., 600.), 40);
@@ -557,10 +644,17 @@ fn replay_script() -> Vec<(u32, TouchPhase, Vec2)> {
     drag(420, Vec2::new(330., 560.), Vec2::new(195., 300.), 30);
     drag(700, Vec2::new(195., 300.), Vec2::new(100., 640.), 100);
     drag(1000, Vec2::new(100., 640.), Vec2::new(300., 640.), 12);
-    touches
+    let mut key = |key: KeyCode, from: u32, to: u32| {
+        script.push((from, key_event(key, true)));
+        script.push((to, key_event(key, false)));
+    };
+    key(KeyCode::ArrowLeft, 300, 330);
+    key(KeyCode::KeyD, 340, 370);
+    key(KeyCode::ArrowUp, 350, 380);
+    script
 }
 
-/// Plays the replay's touches into the window events that the input layer reads, each in
+/// Plays the replay's touches and keys into the window events that the input layer reads, each in
 /// its fixed step, so every frame rate gives the same input to the same step. After
 /// `REPLAY_STEPS` it logs `GAME_STATE` and exits. A sprite with no name ends it before that.
 fn drive_replay(world: &mut World) {
@@ -572,20 +666,8 @@ fn drive_replay(world: &mut World) {
     let mut replay = world.resource_mut::<Replay>();
     replay.step += 1;
     let step = replay.step;
-    let now: Vec<_> = replay
-        .touches
-        .iter()
-        .filter(|t| t.0 == step)
-        .map(|&(_, phase, position)| {
-            WindowEvent::TouchInput(TouchInput {
-                phase,
-                position,
-                window: Entity::PLACEHOLDER,
-                force: None,
-                id: 0,
-            })
-        })
-        .collect();
+    let now = replay.script.iter().filter(|(at, _)| *at == step);
+    let now: Vec<WindowEvent> = now.map(|(_, event)| event.clone()).collect();
     for event in now {
         world.write_message(event);
     }
@@ -774,4 +856,18 @@ fn measure_stress(
         *longest
     );
     frames.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_have_their_names() {
+        assert_eq!(key_named("ArrowLeft"), Some(KeyCode::ArrowLeft));
+        assert_eq!(key_named("KeyA"), Some(KeyCode::KeyA));
+        assert_eq!(key_named("Jump"), None);
+        let key = parse_key("Space,0,500").unwrap();
+        assert_eq!((key.key, key.from, key.to), (KeyCode::Space, 1, 31));
+    }
 }

@@ -10,7 +10,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const SIZE: (u32, u32) = (390, 844);
 const STEPS: u32 = 1200;
 
-/// A finger that goes down every 40 steps, draws a line and goes up.
+/// A finger that goes down every 40 steps, draws a line and goes up. Between: an arrow and the mouse.
 fn take() -> Take {
     let mut take = Take::new(7, SIZE);
     for step in 0..STEPS {
@@ -20,6 +20,9 @@ fn take() -> Take {
             0 => take.touch(Phase::Down, x, y),
             21 => take.touch(Phase::Up, x, y),
             1..21 => take.touch(Phase::Move, x, y),
+            25 => take.key("ArrowRight", true),
+            32 => take.key("ArrowRight", false),
+            36 => take.touch(Phase::Hover, x, y),
             _ => {}
         }
     }

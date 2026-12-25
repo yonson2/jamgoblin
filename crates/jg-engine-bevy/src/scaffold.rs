@@ -16,13 +16,36 @@ use rust_embed::RustEmbed;
 #[exclude = "*.DS_Store"]
 struct Template;
 
-/// Writes the template to `dest`, which is an empty folder, with the game's name and id.
-pub fn scaffold(dest: &Path, title: &str, app_id: &str) -> Result<()> {
+/// What makes the upright template wide: a file, its text and the new text.
+const WIDE: [(&str, &str, &str); 2] = [
+    (
+        "game/src/lib.rs",
+        "const SCREEN: UVec2 = UVec2::new(390, 844);",
+        "const SCREEN: UVec2 = UVec2::new(1280, 720);",
+    ),
+    (
+        "game/web/index.html",
+        "width: min(100vw, 56.25dvh); height: 100%;",
+        "width: min(100vw, 177.78dvh); height: min(100dvh, 56.25vw);",
+    ),
+];
+/// The template has the hashes of both shapes. A game gets its own ones, as `HASHES`.
+const HASHES: &str = "game/replay-hashes.txt";
+const WIDE_HASHES: &str = "game/replay-hashes-wide.txt";
+
+/// Writes the template to `dest`, which is an empty folder, with the game's name and id. The game
+/// is for an upright screen, or for a `wide` one.
+pub fn scaffold(dest: &Path, title: &str, app_id: &str, wide: bool) -> Result<()> {
     if fs::read_dir(dest)?.next().is_some() {
         bail!("{} is not empty", dest.display());
     }
-    for path in Template::iter() {
-        let file = Template::get(&path).with_context(|| format!("the template has no {path}"))?;
+    for path in Template::iter().filter(|path| path != WIDE_HASHES) {
+        let from = if wide && path == HASHES {
+            WIDE_HASHES
+        } else {
+            &*path
+        };
+        let file = Template::get(from).with_context(|| format!("the template has no {from}"))?;
         let to = dest.join(&*path);
         if let Some(folder) = to.parent() {
             fs::create_dir_all(folder)?;
@@ -30,6 +53,12 @@ pub fn scaffold(dest: &Path, title: &str, app_id: &str) -> Result<()> {
         if path == "game/Cargo.toml" {
             let text = std::str::from_utf8(&file.data)?;
             fs::write(&to, set_app(text, title, app_id)?)?;
+        } else if let Some((_, old, new)) = WIDE.iter().find(|(file, ..)| wide && *file == path) {
+            let text = std::str::from_utf8(&file.data)?;
+            if !text.contains(old) {
+                bail!("{path} has no {old}");
+            }
+            fs::write(&to, text.replace(old, new))?;
         } else {
             fs::write(&to, &file.data)?;
         }
@@ -104,7 +133,13 @@ mod tests {
     #[test]
     fn a_new_game_has_its_name_and_id() {
         let temp = tempfile::tempdir().unwrap();
-        scaffold(temp.path(), "Bob's \"Big\" \\ Day", "com.example.bob").unwrap();
+        scaffold(
+            temp.path(),
+            "Bob's \"Big\" \\ Day",
+            "com.example.bob",
+            false,
+        )
+        .unwrap();
         let manifest = fs::read_to_string(temp.path().join("game/Cargo.toml")).unwrap();
         assert!(manifest.contains("\nname = \"Bob's 'Big'  Day\"\nid = \"com.example.bob\"\n"));
         assert!(manifest.contains("# The app's identity"));
@@ -117,7 +152,20 @@ mod tests {
         ] {
             assert!(temp.path().join(path).is_file(), "{path}");
         }
-        assert!(scaffold(temp.path(), "Again", "com.example.again").is_err());
+        assert!(!temp.path().join(WIDE_HASHES).exists());
+        assert!(scaffold(temp.path(), "Again", "com.example.again", false).is_err());
+    }
+
+    #[test]
+    fn a_wide_game_has_its_own_screen_page_and_hashes() {
+        let temp = tempfile::tempdir().unwrap();
+        scaffold(temp.path(), "Wide", "com.example.wide", true).unwrap();
+        let written = |path: &str| fs::read_to_string(temp.path().join(path)).unwrap();
+        for (path, _, new) in WIDE {
+            assert!(written(path).contains(new), "{path}");
+        }
+        assert_eq!(written(HASHES), text(WIDE_HASHES));
+        assert!(!temp.path().join(WIDE_HASHES).exists());
     }
 
     #[cfg(unix)]
@@ -125,7 +173,7 @@ mod tests {
     fn scripts_can_run() {
         use std::os::unix::fs::PermissionsExt as _;
         let temp = tempfile::tempdir().unwrap();
-        scaffold(temp.path(), "A", "com.example.a").unwrap();
+        scaffold(temp.path(), "A", "com.example.a", false).unwrap();
         for path in [
             "game/mobile/android/gradlew",
             "game/mobile/ios/build_rust_deps.sh",

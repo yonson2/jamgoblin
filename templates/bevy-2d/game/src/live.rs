@@ -6,6 +6,8 @@
 //! The commands come on stdin, one on each line:
 //! - `d <x> <y>`, `m <x> <y>`, `u <x> <y>`: the finger goes down, moves, goes up, in pixels of
 //!   the picture. It counts in the next step.
+//! - `h <x> <y>`: the mouse moves with no button down.
+//! - `kd <key>`, `ku <key>`: a key goes down or up, by its name in `KeyCode`: `ArrowLeft`.
 //! - `s`: one step. The answer is its picture.
 //! - `f <n>`: `n` steps with no picture.
 //! - `play`: loads the game and goes to a new run. The run starts with the next step.
@@ -31,7 +33,10 @@ use bevy::{
     camera::{ImageRenderTarget, NormalizedRenderTarget, RenderTarget, visibility::RenderLayers},
     ecs::schedule::SingleThreadedExecutor,
     input::touch::{TouchInput, TouchPhase},
-    picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+    picking::{
+        input::PointerInputSettings,
+        pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
+    },
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
@@ -46,13 +51,15 @@ use bevy::{
     },
     sprite::Anchor,
     time::TimeUpdateStrategy,
-    window::WindowEvent,
+    window::{CursorMoved, WindowEvent},
 };
 
 use crate::{
-    PHONE,
+    SCREEN, WIDE,
     audio::Silent,
     canvas::{Canvas, ScreenCamera, WorldCamera, ZOOM},
+    dev_tools::{key_event, key_named},
+    input::Keys,
     platform::SafeArea,
     rng::GameRng,
     save::Save,
@@ -106,8 +113,8 @@ pub(super) fn plugin(app: &mut App) {
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = ImageRenderTarget {
         handle: app.world_mut().resource_mut::<Assets<Image>>().add(image),
-        // The UI keeps the phone's logical width at any size.
-        scale_factor: size.x as f32 / PHONE.x as f32,
+        // The UI keeps the logical width of the game's screen at any size.
+        scale_factor: size.x as f32 / SCREEN.x as f32,
     };
     let seed = std::env::var("GAME_SEED")
         .ok()
@@ -116,11 +123,20 @@ pub(super) fn plugin(app: &mut App) {
     app.insert_resource(Live { target, size })
         .insert_resource(LiveRun { seed, ..default() })
         .insert_resource(Silent)
-        // The stage shows a phone: its round corners cut nothing.
-        .insert_resource(SafeArea {
-            top: 28.,
-            bottom: 20.,
-            ..default()
+        // `touch` and `hover` move the pointer. Bevy would put it on a window, and there is none.
+        .insert_resource(PointerInputSettings {
+            is_touch_enabled: false,
+            is_mouse_enabled: false,
+        })
+        // The stage shows a phone: its round corners cut nothing. A wide screen has none.
+        .insert_resource(if WIDE {
+            SafeArea::default()
+        } else {
+            SafeArea {
+                top: 28.,
+                bottom: 20.,
+                ..default()
+            }
         })
         .insert_resource(TimeUpdateStrategy::ManualDuration(STEP))
         .add_observer(draw_into_picture)
@@ -146,8 +162,15 @@ fn draw_into_picture(add: On<Add<ScreenCamera>>, mut commands: Commands, live: R
         .insert((RenderTarget::Image(live.target.clone()), IsDefaultUiCamera));
 }
 
-/// The fixed clock starts again too: how far it was in its step depends on the time before.
-fn seed_next_run(run: Res<LiveRun>, mut rng: ResMut<GameRng>, mut fixed: ResMut<Time<Fixed>>) {
+/// The fixed clock starts again too: how far it was in its step depends on the time before. A key
+/// that is down does not count in the new run: a replay does not have it.
+fn seed_next_run(
+    run: Res<LiveRun>,
+    mut rng: ResMut<GameRng>,
+    mut fixed: ResMut<Time<Fixed>>,
+    mut keys: ResMut<Keys>,
+) {
+    *keys = Keys::default();
     *rng = GameRng::new(run.seed.wrapping_add(u64::from(run.count)));
     let left = fixed.overstep();
     fixed.discard_overstep(left);
@@ -192,6 +215,28 @@ fn touch(world: &mut World, phase: TouchPhase, at: Vec2, last: &mut Vec2) {
             action,
         ));
     }
+}
+
+/// The mouse with no button down, for a game that aims with it and for the UI.
+fn hover(world: &mut World, at: Vec2, last: &mut Vec2) {
+    let target = world.resource::<Live>().target.clone();
+    let position = at / target.scale_factor;
+    let delta = position - *last;
+    *last = position;
+    world.write_message(WindowEvent::CursorMoved(CursorMoved {
+        window: Entity::PLACEHOLDER,
+        position,
+        delta: Some(delta),
+    }));
+    let location = Location {
+        target: NormalizedRenderTarget::Image(target),
+        position,
+    };
+    world.write_message(PointerInput::new(
+        PointerId::Mouse,
+        location,
+        PointerAction::Move { delta },
+    ));
 }
 
 /// The entity that names a sprite: the sprite itself, or its nearest parent with a `Name`.
@@ -379,6 +424,16 @@ fn play_live(mut app: App) -> AppExit {
         };
         let mut words = line.split_whitespace();
         let command = words.next().unwrap_or_default();
+        if let "kd" | "ku" = command {
+            match words.next().and_then(key_named) {
+                Some(key) => {
+                    app.world_mut()
+                        .write_message(key_event(key, command == "kd"));
+                }
+                None => warn!("GAME_LIVE: no key in {line:?}"),
+            }
+            continue;
+        }
         let mut number = || {
             words
                 .next()
@@ -394,6 +449,10 @@ fn play_live(mut app: App) -> AppExit {
                 };
                 let at = Vec2::new(number(), number());
                 touch(app.world_mut(), phase, at, &mut last);
+            }
+            "h" => {
+                let at = Vec2::new(number(), number());
+                hover(app.world_mut(), at, &mut last);
             }
             "s" | "f" => {
                 if std::mem::take(&mut paused) {

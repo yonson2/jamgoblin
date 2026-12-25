@@ -455,7 +455,7 @@ impl Toolchain {
         let game = tempfile::tempdir()?;
         let line = Some("Downloading the parts of a new game".to_owned());
         self.progress(InstallStep::Rust, StepState::Running, line);
-        jg_engine_bevy::scaffold(game.path(), "New Game", "com.example.newgame")?;
+        jg_engine_bevy::scaffold(game.path(), "New Game", "com.example.newgame", false)?;
         let cargo = self
             .paths
             .cargo_home

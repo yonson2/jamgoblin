@@ -26,7 +26,7 @@ use crate::theme::{CREAM, INK, Look};
 use crate::views::kit::motion::enter;
 use crate::views::kit::{Ink, InkButton, Pose, Voice, crew, crew_at_work, framed, tag};
 use crate::views::play::Choice;
-use crate::views::stage::{body, corner, measure, notice, on_top, ratio};
+use crate::views::stage::{body, corner, measure, notice, on_top, ratio, wide_body};
 use crate::words;
 
 const GOBLIN: f32 = 120.;
@@ -89,11 +89,18 @@ impl CompareView {
     }
 
     fn phone(&self, side: &Side, ways: Vec<AnyElement>, (width, height): (u32, u32)) -> Div {
-        let radius = corner(f32::from(self.screen.get().size.width));
+        let wide = width > height;
+        let radius = corner(f32::from(self.screen.get().size.width), wide);
         let screen = div()
             .relative()
             .h_full()
-            .aspect_ratio(ratio(width, height))
+            .map(|screen| {
+                if wide {
+                    screen.w_full()
+                } else {
+                    screen.aspect_ratio(ratio(width, height))
+                }
+            })
             .rounded(px(radius))
             .bg(INK)
             .child(measure(&self.screen))
@@ -113,9 +120,7 @@ impl CompareView {
         let side = |side: &Side, voice: Voice, word: &'static str| {
             let version = project.version(side.version);
             div()
-                .flex_1()
                 .min_w_0()
-                .h_full()
                 .pt(px(18.))
                 .flex()
                 .flex_col()
@@ -134,27 +139,40 @@ impl CompareView {
             let task = project.tasks().find(|task| Some(task.id) == version.task)?;
             Some(crew_at_work(task.department, GOBLIN, false, None))
         });
+        let is_before = side(before, Voice::Before, words::BEFORE);
+        let is_now = side(now, Voice::Director, words::NOW).items_start();
+        let old_phone = self.phone(before, vec![old(1.)], picture);
+        let trails = vec![old(0.6), way(&now.trail, picture, look.jam, false)];
+        let new_phone = self.phone(now, trails, picture);
+        if picture.0 > picture.1 {
+            // Beside a wide screen there is no room for the words.
+            let column = |words: Div, screen: Div| {
+                let screen = wide_body(screen, picture).top();
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(words)
+                    .child(div().flex_1().min_h_0().child(screen))
+            };
+            let who = who.map(|who| div().absolute().bottom_0().child(who));
+            return div()
+                .size_full()
+                .flex()
+                .gap(px(16.))
+                .child(column(is_before.items_start(), old_phone))
+                .child(column(is_now, new_phone).relative().children(who));
+        }
         div()
             .size_full()
             .flex()
             .gap(px(16.))
-            .child(
-                side(before, Voice::Before, words::BEFORE)
-                    .items_end()
-                    .text_right(),
-            )
-            .child(self.phone(before, vec![old(1.)], picture))
-            .child(self.phone(
-                now,
-                vec![old(0.6), way(&now.trail, picture, look.jam, false)],
-                picture,
-            ))
-            .child(
-                side(now, Voice::Director, words::NOW)
-                    .items_start()
-                    .child(div().flex_1())
-                    .children(who),
-            )
+            .child(is_before.flex_1().h_full().items_end().text_right())
+            .child(old_phone)
+            .child(new_phone)
+            .child(is_now.flex_1().h_full().child(div().flex_1()).children(who))
     }
 
     /// What stands in front of the phones when there is nothing to compare yet.

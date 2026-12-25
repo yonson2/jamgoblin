@@ -20,6 +20,9 @@ use crate::runtime::Found;
 
 /// How long the director gets on the login page.
 const LOGIN_LIMIT: Duration = Duration::from_secs(600);
+/// How hard every goblin thinks (owner, 2026-12-25). The model is the default of the director's
+/// account.
+pub const EFFORT: &str = "high";
 
 pub struct Agents {
     found: Vec<Found>,

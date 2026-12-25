@@ -6,7 +6,7 @@
 //! - `JG_TEMPLATE_WORK`: where the game and its build folder go. CI keeps the build between runs.
 //! - `JG_NO_GPU=1`: skips the screenshot.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jg_engine_bevy::{Engine, Failure, PROGRAM, Stage, Tools};
 
@@ -18,36 +18,42 @@ fn show(line: &str) {
     println!("{line}");
 }
 
-#[tokio::test]
-#[ignore = "needs the toolchain; run `just template`"]
-async fn a_new_game_passes_its_check() {
-    let toolchain = folder("JG_TOOLCHAIN");
-    let work = folder("JG_TEMPLATE_WORK");
-    let root = work.join("game folder");
+/// A new game in a folder of `work`, which passes its check and has a picture of its title.
+async fn new_game(work: &Path, temp: &Path, wide: bool) -> Engine {
+    let root = work.join(if wide { "wide game" } else { "game folder" });
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    jg_engine_bevy::scaffold(&root, "Moss Knight", "com.example.mossknight").unwrap();
-    let temp = tempfile::tempdir().unwrap();
-    let secret = temp.path().join("secret");
-    std::fs::create_dir(&secret).unwrap();
+    jg_engine_bevy::scaffold(&root, "Moss Knight", "com.example.mossknight", wide).unwrap();
+    let secret = temp.join("secret");
+    std::fs::create_dir_all(&secret).unwrap();
     let engine = Engine {
-        tools: Tools::new(&toolchain),
-        root: root.clone(),
+        tools: Tools::new(&folder("JG_TOOLCHAIN")),
+        root,
         build: work.join("build"),
-        temp: temp.path().to_path_buf(),
+        temp: temp.to_path_buf(),
         denied: vec![secret],
     };
-
     engine.check(&show).await.unwrap();
-
     if std::env::var_os("JG_NO_GPU").is_none() {
-        let picture = temp.path().join("title.png");
+        let picture = temp.join("title.png");
+        let size = if wide { (1280, 720) } else { (540, 1200) };
         engine
-            .screenshot("title", (540, 1200), &picture, &show)
+            .screenshot("title", size, &picture, &show)
             .await
             .unwrap();
         assert!(std::fs::metadata(&picture).unwrap().len() > 1000);
     }
+    engine
+}
+
+#[tokio::test]
+#[ignore = "needs the toolchain; run `just template`"]
+async fn a_new_game_passes_its_check() {
+    let work = folder("JG_TEMPLATE_WORK");
+    let temp = tempfile::tempdir().unwrap();
+    new_game(&work, temp.path(), true).await;
+    let engine = new_game(&work, temp.path(), false).await;
+    let root = engine.root.clone();
 
     // The program for `crates/jg-stage/tests/game.rs`.
     let stage = work.join("stage");

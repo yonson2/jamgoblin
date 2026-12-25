@@ -13,8 +13,10 @@ use jg_stage::{End, Event, Game, Launch, Phase, Picture, Take, Thing};
 
 /// The picture of an upright game, two pixels for each point of a phone. The size never follows the
 /// window: a take needs the size it was made with.
-pub(super) const PHONE: (u32, u32) = (780, 1688);
+const PHONE: (u32, u32) = (780, 1688);
 const SMALL_PHONE: (u32, u32) = (750, 1334);
+/// The picture of a wide game.
+const WIDE: (u32, u32) = (1920, 1080);
 /// The most steps between two pictures. A slower computer plays the game slower.
 const MAX_STEPS: f64 = 6.;
 /// With no frame for this long, nobody sees the window.
@@ -28,6 +30,11 @@ const LONG: u32 = 2 * STEPS;
 const BAR_SCALE: u32 = 6;
 /// The director points at the nearest thing that is at most this many pixels away.
 const NEAR: i32 = 60;
+
+/// The size of the picture of a game.
+pub(super) fn screen(wide: bool) -> (u32, u32) {
+    if wide { WIDE } else { PHONE }
+}
 
 /// A program of the game, from `PlayBuild::Ready`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,7 +172,12 @@ pub struct StageModel {
     /// A fast finger went up again before a step. It goes up after the next step, because the game
     /// sees nothing between two steps.
     lifts: Option<(u32, u32)>,
+    /// The keys that are down, by their names in the `KeyCode` of Bevy.
+    keys: Vec<String>,
+    /// Where the mouse went since the last step, with no button down.
+    hover: Option<(u32, u32)>,
     small: bool,
+    wide: bool,
     sound: bool,
 }
 
@@ -198,7 +210,10 @@ impl StageModel {
             finger: None,
             fresh: false,
             lifts: None,
+            keys: Vec::new(),
+            hover: None,
             small: false,
+            wide: false,
             sound,
         }
     }
@@ -369,8 +384,21 @@ impl StageModel {
         self.small
     }
 
+    /// The game has a wide screen, and gets the keys and the mouse.
+    pub fn is_wide(&self) -> bool {
+        self.wide
+    }
+
+    pub fn set_wide(&mut self, wide: bool) {
+        self.wide = wide;
+    }
+
     pub fn size(&self) -> (u32, u32) {
-        if self.small { SMALL_PHONE } else { PHONE }
+        if self.small && !self.wide {
+            SMALL_PHONE
+        } else {
+            screen(self.wide)
+        }
     }
 
     /// A newer program than the one on the stage.
@@ -453,6 +481,8 @@ impl StageModel {
         self.finger = None;
         self.fresh = false;
         self.lifts = None;
+        self.keys.clear();
+        self.hover = None;
         self.held = None;
         self.pointing = None;
         self.things.clear();
@@ -594,6 +624,7 @@ impl StageModel {
     pub fn pause(&mut self, cx: &mut Context<Self>) {
         if self.status == Status::Playing {
             self.touch(Phase::Up, None);
+            self.release_keys();
             if let Some(game) = &self.game {
                 game.pause();
             }
@@ -646,6 +677,9 @@ impl StageModel {
         if due == 0 {
             return;
         }
+        if let Some((x, y)) = self.hover.take() {
+            game.touch(Phase::Hover, x, y);
+        }
         if due > 1 {
             game.skip(due - 1);
         }
@@ -657,8 +691,7 @@ impl StageModel {
         }
     }
 
-    /// The finger goes down or moves, `at` pixels of the picture, or goes up. From here the
-    /// director plays, and what came after in the bar is gone.
+    /// The finger goes down or moves, `at` pixels of the picture, or goes up.
     pub fn touch(&mut self, phase: Phase, at: Option<(u32, u32)>) {
         let Some(game) = self
             .game
@@ -685,9 +718,58 @@ impl StageModel {
             game.touch(phase, x, y);
         }
         self.finger = (phase != Phase::Up).then_some((x, y));
+        self.take_over();
+    }
+
+    /// From here the director plays, and what came after in the bar is gone.
+    fn take_over(&mut self) {
         if self.replay.take().is_some() {
             self.length = self.step;
             self.bar.retain(|(at, _)| *at <= self.step);
+        }
+    }
+
+    /// A key of the keyboard goes down or up, by its name in GPUI. False: the game takes no such key.
+    pub fn key(&mut self, key: &str, down: bool) -> bool {
+        let Some(name) = key_name(key) else {
+            return false;
+        };
+        let Some(game) = self
+            .game
+            .as_ref()
+            .filter(|_| self.status == Status::Playing)
+        else {
+            return false;
+        };
+        let is_down = self.keys.iter().position(|other| *other == name);
+        match is_down {
+            None if down => {
+                game.key(&name, true);
+                self.keys.push(name);
+                self.take_over();
+            }
+            Some(index) if !down => {
+                game.key(&name, false);
+                self.keys.remove(index);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// The keys go up where the game does not see it.
+    pub fn release_keys(&mut self) {
+        if let Some(game) = &self.game {
+            for key in self.keys.drain(..) {
+                game.key(&key, false);
+            }
+        }
+    }
+
+    /// The mouse is over the picture with no button down. A replay has its own mouse.
+    pub fn hover(&mut self, at: (u32, u32)) {
+        if self.status == Status::Playing && self.replay.is_none() {
+            self.hover = Some(at);
         }
     }
 
@@ -729,6 +811,30 @@ impl StageModel {
         self.start(program, Some((take, step)), cx);
         self.pointing = pointing;
     }
+}
+
+/// The name that Bevy has for a key. The game gets the keys that rule code-13 names, and never N:
+/// that one stops the game.
+fn key_name(key: &str) -> Option<String> {
+    let name = match key {
+        "left" => "ArrowLeft",
+        "right" => "ArrowRight",
+        "up" => "ArrowUp",
+        "down" => "ArrowDown",
+        "space" => "Space",
+        "enter" => "Enter",
+        "escape" => "Escape",
+        "n" => return None,
+        _ => {
+            let mut signs = key.chars();
+            return match (signs.next()?, signs.next()) {
+                (letter @ 'a'..='z', None) => Some(format!("Key{}", letter.to_ascii_uppercase())),
+                (digit @ '0'..='9', None) => Some(format!("Digit{digit}")),
+                _ => None,
+            };
+        }
+    };
+    Some(name.to_owned())
 }
 
 /// A pixel, for the boxes of the things: they can start outside the picture.

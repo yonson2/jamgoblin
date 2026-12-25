@@ -4,8 +4,8 @@
 let it: the game's folder is read-only, and its only `jg` tool is `record_review`. macOS only. It uses the
 login of the user for one session for each change. The results go to `<work>/reviews/`.
 
-<work> holds `game/` (the template in its own git, on `main`), `cargo/`, and `rustup`, a link to a
-toolchain. Each change is a patch in `changes/`, with its task in `tasks/`.
+<work> holds `game/` (the template of commit df89374 in its own git, on `main`), `cargo/`,
+and `rustup`, a link to a toolchain. Each change is a patch in `changes/`, with its task in `tasks/`.
 """
 
 import json
@@ -96,7 +96,7 @@ def review(name):
     command = [
         "/usr/bin/sandbox-exec", "-p", sandbox(temp),
         "claude", "-p", "--output-format", "stream-json", "--verbose",
-        "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
+        "--effort", "high", "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
         "--no-session-persistence", "--mcp-config", str(temp / "mcp.json"),
         "--permission-mode", "bypassPermissions", "--tools", "Read,Glob,Grep,Bash",
         "--append-system-prompt-file", str(instructions),

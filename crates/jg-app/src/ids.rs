@@ -68,6 +68,7 @@ pub const TO_SETTINGS: &str = "to-settings";
 pub const IDEA: &str = "idea";
 pub const TELL_THE_IDEA: &str = "tell-the-idea";
 pub const START_AGAIN: &str = "start-again";
+pub const SHAPE: &str = "game-shape";
 pub const CARD: &str = "game-card";
 pub const LINE: &str = "card-line";
 pub const LINE_DONE: &str = "card-line-done";

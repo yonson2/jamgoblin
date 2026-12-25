@@ -10,9 +10,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Corners, Div, Entity, FocusHandle,
     FontWeight, Image, ImageFormat, ImageSource, Img, InteractiveElement as _, IntoElement,
-    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _,
-    Pixels, Point, Render, RenderImage, Rgba, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, TestSupportExt as _, Window, canvas, div, px, relative, rgb,
+    KeyDownEvent, KeyUpEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement as _, Pixels, Point, Render, RenderImage, Rgba, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas, div,
+    px, relative, rgb,
 };
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
@@ -30,7 +31,7 @@ use crate::views::Screen;
 use crate::views::first_minutes;
 use crate::views::kit::motion::{enter, fade};
 use crate::views::kit::{
-    Ink, InkButton, Pose, Voice, card, crew, crew_at_work, framed, game_look, tag, title,
+    Fit, Ink, InkButton, Pose, Voice, card, crew, crew_at_work, fit, framed, game_look, tag, title,
 };
 use crate::views::point::{self, PointView};
 use crate::words;
@@ -44,6 +45,11 @@ const EDGE: f32 = 3.;
 /// The corners of the picture, as a part of its width, and in points before the first layout.
 const ROUND: f32 = 0.15;
 const RADIUS: f32 = 34.;
+/// The corners of a wide screen.
+const WIDE_RADIUS: f32 = 12.;
+/// The cards on top of a wide screen: their width, and the room to its edge.
+const ON_SCREEN: f32 = 300.;
+const MARGIN: f32 = 14.;
 const SIDE: f32 = 214.;
 const GOBLIN: f32 = 150.;
 /// A goblin beside its thing, in the picture.
@@ -66,6 +72,10 @@ pub struct StageView {
     screen: Rc<Cell<Bounds<Pixels>>>,
     bar: Rc<Cell<Bounds<Pixels>>>,
     bar_focus: FocusHandle,
+    /// The keys go to the game while its screen has the focus.
+    keys: FocusHandle,
+    /// The director pressed a button that starts the game, so it gets the keys.
+    takes_keys: bool,
     beat: Task<()>,
 }
 
@@ -84,6 +94,17 @@ impl StageView {
         .detach();
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&state, |view, _, cx| view.on_state(cx)).detach();
+        let keys = cx.focus_handle();
+        let release = |view: &Self, cx: &mut Context<Self>| {
+            view.model.update(cx, |model, _| model.release_keys());
+        };
+        cx.on_focus_out(&keys, window, move |view, _, _, cx| {
+            release(view, cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe_window_activation(window, move |view, _, cx| release(view, cx))
+            .detach();
         let mut view = Self {
             state,
             model,
@@ -96,6 +117,8 @@ impl StageView {
             screen: Rc::default(),
             bar: Rc::default(),
             bar_focus: cx.focus_handle().tab_stop(true),
+            keys,
+            takes_keys: false,
             beat: Task::ready(()),
         };
         view.on_state(cx);
@@ -107,7 +130,10 @@ impl StageView {
         let state = self.state.read(cx);
         let lost = state.connection == Connection::Reconnecting;
         let build = play_build(state, self.model.read(cx).wanted(), cx);
+        let project = state.project.as_ref();
+        let wide = project.is_some_and(|project| project.read(cx).is_wide());
         self.model.update(cx, |model, cx| {
+            model.set_wide(wide);
             // The build ended with its service.
             if lost && *model.status() == Status::Building {
                 model.close(cx);
@@ -165,6 +191,7 @@ impl StageView {
 
     /// With no program, the service builds it first.
     fn start(&mut self, version: Option<u32>, way: Option<String>, cx: &mut Context<Self>) {
+        self.takes_keys = true;
         if version.is_none() {
             self.state.update(cx, |state, cx| state.played(cx));
         }
@@ -253,6 +280,15 @@ impl StageView {
         if event.pressed_button != Some(MouseButton::Left) {
             // The button went up outside the window.
             self.on_release(cx);
+            let screen = self.screen.get();
+            if screen.contains(&event.position) {
+                let at = on_picture(screen, event.position, self.model.read(cx).size());
+                self.model.update(cx, |model, _| {
+                    if model.is_wide() {
+                        model.hover(at);
+                    }
+                });
+            }
         } else if self.drags_bar {
             self.drag_bar(event.position, cx);
         } else {
@@ -297,6 +333,18 @@ impl StageView {
         });
     }
 
+    /// A key for the game, while it plays.
+    fn on_game_key(&self, keys: &Keystroke, down: bool, cx: &mut Context<Self>) {
+        let held = keys.modifiers;
+        let for_app = held.platform || held.control || held.alt;
+        let taken = self.model.update(cx, |model, _| {
+            !(down && for_app) && model.key(&keys.key, down)
+        });
+        if taken {
+            cx.stop_propagation();
+        }
+    }
+
     /// `first` is the place of a game that has no version yet, so there is nothing to play.
     fn phone(
         &self,
@@ -307,8 +355,9 @@ impl StageView {
     ) -> Div {
         let model = self.model.read(cx);
         let (width, height) = model.size();
+        let wide = model.is_wide();
         let shown = f32::from(self.screen.get().size.width);
-        let radius = corner(shown);
+        let radius = corner(shown, wide);
         let corners = Corners::all(px(radius));
         let status = model.status();
         let live = model.is_live();
@@ -321,7 +370,13 @@ impl StageView {
             .aria_label(name)
             .relative()
             .h_full()
-            .aspect_ratio(ratio(width, height))
+            .map(|screen| {
+                if wide {
+                    screen.w_full()
+                } else {
+                    screen.aspect_ratio(ratio(width, height))
+                }
+            })
             .rounded(px(radius))
             .bg(INK)
             .child(measure(&self.screen))
@@ -337,6 +392,13 @@ impl StageView {
             .when(live, |screen| {
                 screen
                     .cursor_pointer()
+                    .track_focus(&self.keys)
+                    .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
+                        view.on_game_key(&event.keystroke, true, cx);
+                    }))
+                    .on_key_up(cx.listener(|view, event: &KeyUpEvent, _, cx| {
+                        view.on_game_key(&event.keystroke, false, cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, event, _, cx| view.on_press(event, cx)),
@@ -357,8 +419,10 @@ impl StageView {
                         .rounded(px(radius))
                         .bg(Rgba { a: 0.35, ..INK })
                         .flex()
+                        .flex_col()
                         .items_center()
                         .justify_center()
+                        .gap(px(14.))
                         .when(*status == Status::Off, |veil| {
                             veil.child(
                                 InkButton::new(ids::STAGE_START, words::PLAY)
@@ -367,6 +431,10 @@ impl StageView {
                                     .jam()
                                     .on_click(cx.listener(|view, _, _, cx| view.play(None, cx))),
                             )
+                            .when(wide, |veil| {
+                                let hint = div().text_color(CREAM).font_weight(FontWeight::BOLD);
+                                veil.child(hint.child(words::KEYS_GO_THERE))
+                            })
                         }),
                 )
             });
@@ -515,6 +583,68 @@ impl StageView {
             })
     }
 
+    /// What stands on top of a wide screen: the names of the things and the note, at the side where
+    /// the director does not point.
+    fn on_screen(&self, look: &Look, cx: &Context<Self>) -> Option<AnyElement> {
+        let model = self.model.read(cx);
+        let pointing = model.pointing()?;
+        let place = div().absolute().w(px(ON_SCREEN)).occlude();
+        let (width, height) = model.size();
+        Some(match pointing.at {
+            None => {
+                let names = point::names(&self.model, look, cx).max_w_full();
+                let names = card(look).p(px(16.)).child(names);
+                let place = place.left(px(MARGIN)).bottom(px(MARGIN));
+                place.child(enter("names", 0, names)).into_any_element()
+            }
+            Some((x, y)) => {
+                let (left, top) = (x > width / 2, y > height / 2);
+                let place = place
+                    .when(left, |place| place.left(px(MARGIN)))
+                    .when(!left, |place| place.right(px(MARGIN)))
+                    .when(top, |place| place.top(px(MARGIN)))
+                    .when(!top, |place| place.bottom(px(MARGIN)));
+                let id = SharedString::from(format!("point-{left}-{top}"));
+                let note = div().child(self.point.clone());
+                place.child(enter(id, 0, note)).into_any_element()
+            }
+        })
+    }
+
+    /// A wide screen fills the stage. What stands beside a phone stands on top of it here, and only
+    /// while the game stands still.
+    fn wide(
+        &self,
+        name: String,
+        goblin: Option<Div>,
+        beside: Option<(String, Img)>,
+        has_keys: bool,
+        look: &Look,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let model = self.model.read(cx);
+        let plays = *model.status() == Status::Playing;
+        let size = model.size();
+        let on_screen = self.on_screen(look, cx);
+        let beside = beside.filter(|_| !plays && model.pointing().is_none());
+        let phone = self.phone(name, None, goblin, cx);
+        let body = phone.child(
+            on_top()
+                .children(beside.map(|(words, goblin)| {
+                    let id = SharedString::from(words.clone());
+                    fade(id, 0, at_edge(words, goblin, look).left(px(8.)))
+                }))
+                .children(on_screen)
+                .when(plays && !has_keys, |screen| {
+                    let hint = tag(words::CLICK_FOR_KEYS, Voice::Before, None, look);
+                    let hint = enter("click-for-keys", 0, div().child(hint));
+                    let line = div().absolute().w_full().bottom(px(MARGIN));
+                    screen.child(line.flex().justify_center().child(hint))
+                }),
+        );
+        div().size_full().child(wide_body(body, size))
+    }
+
     /// The bar under the phone.
     fn transport(&self, newer: bool, look: &Look, cx: &mut Context<Self>) -> Div {
         let model = self.model.read(cx);
@@ -550,6 +680,7 @@ impl StageView {
                         view.play(None, cx);
                         return;
                     }
+                    view.takes_keys = true;
                     view.model.update(cx, |model, cx| {
                         if *model.status() == Status::Playing {
                             model.pause(cx);
@@ -559,6 +690,17 @@ impl StageView {
                     });
                 })),
             )
+            .when(model.is_wide() && !points, |bar| {
+                bar.child(
+                    InkButton::new(ids::STAGE_AGAIN, words::FROM_THE_START)
+                        .round(Ink::Loop)
+                        .disabled(model.program().is_none())
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.takes_keys = true;
+                            view.model.update(cx, StageModel::from_the_start);
+                        })),
+                )
+            })
             .child(time(step))
             .child(self.track(step, length, look, cx))
             .child(time(length).text_color(look.soft))
@@ -581,6 +723,7 @@ impl StageView {
                 InkButton::new(ids::STOP_AND_POINT, words::PLAY_ON)
                     .icon(Ink::Play)
                     .on_click(cx.listener(|view, _, _, cx| {
+                        view.takes_keys = true;
                         view.model.update(cx, StageModel::play);
                     }))
             } else {
@@ -650,7 +793,7 @@ impl StageView {
             Status::Stopped(problem, log) => self.stopped(*problem, log, look, cx),
             _ => return None,
         };
-        let place = div().absolute().size_full();
+        let place = div().absolute().inset_0();
         let place = place.flex().items_center().justify_center();
         let id = match self.model.read(cx).status() {
             Status::Stopped(problem, _) => SharedString::from(format!("{problem:?}")),
@@ -802,8 +945,19 @@ pub fn notice(
 }
 
 /// The corners of a picture, for its width on the screen. That is 0 before the first layout.
-pub fn corner(width: f32) -> f32 {
-    if width > 0. { width * ROUND } else { RADIUS }
+pub fn corner(width: f32, wide: bool) -> f32 {
+    if wide {
+        WIDE_RADIUS
+    } else if width > 0. {
+        width * ROUND
+    } else {
+        RADIUS
+    }
+}
+
+/// A wide `body`, as large as its place lets it be.
+pub fn wide_body(body: Div, (width, height): (u32, u32)) -> Fit {
+    fit(ratio(width, height), BODY + EDGE, body.size_full())
 }
 
 /// The phone around a picture. The picture has the corners of `radius`.
@@ -863,7 +1017,6 @@ fn at_work(project: &ProjectModel) -> Option<Work> {
 fn at_edge(words: String, goblin: Img, look: &Look) -> Div {
     div()
         .absolute()
-        .left(px(-44.))
         .bottom(px(30.))
         .flex()
         .flex_col()
@@ -942,6 +1095,35 @@ fn beat(moves: bool, cx: &Context<StageView>) -> Task<()> {
     })
 }
 
+/// A phone in the middle of the stage, with the words of the game on its left side and who works or
+/// asks on its right side.
+fn upright(
+    side: impl IntoElement,
+    phone: impl IntoElement,
+    beside: Option<(String, Img)>,
+    point: Option<Entity<PointView>>,
+    look: &Look,
+) -> Div {
+    let right = div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .children(beside.map(|(words, goblin)| {
+            let id = SharedString::from(words.clone());
+            fade(id, 0, at_edge(words, goblin, look).left(px(-44.)))
+        }))
+        .children(point.map(|point| enter("point", 0, div().child(point))));
+    div()
+        .size_full()
+        .flex()
+        .gap(px(20.))
+        .child(side)
+        .child(phone)
+        .child(right)
+}
+
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let plays = *self.model.read(cx).status() == Status::Playing;
@@ -950,6 +1132,11 @@ impl Render for StageView {
             window.request_animation_frame();
         }
         self.drop_old_picture(window, cx);
+        if self.model.read(cx).is_live() && std::mem::take(&mut self.takes_keys) {
+            window.focus(&self.keys, cx);
+        }
+        let has_keys = self.keys.is_focused(window);
+        let wide = self.model.read(cx).is_wide();
 
         let look = Look::of(cx);
         let state = self.state.read(cx);
@@ -975,6 +1162,13 @@ impl Render for StageView {
             let row = first_minutes::coming(project, ms, &look);
             let project = self.state.read(cx).project.clone();
             let phone = self.phone(name, Some(place), None, cx);
+            let phone = if wide {
+                let size = self.model.read(cx).size();
+                let place = div().flex_none().w(relative(0.4)).h_full();
+                place.child(wide_body(phone, size))
+            } else {
+                phone
+            };
             let work = work.map(|work| (work.who, work.line));
             let around = project.map(|project| {
                 let project = project.read(cx);
@@ -1000,6 +1194,19 @@ impl Render for StageView {
             None => work.map(|work| (work.line, crew_at_work(work.who, GOBLIN, true, ms))),
         };
         let beside = beside.filter(|_| message.is_none() && in_game.is_none() && !points);
+        let middle = div().relative().flex_1().min_h_0();
+        let middle = if wide {
+            middle.child(self.wide(name, in_game, beside, has_keys, &look, cx))
+        } else {
+            let side = if message.is_none() {
+                self.side(&look, cx)
+            } else {
+                div().flex_1()
+            };
+            let phone = self.phone(name, None, in_game, cx);
+            let point = points.then(|| self.point.clone());
+            middle.child(upright(side, phone, beside, point, &look))
+        };
         div()
             .size_full()
             .flex()
@@ -1014,36 +1221,7 @@ impl Render for StageView {
                 MouseButton::Left,
                 cx.listener(|view, _, _, cx| view.on_release(cx)),
             )
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .gap(px(20.))
-                    .child(if message.is_none() {
-                        self.side(&look, cx)
-                    } else {
-                        div().flex_1()
-                    })
-                    .child(self.phone(name, None, in_game, cx))
-                    .child(
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .items_center()
-                            .children(beside.map(|(words, goblin)| {
-                                let id = SharedString::from(words.clone());
-                                fade(id, 0, at_edge(words, goblin, &look))
-                            }))
-                            .when(points, |side| {
-                                side.child(enter("point", 0, div().child(self.point.clone())))
-                            }),
-                    )
-                    .children(message),
-            )
+            .child(middle.children(message))
             .child(self.transport(newer, &look, cx))
     }
 }

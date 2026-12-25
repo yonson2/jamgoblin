@@ -6,19 +6,85 @@
 //! so each event reaches exactly one fixed step, the first one after it arrives, and a
 //! press, its moves and its release in one frame stay apart. Gameplay reads the gestures
 //! later in the same step. Positions are window coordinates in logical pixels, y down.
+//!
+//! [`Keys`] holds the keyboard, and [`Mouse`] the place of the mouse, in the same steps.
 
 use bevy::{
-    input::{ButtonState, touch::TouchPhase},
+    input::{ButtonState, keyboard::KeyboardInput, touch::TouchPhase},
+    platform::collections::HashSet,
     prelude::*,
-    window::WindowEvent,
+    window::{WindowEvent, WindowFocused},
 };
 
 use crate::{AppSystems, canvas::ScreenCamera, theme::interaction::InteractionPalette};
 
 pub(super) fn plugin(app: &mut App) {
     app.add_message::<Gesture>();
-    app.init_resource::<InputLayer>();
+    app.init_resource::<InputLayer>()
+        .init_resource::<Keys>()
+        .init_resource::<Mouse>();
     app.add_systems(FixedUpdate, record_input.in_set(AppSystems::RecordInput));
+}
+
+/// The keys of the keyboard. A key counts from the fixed step after it goes down.
+#[derive(Resource, Default)]
+pub struct Keys {
+    down: HashSet<KeyCode>,
+    /// The keys that went down in this step.
+    fresh: HashSet<KeyCode>,
+}
+
+impl Keys {
+    pub fn is_down(&self, key: KeyCode) -> bool {
+        self.down.contains(&key)
+    }
+
+    /// True in one fixed step for each press.
+    pub fn just_pressed(&self, key: KeyCode) -> bool {
+        self.fresh.contains(&key)
+    }
+
+    /// Where the arrows or W, A, S and D point, y up. Its length is 1, or 0 with no key.
+    pub fn arrows(&self) -> Vec2 {
+        let along = |plus: [KeyCode; 2], minus: [KeyCode; 2]| {
+            let any = |keys: [KeyCode; 2]| f32::from(keys.iter().any(|key| self.is_down(*key)));
+            any(plus) - any(minus)
+        };
+        let x = along(
+            [KeyCode::ArrowRight, KeyCode::KeyD],
+            [KeyCode::ArrowLeft, KeyCode::KeyA],
+        );
+        let y = along(
+            [KeyCode::ArrowUp, KeyCode::KeyW],
+            [KeyCode::ArrowDown, KeyCode::KeyS],
+        );
+        Vec2::new(x, y).normalize_or_zero()
+    }
+
+    fn step(&mut self, event: &WindowEvent) {
+        match event {
+            WindowEvent::KeyboardInput(KeyboardInput {
+                key_code, state, ..
+            }) => {
+                if *state == ButtonState::Released {
+                    self.down.remove(key_code);
+                } else if self.down.insert(*key_code) {
+                    self.fresh.insert(*key_code);
+                }
+            }
+            // The keys go up where the game does not see it.
+            WindowEvent::WindowFocused(WindowFocused { focused: false, .. }) => self.down.clear(),
+            _ => {}
+        }
+    }
+}
+
+/// The last place of the mouse or of the finger, to aim at. `None` before the first one.
+#[derive(Resource, Default)]
+pub struct Mouse {
+    // The demo does not aim. A game that reads it takes this line out.
+    #[allow(dead_code)]
+    pub at: Option<Vec2>,
 }
 
 /// What the finger did. Velocities are in logical pixels per second.
@@ -305,6 +371,8 @@ fn release_drag(tuning: &Tuning, finger: &Finger, out: &mut Vec<Gesture>) {
 fn record_input(
     mut events: MessageReader<WindowEvent>,
     mut layer: ResMut<InputLayer>,
+    mut keys: ResMut<Keys>,
+    mut mouse: ResMut<Mouse>,
     time: Res<Time>,
     mut gestures: MessageWriter<Gesture>,
     screen: Query<&Camera, With<ScreenCamera>>,
@@ -322,10 +390,17 @@ fn record_input(
             .iter()
             .any(|(node, at)| node.contains_point(*at, p * scale))
     };
-    let steps: Vec<Step> = events
-        .read()
-        .filter_map(|e| layer.pointer.step(e, on_button))
-        .collect();
+    keys.fresh.clear();
+    let mut steps = Vec::new();
+    for event in events.read() {
+        keys.step(event);
+        match event {
+            WindowEvent::CursorMoved(e) => mouse.at = Some(e.position),
+            WindowEvent::TouchInput(e) => mouse.at = Some(e.position),
+            _ => {}
+        }
+        steps.extend(layer.pointer.step(event, on_button));
+    }
     let (now, dt) = (time.elapsed_secs_f64(), time.delta_secs_f64());
     let mut out = Vec::new();
     for (k, &step) in steps.iter().enumerate() {
@@ -341,7 +416,7 @@ mod tests {
     use std::time::Duration;
 
     use bevy::{
-        input::{mouse::MouseButtonInput, touch::TouchInput},
+        input::{keyboard::Key, mouse::MouseButtonInput, touch::TouchInput},
         time::TimeUpdateStrategy,
         window::CursorMoved,
     };
@@ -580,6 +655,40 @@ mod tests {
                 Step::Release(Vec2::new(1., 4.)),
             ]
         );
+    }
+
+    #[test]
+    fn a_key_is_fresh_one_time_and_the_arrows_have_one_length() {
+        let key = |key_code, state, repeat| {
+            WindowEvent::KeyboardInput(KeyboardInput {
+                key_code,
+                logical_key: Key::Dead(None),
+                state,
+                text: None,
+                repeat,
+                window: Entity::PLACEHOLDER,
+            })
+        };
+        let mut keys = Keys::default();
+        keys.step(&key(KeyCode::ArrowRight, ButtonState::Pressed, false));
+        assert!(keys.just_pressed(KeyCode::ArrowRight));
+        assert_eq!(keys.arrows(), Vec2::X);
+        keys.fresh.clear();
+        keys.step(&key(KeyCode::ArrowRight, ButtonState::Pressed, true));
+        keys.step(&key(KeyCode::KeyW, ButtonState::Pressed, false));
+        assert!(!keys.just_pressed(KeyCode::ArrowRight));
+        assert!((keys.arrows().length() - 1.).abs() < 1e-6);
+        keys.step(&key(KeyCode::KeyA, ButtonState::Pressed, false));
+        assert_eq!(
+            keys.arrows(),
+            Vec2::Y,
+            "left and right together are nothing"
+        );
+        keys.step(&WindowEvent::WindowFocused(WindowFocused {
+            window: Entity::PLACEHOLDER,
+            focused: false,
+        }));
+        assert_eq!(keys.arrows(), Vec2::ZERO);
     }
 
     /// Each gesture with the number of the fixed step that got it.

@@ -11,7 +11,7 @@ use jg_domain::asset::{
 };
 use jg_domain::card::{GAME_CARD, GameCard, write_card};
 use jg_domain::common::{DateTime, RelPath};
-use jg_domain::project::{Engine, ProjectConfig, Target};
+use jg_domain::project::{Engine, ProjectConfig, Shape, Target};
 use jg_engine_bevy::{BEVY_VERSION, app_id, scaffold};
 use time::OffsetDateTime;
 
@@ -64,6 +64,7 @@ fn config(title: &str, targets: Vec<Target>, now: DateTime) -> ProjectConfig {
         process_pack_version: PACK_VERSION.to_owned(),
         engine: Engine::Bevy,
         engine_version: BEVY_VERSION.to_owned(),
+        shape: Shape::of(&targets),
         targets,
         title: title.to_owned(),
         created: now.date(),
@@ -73,9 +74,10 @@ fn config(title: &str, targets: Vec<Target>, now: DateTime) -> ProjectConfig {
 
 fn fill(root: &Path, card: &GameCard, targets: Vec<Target>, draft: Option<&Path>) -> Result<()> {
     let title = &card.name;
-    scaffold(root, title, &app_id(title))?;
     let now = OffsetDateTime::now_utc();
-    jg_store::write_config(root, &config(title, targets, now))?;
+    let config = config(title, targets, now);
+    scaffold(root, title, &app_id(title), config.shape == Shape::Wide)?;
+    jg_store::write_config(root, &config)?;
     jg_store::write_file(root, &RelPath::new(GAME_CARD), &write_card(card))?;
     if let Some(talk) = draft.map(|draft| draft.join(CHAT))
         && talk.is_dir()

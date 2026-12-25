@@ -130,6 +130,47 @@ async fn a_take_plays_the_same_run_again() {
 }
 
 #[tokio::test]
+async fn a_take_with_keys_plays_the_same_run_again() {
+    if !can_play().await {
+        return;
+    }
+    let mut first = Player::new(launch(""));
+    first.step().await;
+    first.game.key("Space", true);
+    first.step().await;
+    // It went down before the run, so it does not count in the take.
+    first.game.key("Space", false);
+    first.game.touch(Phase::Hover, 9, 9);
+    first.step().await;
+    first.game.key("ArrowRight", true);
+    for _ in 0..8 {
+        first.step().await;
+    }
+    first.game.key("ArrowRight", false);
+    first.game.key("ArrowLeft", true);
+    let mut last = first.step().await;
+    for _ in 0..4 {
+        last = first.step().await;
+    }
+    let take = first.game.take().unwrap();
+    assert_eq!(
+        (take.steps, take.touches.len(), take.keys.len()),
+        (15, 1, 3)
+    );
+
+    let mut again = Player::new(launch(""));
+    again.game.replay(take.clone());
+    again.game.skip(5);
+    // The mouse over the picture does not end the replay.
+    again.game.touch(Phase::Hover, 1, 1);
+    again.game.skip(take.steps - 6);
+    let picture = again.step().await;
+    assert_eq!((picture.pixels, picture.things), (last.pixels, last.things));
+    assert_eq!(again.state().await, first.state().await);
+    assert_eq!(again.game.take(), Some(take));
+}
+
+#[tokio::test]
 async fn the_next_run_has_the_next_seed() {
     if !can_play().await {
         return;

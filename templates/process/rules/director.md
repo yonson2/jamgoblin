@@ -16,5 +16,5 @@ The director owns the game. You make it with them.
   then say what is new.
 - **director-6. The director chooses the places.** The brief names where people play the game: `ios` and
   `android` are phones, `macos`, `windows` and `linux` are computers, and `web` is a browser. Make the
-  game good in each of them. Never add or drop one. A finger plays on a phone, and the mouse does the
-  same on a computer.
+  game good in each of them. Never add or drop one. In an upright game a
+  finger plays on a phone, and the mouse does the same on a computer. A wide game has keys and the mouse.

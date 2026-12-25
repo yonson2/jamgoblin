@@ -32,6 +32,7 @@ use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{ProjectId, RelPath};
 use jg_protocol::jg_domain::event::EventLine;
 use jg_protocol::jg_domain::note::{Note, NoteId, Point, picture_path, take_path};
+use jg_protocol::jg_domain::project::Shape;
 use jg_protocol::jg_domain::snapshot::{LogRef, RunState};
 use jg_protocol::jg_domain::task::Department;
 use jg_protocol::toolchain::{Part, PartState, PartStatus, ToolchainStatus};
@@ -578,7 +579,11 @@ fn with_thing(mut project: ProjectModel, thing: &str) -> ProjectModel {
 }
 
 fn game() -> Option<PlayBuild> {
-    std::env::var_os("JG_GAME").map(|program| PlayBuild::Ready {
+    program("JG_GAME")
+}
+
+fn program(variable: &str) -> Option<PlayBuild> {
+    std::env::var_os(variable).map(|program| PlayBuild::Ready {
         program: program.into(),
         denied: Vec::new(),
         version: None,
@@ -849,10 +854,85 @@ fn main() {
         );
     }
     the_rest();
+    wide_games();
     films();
     if game().is_some() {
         with_a_game();
     }
+}
+
+/// A game for computers only.
+fn wide(name: &str) -> (ProjectModel, PathBuf) {
+    let (mut project, root) = project(name);
+    if let Ok(config) = &mut project.snapshot.config.parsed {
+        config.shape = Shape::Wide;
+    }
+    (project, root)
+}
+
+/// The screens of a wide game. With `JG_WIDE_GAME=<program>`, it plays there.
+fn wide_games() {
+    let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
+    let (large, small) = ((1280., 800.), (1000., 640.));
+    let build = || program("JG_WIDE_GAME");
+    for (size, mode, name) in [(large, day, "large"), (small, night, "small")] {
+        draw(&format!("wide-first-{name}"), mode, size, &[], |cx| {
+            let (game, root) = wide("studio-busy");
+            app(Some((common::with_card(game), root)), Screen::Play, cx)
+        });
+        draw(&format!("wide-play-{name}"), mode, size, &[], |cx| {
+            app(Some(wide("studio-busy")), Screen::Play, cx)
+        });
+        if build().is_none() {
+            continue;
+        }
+        let start = ["stage-start"];
+        let stage = ["stage-start", "stage"];
+        let stop = [stage.as_slice(), &["stop-and-point"]].concat();
+        let point = [stop.as_slice(), &["thing-0"]].concat();
+        for (what, clicks) in [
+            ("title", start.as_slice()),
+            ("game", &stage),
+            ("stop", &stop),
+            ("point", &point),
+        ] {
+            draw(&format!("wide-{what}-{name}"), mode, size, clicks, |cx| {
+                let (mut game, root) = wide("studio-busy");
+                game.play_build = build();
+                app(Some((game, root)), Screen::Play, cx)
+            });
+        }
+        let paused = [stage.as_slice(), &["stage-play"]].concat();
+        draw(&format!("wide-paused-{name}"), mode, size, &paused, |cx| {
+            let (mut game, root) = wide("studio-busy");
+            game.play_build = build();
+            app(Some((game, root)), Screen::Play, cx)
+        });
+        let compare = ["away-see-5"];
+        draw(
+            &format!("wide-compare-{name}"),
+            mode,
+            size,
+            &compare,
+            |cx| compared(wide("studio-busy").0, &runs(), build, cx),
+        );
+    }
+}
+
+/// A run where the hero goes from side to side with the keys.
+fn runs() -> Take {
+    let mut take = Take::new(4, (1920, 1080));
+    for (step, key) in (0..300)
+        .step_by(50)
+        .zip(["ArrowRight", "ArrowLeft"].iter().cycle())
+    {
+        take.steps = step;
+        take.key(key, true);
+        take.steps = step + 40;
+        take.key(key, false);
+    }
+    take.steps = 300;
+    take
 }
 
 /// A run where the finger goes from side to side.
@@ -873,6 +953,34 @@ fn waves() -> Take {
     take
 }
 
+/// A project with two versions to compare: the take of a note plays in both.
+fn compared(
+    project: ProjectModel,
+    take: &Take,
+    game: impl Fn() -> Option<PlayBuild>,
+    cx: &mut Context<RootView>,
+) -> RootView {
+    let (project, root) = with_note(project);
+    let mut project = common::with_versions(with_thing(project, "Player"));
+    for task in &mut project.snapshot.tasks {
+        if let Ok(task) = &mut task.parsed {
+            task.note = Some("n-1".parse().unwrap());
+        }
+    }
+    let file = root.join(take_path(&"n-1".parse().unwrap()).as_str());
+    std::fs::write(file, serde_json::to_vec(take).unwrap()).unwrap();
+    for number in [3, 5] {
+        let mut build = game();
+        if let Some(PlayBuild::Ready { version, .. }) = &mut build {
+            *version = Some(number);
+        }
+        project
+            .old_builds
+            .extend(build.map(|build| (number, build)));
+    }
+    app(Some((project, root)), Screen::Play, cx)
+}
+
 /// The pictures with the game of `JG_GAME`.
 fn with_a_game() {
     let (day, night) = (ThemeMode::Light, ThemeMode::Dark);
@@ -882,28 +990,7 @@ fn with_a_game() {
         (night, small, "game-compare-night"),
     ] {
         draw(name, mode, size, &["away-see-5"], |cx| {
-            let (project, root) = with_note(project("studio-busy").0);
-            let mut project = common::with_versions(with_thing(project, "Player"));
-            for task in &mut project.snapshot.tasks {
-                if let Ok(task) = &mut task.parsed {
-                    task.note = Some("n-1".parse().unwrap());
-                }
-            }
-            std::fs::write(
-                root.join(take_path(&"n-1".parse().unwrap()).as_str()),
-                serde_json::to_vec(&waves()).unwrap(),
-            )
-            .unwrap();
-            for number in [3, 5] {
-                let mut build = game();
-                if let Some(PlayBuild::Ready { version, .. }) = &mut build {
-                    *version = Some(number);
-                }
-                project
-                    .old_builds
-                    .extend(build.map(|build| (number, build)));
-            }
-            app(Some((project, root)), Screen::Play, cx)
+            compared(project("studio-busy").0, &waves(), game, cx)
         });
     }
     let stops = ["stage-start", "stage", "stop-and-point"];

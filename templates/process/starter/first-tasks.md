@@ -25,4 +25,4 @@ what the director will see, in a few words: "The rocket flies", not "Core loop".
 - **Department:** art. **Depends on:** the task before it.
 - **Goal:** the game has the look on the line "It feels": the colours, the main character and the place. The
   title screen shows the name, and Play starts the game.
-- **Check:** screenshots of the `title` and `gameplay` scenes at phone size.
+- **Check:** screenshots of the `title` and `gameplay` scenes.

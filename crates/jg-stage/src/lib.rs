@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc;
 
 pub use picture::{Picture, Thing};
-pub use take::{Phase, Take, Touch};
+pub use take::{Phase, Press, Take, Touch};
 
 /// What the stage starts.
 #[derive(Clone, Debug, Default)]
@@ -57,6 +57,7 @@ enum Command {
     Step,
     Skip(u32),
     Touch(Phase, u32, u32),
+    Key(String, bool),
     Replay(Take),
     Sound(bool),
     Pause,
@@ -102,9 +103,14 @@ impl Game {
     }
 
     /// The finger, in pixels of the picture. It counts in the next step. It ends a replay: from
-    /// here the director plays.
+    /// here the director plays. [`Phase::Hover`] does nothing during a replay.
     pub fn touch(&self, phase: Phase, x: u32, y: u32) {
         self.send(Command::Touch(phase, x, y));
+    }
+
+    /// A key goes down or up, by its name in the `KeyCode` of Bevy. As a touch, it ends a replay.
+    pub fn key(&self, key: &str, down: bool) {
+        self.send(Command::Key(key.to_owned(), down));
     }
 
     /// Goes to the start of a run. The next steps get the touches of the take. The game must have

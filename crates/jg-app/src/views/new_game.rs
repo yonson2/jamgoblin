@@ -8,7 +8,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px, relative,
 };
 use jg_protocol::jg_domain::card::{CardLine, GameCard};
-use jg_protocol::jg_domain::project::Target;
+use jg_protocol::jg_domain::project::{Shape, Target};
 
 use crate::ids;
 use crate::models::AppState;
@@ -186,7 +186,25 @@ impl NewGameView {
                     .on_click(cx.listener(move |view, _, _, cx| view.go_to(next.clone(), cx)))
             })
         });
-        div().flex().flex_wrap().gap(px(8.)).children(toggles)
+        let told = (!chosen.is_empty()).then(|| match Shape::of(chosen) {
+            Shape::Upright => words::IS_UPRIGHT,
+            Shape::Wide => words::IS_WIDE,
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(9.))
+            .child(div().flex().flex_wrap().gap(px(8.)).children(toggles))
+            .children(told.map(|line| {
+                let told = div()
+                    .id(ids::SHAPE)
+                    .role(Role::Label)
+                    .test_support()
+                    .aria_label(line)
+                    .text_color(look.soft)
+                    .child(line);
+                enter(line, 0, told.when(small, |told| told.text_size(px(14.))))
+            }))
     }
 
     fn go_to(&mut self, targets: Vec<Target>, cx: &mut Context<Self>) {

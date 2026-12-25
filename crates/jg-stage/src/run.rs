@@ -167,8 +167,8 @@ struct Talk<'a> {
     take: &'a Mutex<Option<Take>>,
     /// The number of the run in `take`.
     run: u32,
-    /// The take that plays, and its next touch.
-    replay: Option<(Take, usize)>,
+    /// The take that plays, its next touch and its next key.
+    replay: Option<(Take, usize, usize)>,
     /// How long the next answer can take.
     wait: Duration,
 }
@@ -177,21 +177,26 @@ impl Talk<'_> {
     async fn handle(&mut self, command: Command) -> io::Result<Option<Event>> {
         match command {
             Command::Step => {
-                self.replay_touches().await?;
+                self.replay_inputs().await?;
                 self.write("s\n").await?;
                 let picture = self.answer().await?;
                 return Ok(Some(picture));
             }
             Command::Skip(steps) => self.skip(steps).await?,
+            Command::Touch(Phase::Hover, ..) if self.replay.is_some() => {}
             Command::Touch(phase, x, y) => {
                 self.replay = None;
                 self.touch(phase, x, y).await?;
+            }
+            Command::Key(key, down) => {
+                self.replay = None;
+                self.key(&key, down).await?;
             }
             Command::Replay(take) => {
                 self.write("play\n").await?;
                 self.run = 1;
                 *self.lock() = Some(Take::new(take.seed, take.size));
-                self.replay = Some((take, 0));
+                self.replay = Some((take, 0, 0));
             }
             Command::Sound(on) => {
                 let text = if on { "sound on\n" } else { "sound off\n" };
@@ -220,6 +225,7 @@ impl Talk<'_> {
             Phase::Down => 'd',
             Phase::Move => 'm',
             Phase::Up => 'u',
+            Phase::Hover => 'h',
         };
         if let Some(take) = &mut *self.lock() {
             take.touch(phase, x, y);
@@ -227,33 +233,49 @@ impl Talk<'_> {
         self.write(&format!("{letter} {x} {y}\n")).await
     }
 
-    /// Sends the touches of the replay that come before the next step.
-    async fn replay_touches(&mut self) -> io::Result<()> {
+    async fn key(&mut self, key: &str, down: bool) -> io::Result<()> {
+        if let Some(take) = &mut *self.lock() {
+            take.key(key, down);
+        }
+        let command = if down { "kd" } else { "ku" };
+        self.write(&format!("{command} {key}\n")).await
+    }
+
+    /// Sends the touches and the keys of the replay that come before the next step.
+    async fn replay_inputs(&mut self) -> io::Result<()> {
         let now = self.lock().as_ref().map_or(0, |take| take.steps);
-        while let Some((take, next)) = &mut self.replay {
-            let Some(touch) = take.touches.get(*next).copied() else {
-                self.replay = None;
-                break;
-            };
-            if touch.at > now {
-                break;
+        while let Some((take, touch, key)) = &mut self.replay {
+            let next = take.touches.get(*touch).copied();
+            if let Some(next) = next.filter(|next| next.at <= now) {
+                *touch += 1;
+                self.touch(next.phase, next.x, next.y).await?;
+                continue;
             }
-            *next += 1;
-            self.touch(touch.phase, touch.x, touch.y).await?;
+            let press = take.keys.get(*key).cloned();
+            if let Some(press) = press.as_ref().filter(|press| press.at <= now) {
+                *key += 1;
+                self.key(&press.key, press.down).await?;
+                continue;
+            }
+            if next.is_none() && press.is_none() {
+                self.replay = None;
+            }
+            break;
         }
         Ok(())
     }
 
-    /// Goes from one touch of the replay to the next.
+    /// Goes from one touch or key of the replay to the next.
     async fn skip(&mut self, mut steps: u32) -> io::Result<()> {
         while steps > 0 {
-            self.replay_touches().await?;
+            self.replay_inputs().await?;
             let now = self.lock().as_ref().map_or(0, |take| take.steps);
-            let next = self
-                .replay
-                .as_ref()
-                .and_then(|(take, next)| take.touches.get(*next));
-            let some = next.map_or(steps, |touch| steps.min(touch.at - now));
+            let next = self.replay.as_ref().and_then(|(take, touch, key)| {
+                let touch = take.touches.get(*touch).map(|touch| touch.at);
+                let key = take.keys.get(*key).map(|press| press.at);
+                touch.into_iter().chain(key).min()
+            });
+            let some = next.map_or(steps, |at| steps.min(at - now));
             self.write(&format!("f {some}\n")).await?;
             if let Some(take) = &mut *self.lock() {
                 take.steps += some;

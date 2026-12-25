@@ -25,8 +25,11 @@ use bevy::{ecs::schedule::ScheduleLabel, prelude::*, window::WindowResolution};
 use demo::state_hash;
 use screens::Pause;
 
-/// A phone in portrait, in logical pixels: the desktop window stands in for one.
-const PHONE: UVec2 = UVec2::new(390, 844);
+/// The screen that the game is made for, in logical pixels: the desktop window has this size. It is a
+/// phone in portrait, or a wide screen of a computer.
+const SCREEN: UVec2 = UVec2::new(390, 844);
+/// The game is wider than it is high, and people play it with keys and the mouse.
+const WIDE: bool = SCREEN.x > SCREEN.y;
 
 /// The game app, shared by the desktop binary and the mobile library.
 pub fn app() -> App {
@@ -34,7 +37,7 @@ pub fn app() -> App {
     let plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: strings::strings().game_name.into(),
-            resolution: WindowResolution::new(PHONE.x, PHONE.y),
+            resolution: WindowResolution::new(SCREEN.x, SCREEN.y),
             // In a browser the game draws into the page's canvas (`web/index.html`).
             #[cfg(target_arch = "wasm32")]
             canvas: Some("#game".into()),

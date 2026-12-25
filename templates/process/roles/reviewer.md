@@ -6,7 +6,7 @@ look at it with fresh eyes. You can change nothing: the game's folder is read-on
 1. Read the task and the card of the game. Then read the change: `git diff main...HEAD`, and the code
    around it.
 2. Play it. Make screenshots of the scenes that the change touches, as rule code-3 says, and look at each
-   one. Touch the screen with `GAME_SWIPE`, and wait with `GAME_SHOT_WAIT`, until you see the change at
+   one. Touch the screen with `GAME_SWIPE`, press keys with `GAME_KEYS`, and wait with `GAME_SHOT_WAIT`, until you see the change at
    work. A picture after 20 seconds of play takes 20 real seconds: start several at the same time, with
    different seeds and waits, and stay under 30 seconds.
 3. Call `record_review` one time, at the end. Then stop.

@@ -137,10 +137,29 @@ Before step 1, one change that the owner asked for: the director chooses where p
 - **Six of six faults, and a median of 59 seconds.** No review wrote a file in the game.
 - **One false `must`, so the third condition is not met.** It wants to take out the short safe time after a
   hit. The work log of that change did not explain the safe time, and the role did not say what to do with a
-  sensible choice. Both say it now. Nobody has tested that yet.
+  sensible choice. Both say it now. The second try below tests that.
 - **The slow review** made nine pictures one after the other, and each one takes as long as its play time.
   The role now says to make them at the same time.
 - One `could` was a real side effect that nobody planted: a caught coin also makes the enemies come faster.
+
+**Second try (2026-12-26), with the corrected role and high effort.** The first try had the default effort of
+Claude Code, which is medium. Three reviews ran at the same time, so the times are a little too long.
+
+| Change | First try | Second try | Time |
+|---|---|---|---|
+| Three lives, with the fault | Found | Found, seen in the game | 84 s |
+| Gold coins, with the fault | Found | Found, seen in the game | 104 s |
+| Best score in the run, with the fault | Found | Found, and the wrong letter size too | 81 s |
+| Best score on the title | Found | Found | 50 s |
+| The enemies turn | Found | Found | 73 s |
+| Count the runs | Found | Found | 109 s |
+| Three lives | **One false `must`** | No `must`, two `could` | 120 s |
+| Gold coins | No `must` | No `must`, two `could` | 103 s |
+| Best score in the run | No `must` | No `must`, one `could` | 128 s |
+
+**All three conditions are met: six of six faults, no false `must`, a median of 103 seconds.** Step 2 starts.
+Every goblin now works at high effort, also Pec and the workers (owner, 2026-12-25). The model is the
+default of the director's account.
 
 ## Target files
 
@@ -215,6 +234,18 @@ The design file changes with the step that does the work:
 5. The trial may use the owner's Claude subscription.
 6. The second opinion is first.
 
+7. Wide games with keys for computers: now, before the second opinion.
+
+## Wide games
+
+The places give the game its shape. A computer among them and no phone: **wide**, 1280 by 720, for keys and
+the mouse. All others are **upright**, for one finger or the mouse, also a game for the browser only,
+because people open it on their phones too. `jamgoblin.toml` holds the shape, and a made game keeps it.
+
+- The stage gives the game the letters, the digits, the arrows, Space, Enter and Escape. N stays the key
+  that stops the game to point at a thing. A take holds the keys too.
+- Not yet: Shift, a gamepad, and keys by their place on other keyboards.
+
 ## Unresolved questions
 
-1. Wide games and keys on the stage, for computer games: in M3, or later?
+None.

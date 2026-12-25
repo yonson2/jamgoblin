@@ -154,7 +154,9 @@ fn pec(project: &ProjectModel, state: &Entity<AppState>, look: &Look, cx: &App) 
             SharedString::from(format!("{pose:?}")),
             0,
             div().map(|place| {
-                let pec = crew(pose, 210., false);
+                // A wide screen leaves less room beside it.
+                let height = if project.is_wide() { 180. } else { 210. };
+                let pec = crew(pose, height, false);
                 if project.producer_is_working() {
                     place.child(breathe("pec", pec))
                 } else {

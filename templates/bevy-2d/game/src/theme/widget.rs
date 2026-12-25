@@ -6,8 +6,12 @@ use std::borrow::Cow;
 use bevy::{ecs::system::IntoObserverSystem, prelude::*};
 
 use super::{font, interaction::InteractionPalette, palette::*};
-use crate::platform::InSafeArea;
+use crate::{WIDE, platform::InSafeArea};
 
+/// The height of a button and the gap between the lines of a menu, in canvas pixels. A wide screen is
+/// low, and a mouse needs less room than a finger.
+const BUTTON_HEIGHT: u32 = if WIDE { 54 } else { 72 };
+const GAP: u32 = if WIDE { 10 } else { 20 };
 /// A button's look: a thin edge with a deeper lip below.
 const BUTTON_BORDER: UiRect = UiRect {
     left: Val::Rem(2.),
@@ -30,7 +34,7 @@ pub fn ui_root(name: impl Into<Cow<'static, str>>) -> impl Scene {
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             flex_direction: FlexDirection::Column,
-            row_gap: rem(20),
+            row_gap: {rem(GAP)},
         }
         // Other UI roots still get the picking events.
         Pickable::IGNORE
@@ -165,7 +169,7 @@ where
             Node {
                 width: rem(260),
                 max_width: percent(100),
-                height: rem(72),
+                height: {rem(BUTTON_HEIGHT)},
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 border: {BUTTON_BORDER},

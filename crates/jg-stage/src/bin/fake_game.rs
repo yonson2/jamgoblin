@@ -1,6 +1,6 @@
 //! A game for the tests that speaks the live protocol of the template (`live.rs`). It needs no Rust
-//! toolchain and no GPU. A square falls and follows the finger. The title waits for a touch, and a
-//! run ends after 600 steps.
+//! toolchain and no GPU. A square falls, follows the finger, and moves with the left and right
+//! arrows. The title waits for a touch or a key, and a run ends after 600 steps.
 //!
 //! `FAKE_GAME` makes it bad: `crash`, `hang`, `noise` or `size`. `GAME_CHOICE` gives the square
 //! another name.
@@ -21,8 +21,10 @@ struct Fake {
     run_step: u32,
     x: u32,
     y: u32,
-    /// A touch on the title starts a run with the next step.
+    /// A touch or a key on the title starts a run with the next step.
     starts: bool,
+    left: bool,
+    right: bool,
 }
 
 impl Fake {
@@ -34,11 +36,14 @@ impl Fake {
             let seed = self.seed + u64::from(self.run - 1);
             self.x = u32::try_from(seed * 37 % u64::from(self.width)).unwrap_or_default();
             self.y = 0;
+            (self.left, self.right) = (false, false);
         } else if self.run_step == 0 {
             return;
         }
         self.run_step += 1;
         self.y = (self.y + 3) % self.height;
+        let right = self.x + 2 * u32::from(self.right);
+        self.x = right.saturating_sub(2 * u32::from(self.left));
         if self.run_step > RUN_STEPS {
             self.run_step = 0;
         }
@@ -98,10 +103,15 @@ fn main() {
         let words: Vec<&str> = line.split(' ').collect();
         let number = |at: usize| words.get(at).and_then(|word| word.parse::<u32>().ok());
         match words[0] {
-            "d" if game.run_step == 0 => game.starts = true,
+            "d" | "kd" if game.run_step == 0 => game.starts = true,
             "d" | "m" => (game.x, game.y) = (number(1).unwrap_or(0), number(2).unwrap_or(0)),
             // As in a real game, a touch that no step sees does nothing.
             "u" => game.starts = false,
+            "kd" | "ku" => match words.get(1) {
+                Some(&"ArrowLeft") => game.left = words[0] == "kd",
+                Some(&"ArrowRight") => game.right = words[0] == "kd",
+                _ => {}
+            },
             "play" => game.starts = true,
             "f" => (0..number(1).unwrap_or(0)).for_each(|_| game.advance()),
             "s" => {

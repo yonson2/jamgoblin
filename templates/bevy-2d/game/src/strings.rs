@@ -23,7 +23,7 @@ pub struct Strings {
     pub share: &'static str,
     /// The share sheet's text; `{}` is the score.
     pub share_text: &'static str,
-    /// The demo's hint, until the first drag.
+    /// The demo's hint, until the player moves.
     pub hint: &'static str,
 }
 
@@ -46,7 +46,11 @@ const ENGLISH: Strings = Strings {
     play_again: "Play again",
     share: "Share",
     share_text: concat!("I scored {} in ", env!("APP_NAME"), "!"),
-    hint: "Drag to move",
+    hint: if crate::WIDE {
+        "Arrow keys to move"
+    } else {
+        "Drag to move"
+    },
 };
 
 pub fn strings() -> &'static Strings {

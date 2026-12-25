@@ -11,7 +11,7 @@ use jg_protocol::jg_domain::common::{
 };
 use jg_protocol::jg_domain::decision::Decision;
 use jg_protocol::jg_domain::event::{Event, EventLine, Role};
-use jg_protocol::jg_domain::project::Target;
+use jg_protocol::jg_domain::project::{Shape, Target};
 use jg_protocol::jg_domain::review::Verdict;
 use jg_protocol::jg_domain::snapshot::{
     GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
@@ -91,6 +91,12 @@ impl ProjectModel {
     pub fn targets(&self) -> &[Target] {
         let config = self.snapshot.config.ok();
         config.map_or(&[], |config| &config.targets)
+    }
+
+    /// The game is for a wide screen, with keys and the mouse.
+    pub fn is_wide(&self) -> bool {
+        let config = self.snapshot.config.ok();
+        config.is_some_and(|config| config.shape == Shape::Wide)
     }
 
     pub fn card(&self) -> Option<&GameCard> {

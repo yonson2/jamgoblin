@@ -11,6 +11,7 @@ use jg_domain::card::write_card;
 use jg_domain::common::{Entry, RunId, TaskId};
 use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
 use jg_domain::note::picture_path;
+use jg_domain::project::Shape;
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
 use jg_domain::version::version_picture;
@@ -27,7 +28,7 @@ use crate::projects::LoadedProject;
 use crate::recorder::Recorder;
 use crate::runs::{self, Next, Past};
 use crate::tools::{Request, Run, WorkFolder, ask_question, find, set_status};
-use crate::{Service, builds, notes, plays, producer, versions};
+use crate::{Service, agents, builds, notes, plays, producer, versions};
 
 /// The role, its rules and the engine's notes, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -51,6 +52,7 @@ const TRIES: usize = 2;
 const LANDINGS: usize = 3;
 const PREVIEW_SCENE: &str = "gameplay";
 const PREVIEW_SIZE: (u32, u32) = (540, 960);
+const WIDE_PREVIEW: (u32, u32) = (1280, 720);
 
 /// Why a session or a check ended early.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -514,7 +516,14 @@ impl Worker<'_> {
         let folder = temp.path().canonicalize()?;
         let picture = folder.join("preview.png");
         let engine = engine(self.service, self.project, folder);
-        let shot = engine.screenshot(PREVIEW_SCENE, PREVIEW_SIZE, &picture, &|_| {});
+        let snapshot = load(self.project).await?;
+        let shape = snapshot.config.ok().map(|config| config.shape);
+        let size = if shape == Some(Shape::Wide) {
+            WIDE_PREVIEW
+        } else {
+            PREVIEW_SIZE
+        };
+        let shot = engine.screenshot(PREVIEW_SCENE, size, &picture, &|_| {});
         tokio::select! {
             shot = shot => shot.map_err(|failure| match failure {
                 Failure::Game { output, .. } => anyhow::anyhow!(output),
@@ -714,7 +723,7 @@ impl Worker<'_> {
             instructions: instructions(&project.root, task, snapshot),
             prompt: self.prompt(next, snapshot),
             model: None,
-            effort: None,
+            effort: Some(agents::EFFORT.into()),
             resume: self.past.session.clone(),
             tools: Tools {
                 program: producer::shim()?,
@@ -875,7 +884,7 @@ mod tests {
         assert!(text.starts_with("# You are a worker"));
         assert!(text.contains("\nCode: Writes the game in Rust"), "{text}");
         assert!(text.contains(": Make this game. A knight of moss.\n"));
-        assert!(text.contains("The director chose: web.\n"));
+        assert!(text.contains("The director chose: web. The game is upright"));
         assert!(text.ends_with("Jump on moss.\n"));
         let pack: toml::Table = PACK.parse().unwrap();
         for department in ["producer", "art", "audio", "story", "code", "qa"] {

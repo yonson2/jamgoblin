@@ -1,6 +1,7 @@
-//! The canvas: how the world reaches the screen. The screen is about [`WIDTH`] canvas
-//! pixels wide on every phone, and its height follows the phone's shape. A canvas pixel is
-//! the unit of the art and of the fonts (`Rem`, `theme::font`).
+//! The canvas: how the world reaches the screen. The short side of the screen, a phone's
+//! width or a wide game's height, is about [`SIDE`] canvas pixels, and the other side
+//! follows the screen's shape. A canvas pixel is the unit of the art and of the fonts
+//! (`Rem`, `theme::font`).
 //!
 //! The world's origin is the canvas's bottom-left corner, and one world unit is [`ZOOM`]
 //! canvas pixels. [`STYLE`] picks the rig:
@@ -18,7 +19,7 @@ use bevy::{
     text::RemSize,
 };
 
-use crate::AppSystems;
+use crate::{AppSystems, WIDE};
 
 /// How the world reaches the screen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,8 +33,8 @@ pub enum Style {
 /// The game's style. The art direction decides it.
 pub const STYLE: Style = Style::Pixel;
 
-/// The canvas width that the scale aims for, in canvas pixels.
-const WIDTH: u32 = 360;
+/// The canvas's short side that the scale aims for, in canvas pixels.
+const SIDE: u32 = 360;
 /// Canvas pixels a world unit.
 pub const ZOOM: f32 = 2.;
 /// The layer of the canvas sprite: only the screen camera draws it.
@@ -102,7 +103,7 @@ impl Canvas {
         Self {
             style,
             image: default(),
-            fit: fit(style, target),
+            fit: fit(style, target, false),
             target,
             scale_factor,
         }
@@ -118,14 +119,16 @@ pub struct Fit {
 }
 
 /// The fit for a screen in physical pixels. `Style::Pixel`: the whole-number scale that
-/// puts the canvas width nearest [`WIDTH`], and the canvas size that fits the screen at
-/// that scale; the pixels left over, fewer than `scale` on each axis, are a border in the
-/// clear color. `Style::Smooth`: the canvas is [`WIDTH`] wide and fills the screen.
-pub fn fit(style: Style, screen: UVec2) -> Fit {
+/// puts the canvas's short side nearest [`SIDE`], and the canvas size that fits the screen
+/// at that scale; the pixels left over, fewer than `scale` on each axis, are a border in
+/// the clear color. `Style::Smooth`: the short side is [`SIDE`] and the canvas fills the
+/// screen. The short side is the height of a `wide` game, also in a window of another shape.
+pub fn fit(style: Style, screen: UVec2, wide: bool) -> Fit {
+    let side = if wide { screen.y } else { screen.x };
     match style {
         Style::Pixel => {
-            let low = (screen.x / WIDTH).max(1);
-            let nearer = (screen.x / (low + 1)).abs_diff(WIDTH) < (screen.x / low).abs_diff(WIDTH);
+            let low = (side / SIDE).max(1);
+            let nearer = (side / (low + 1)).abs_diff(SIDE) < (side / low).abs_diff(SIDE);
             let scale = if nearer { low + 1 } else { low };
             Fit {
                 scale: scale as f32,
@@ -133,7 +136,7 @@ pub fn fit(style: Style, screen: UVec2) -> Fit {
             }
         }
         Style::Smooth => {
-            let scale = screen.x as f32 / WIDTH as f32;
+            let scale = side as f32 / SIDE as f32;
             Fit {
                 scale,
                 size: screen.as_vec2() / scale,
@@ -213,12 +216,19 @@ fn screen_camera() -> impl Scene {
     }
 }
 
-/// `Style::Smooth`: the screen is as wide as the canvas, in world units, at any size.
+/// `Style::Smooth`: the screen's short side is the canvas's, in world units, at any size.
 fn smooth_camera() -> impl Scene {
+    let side = SIDE as f32 / ZOOM;
     let projection = Projection::Orthographic(OrthographicProjection {
         viewport_origin: Vec2::ZERO,
-        scaling_mode: ScalingMode::FixedHorizontal {
-            viewport_width: WIDTH as f32 / ZOOM,
+        scaling_mode: if WIDE {
+            ScalingMode::FixedVertical {
+                viewport_height: side,
+            }
+        } else {
+            ScalingMode::FixedHorizontal {
+                viewport_width: side,
+            }
         },
         ..OrthographicProjection::default_2d()
     });
@@ -257,7 +267,7 @@ fn fit_canvas(
     if canvas.target != target {
         canvas.target = target;
     }
-    let fit = fit(canvas.style, target);
+    let fit = fit(canvas.style, target, WIDE);
     let resized = fit != canvas.fit;
     if resized {
         canvas.fit = fit;
@@ -309,7 +319,7 @@ mod tests {
     #[test]
     fn phones_get_a_pixel_canvas_near_360_wide() {
         for screen in SCREENS {
-            let fit = fit(Style::Pixel, screen);
+            let fit = fit(Style::Pixel, screen, false);
             assert!((320. ..=440.).contains(&fit.size.x), "{screen}: {fit:?}");
             assert_eq!(fit.scale.fract(), 0., "{screen}: {fit:?}");
             assert_eq!(fit.size.fract(), Vec2::ZERO, "{screen}: {fit:?}");
@@ -320,7 +330,7 @@ mod tests {
 
     #[test]
     fn the_pixel_scale_is_the_nearest() {
-        let pixel = |w, h| fit(Style::Pixel, UVec2::new(w, h));
+        let pixel = |w, h| fit(Style::Pixel, UVec2::new(w, h), false);
         assert_eq!(
             pixel(1080, 2400),
             Fit {
@@ -347,9 +357,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_game_is_near_360_high() {
+        for (screen, scale) in [((1280, 720), 2.), ((1920, 1080), 3.), ((2880, 1800), 5.)] {
+            for style in [Style::Pixel, Style::Smooth] {
+                let fit = fit(style, screen.into(), true);
+                assert_eq!(fit.scale, scale, "{screen:?}");
+                assert_eq!(fit.size.y, 360., "{screen:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_smooth_canvas_is_360_wide_and_fills_the_screen() {
         for screen in SCREENS {
-            let fit = fit(Style::Smooth, screen);
+            let fit = fit(Style::Smooth, screen, false);
             assert_eq!(fit.size.x, 360., "{screen}");
             assert!(
                 (fit.size * fit.scale - screen.as_vec2())
