@@ -17,7 +17,7 @@ use jg_protocol::{PushEvent, ReplyBody, ReplyResult};
 use tokio::sync::{Notify, watch};
 
 use crate::projects::{LoadedProject, rejected};
-use crate::{Service, plays, producer, runs, tools, worker};
+use crate::{Service, awake, plays, producer, runs, tools, worker};
 
 /// The work on one open game.
 pub struct Work {
@@ -289,6 +289,7 @@ async fn work(
     run: Option<RunId>,
 ) -> bool {
     let _guard = service.work();
+    let _awake = awake::hold();
     let (stop, stopped) = watch::channel(false);
     let set_live = |run: &RunId| {
         *project.work.live() = Some(Live {

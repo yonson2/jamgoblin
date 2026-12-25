@@ -167,6 +167,35 @@ pub const PEC_WORKS: &str = "Pec works on an answer…";
 pub const SHOW_ME: &str = "Show me";
 pub const TRY_AGAIN: &str = "Try again";
 
+// Behind the scenes.
+pub const GOBLINS: &str = "Goblins";
+pub const NO_JOBS: &str = "No goblin worked here yet";
+pub const NO_JOBS_TEXT: &str = "When they start, you see here what they say and do.";
+pub const PEC_ASKED: &str = "Pec asked for this";
+pub const WORKS_NOW: &str = "Works now";
+pub const WAITS_NOW: &str = "Waits for you";
+pub const STANDS_STILL: &str = "Stands still";
+pub const DID_NOT_WORK: &str = "Did not work";
+pub const YOU_STOPPED_IT: &str = "You stopped it";
+pub const GOES_ON: &str = "The work goes on";
+pub const TOOL_LIMIT: &str = "The agent tool has a limit.";
+pub const YOU_ALLOWED: &str = "You allowed it once";
+pub const YOU_DENIED: &str = "You said no";
+pub const NO_ANSWER_YET: &str = "No answer yet…";
+pub const NO_WORDS_BACK: &str = "It worked, with no words.";
+pub const DID_COMMAND: &str = "Runs";
+pub const DID_LOOK: &str = "Reads";
+pub const DID_CHANGE: &str = "Changes";
+pub const DID_SEARCH: &str = "Looks for";
+pub const DID_WEB: &str = "On the web";
+pub const DID_SAVE: &str = "Saves";
+pub const DID_CHECK: &str = "Checks";
+pub const DID_TASK: &str = "Makes a task";
+pub const DID_NOTE: &str = "Writes a note";
+pub const DID_ASK: &str = "Asks you";
+pub const DID_FINISH: &str = "Is done";
+pub const DID_CARD: &str = "Writes the card";
+
 // A question, and what stands still.
 pub const PICK_AND_PLAY: &str = "Pick one and play it. Nothing is final.";
 pub const PEC_LIKES_IT: &str = "I like this one.";
@@ -177,6 +206,7 @@ pub const STILL_BREAKS: &str = "I tried and it still breaks.";
 pub const STUCK_TEXT: &str = "The version that you play is safe. Tell me more, or I leave it out.";
 pub const LEAVE_OUT: &str = "Leave it out";
 pub const GOBLIN_WORKS: &str = "A goblin works on it now.";
+pub const SEE_WORK: &str = "See the work";
 pub const STOP_IT: &str = "Stop it";
 pub const NOBODY_WORKS: &str = "Nobody works now.";
 pub const START_AGAIN_AT: &str = "The goblins start again at";

@@ -3,7 +3,6 @@
 use gpui_kit::{Div, FontWeight, ParentElement as _, Styled as _, div, px};
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
-use jg_protocol::jg_domain::snapshot::RunState;
 use time::OffsetDateTime;
 
 use super::department_name;
@@ -18,18 +17,7 @@ const LONG: i64 = 180;
 
 /// Who works on the game now, and how long. `None`: nobody.
 pub fn works(project: &ProjectModel, clock: &AnimationClock) -> Option<String> {
-    let run = project
-        .runs
-        .iter()
-        .map(|run| &run.summary)
-        .filter(|run| run.state == RunState::Working)
-        // The same goblin as on the stage. Pec only when no goblin works.
-        .min_by_key(|run| match run.role {
-            RunRole::Worker => 0,
-            RunRole::Producer => 2,
-            RunRole::Reviewer => 1,
-        });
-    let Some(run) = run else {
+    let Some(run) = project.at_work() else {
         let builds = matches!(project.play_build, Some(PlayBuild::Building { .. }));
         return builds.then(|| words::GAME_BUILDS.to_owned());
     };

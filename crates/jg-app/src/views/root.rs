@@ -18,6 +18,7 @@ use crate::theme::{FONT, Look};
 use crate::views::Screen;
 use crate::views::director::{Bindings, Controls};
 use crate::views::game_parts::PartsView;
+use crate::views::goblins::GoblinsView;
 use crate::views::kit::motion::{self, Instant, Scene};
 use crate::views::kit::{Ink, InkButton, Pose, TOP_BAR, card, crew, face, room};
 use crate::views::new_game::NewGameView;
@@ -39,7 +40,7 @@ enum Place {
 
 impl Place {
     fn has_bar(self) -> bool {
-        matches!(self, Self::At(Screen::Play | Screen::Parts))
+        matches!(self, Self::At(screen) if screen.is_of_game())
     }
 }
 
@@ -52,6 +53,7 @@ pub struct RootView {
     /// It stays while its project is open, so the game waits for the director.
     play: Option<Entity<PlayView>>,
     parts: Option<Entity<PartsView>>,
+    goblins: Option<Entity<GoblinsView>>,
     settings: Option<Entity<SettingsView>>,
     /// It is the screen from before until that screen is gone.
     place: Option<Place>,
@@ -75,6 +77,7 @@ impl RootView {
             new_game: None,
             play: None,
             parts: None,
+            goblins: None,
             settings: None,
             place: None,
             waits: None,
@@ -194,6 +197,9 @@ impl RootView {
     }
 
     fn leave_parts(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        if screen != Screen::Goblins {
+            self.goblins = None;
+        }
         if screen != Screen::Parts
             && let Some(parts) = self.parts.take()
         {
@@ -218,6 +224,13 @@ impl RootView {
                 let bindings = self.bindings.clone();
                 self.parts
                     .get_or_insert_with(|| cx.new(|cx| PartsView::new(state, audio, bindings, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            Screen::Goblins => {
+                let (state, bindings) = (self.state.clone(), self.bindings.clone());
+                self.goblins
+                    .get_or_insert_with(|| cx.new(|cx| GoblinsView::new(state, bindings, cx)))
                     .clone()
                     .into_any_element()
             }
@@ -273,7 +286,7 @@ impl RootView {
                 let view = view.get_or_insert_with(|| cx.new(|cx| SettingsView::new(state, cx)));
                 view.clone().into_any_element()
             }
-            Screen::Play | Screen::Parts => unreachable!("they need a game"),
+            Screen::Play | Screen::Parts | Screen::Goblins => unreachable!("they need a game"),
         }
     }
 }
@@ -379,25 +392,25 @@ impl Render for RootView {
         }
         let project = state.game().cloned();
         let to = match state.screen {
-            Screen::Play | Screen::Parts if project.is_none() => Place::Waits,
+            screen if screen.is_of_game() && project.is_none() => Place::Waits,
             screen => Place::At(screen),
         };
         let place = self.turn(to, window, cx);
         let content = match (place, project) {
-            (Place::At(screen @ (Screen::Play | Screen::Parts)), Some(project)) => {
+            (Place::At(screen), Some(project)) if screen.is_of_game() => {
                 self.screen(screen, &project, window, cx)
             }
-            (Place::At(Screen::Play | Screen::Parts) | Place::Waits, _) => {
-                let waits = alone(words::CONNECTING, Pose::PecSit, &look);
-                motion::part(0, waits, cx).into_any_element()
-            }
-            (Place::At(screen), _) => {
+            (Place::At(screen), _) if !screen.is_of_game() => {
                 let home = self.home(screen, window, cx);
                 if let Some(play) = &self.play {
                     play.clone().update(cx, |play, cx| play.pause(cx));
                 }
                 self.leave_parts(screen, window, cx);
                 home
+            }
+            _ => {
+                let waits = alone(words::CONNECTING, Pose::PecSit, &look);
+                motion::part(0, waits, cx).into_any_element()
             }
         };
         let notice = self.notice(&look, window, cx);

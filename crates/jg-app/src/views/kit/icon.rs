@@ -7,6 +7,7 @@ pub enum Ink {
     Back,
     Brush,
     Check,
+    Command,
     Eye,
     Full,
     Gear,
@@ -15,6 +16,7 @@ pub enum Ink {
     Pencil,
     Play,
     Plus,
+    Search,
     Send,
     Share,
     Shelf,
@@ -32,6 +34,7 @@ impl Ink {
                 r#"<path d="M18.5 3.5 10 12M8.5 11.5c-3 0-3.5 2.5-3.5 4 0 1.2-1 2-2 2 1.5 1.5 6.5 1.5 8-1 .8-1.5 0-3.5-2.5-5z"/>"#
             }
             Self::Check => r#"<path d="m4 11.5 5 5L18 6"/>"#,
+            Self::Command => r#"<path d="m4 5.5 5.5 5.5L4 16.5M12 17h6"/>"#,
             Self::Eye => {
                 r#"<path d="M2 11s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="11" cy="11" r="2.5"/>"#
             }
@@ -46,6 +49,7 @@ impl Ink {
             Self::Pencil => r#"<path d="M4 18l1-4.5L14.5 4 18 7.5 8.5 17zM12.5 6l3.5 3.5"/>"#,
             Self::Play => r#"<path d="M7 4.5v13l11-6.5z" fill="black"/>"#,
             Self::Plus => r#"<path d="M11 4v14M4 11h14"/>"#,
+            Self::Search => r#"<circle cx="9.5" cy="9.5" r="5.5"/><path d="m13.8 13.8 4.7 4.7"/>"#,
             Self::Send => r#"<path d="M11 18V4M5 10l6-6 6 6"/>"#,
             Self::Share => r#"<path d="M11 14V3M7 6.5 11 2.5l4 4M4 11v7h14v-7"/>"#,
             Self::Shelf => {

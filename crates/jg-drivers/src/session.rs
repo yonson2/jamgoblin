@@ -250,6 +250,37 @@ pub(crate) fn about(input: &Value) -> String {
     about.unwrap_or_default().to_owned()
 }
 
+/// All that a tool call does: a command, a change of a file, or the text fields of another tool.
+pub(crate) fn whole(input: &Value) -> String {
+    if let Some(command) = input["command"].as_str() {
+        return command.to_owned();
+    }
+    if let (Some(old), Some(new)) = (input["old_string"].as_str(), input["new_string"].as_str()) {
+        let old = old.lines().map(|line| format!("- {line}"));
+        let new = new.lines().map(|line| format!("+ {line}"));
+        return old.chain(new).collect::<Vec<_>>().join("\n");
+    }
+    let fields: Vec<_> = input
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, value)| Some((name, value.as_str()?)))
+        .collect();
+    match fields.as_slice() {
+        [(_, only)] => (*only).to_owned(),
+        fields => {
+            let lines = fields.iter().map(|(name, text)| format!("{name}: {text}"));
+            lines.collect::<Vec<_>>().join("\n")
+        }
+    }
+}
+
+/// `text`, when it says more than its `summary`.
+pub(crate) fn more(text: &str, summary: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && text != summary).then(|| text.to_owned())
+}
+
 /// Shows paths from `folder`. On Windows a shell command can have either separator.
 pub(crate) fn inside(text: &str, folder: &str) -> String {
     ['/', '\\'].iter().fold(text.to_owned(), |text, separator| {

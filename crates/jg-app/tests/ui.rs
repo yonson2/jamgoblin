@@ -203,6 +203,7 @@ fn every_fixture_renders(cx: &mut TestAppContext) {
         let (window, state) = open(cx, name);
         show(cx, window, &state, Screen::Play);
         show(cx, window, &state, Screen::Parts);
+        show(cx, window, &state, Screen::Goblins);
     }
 }
 
@@ -1110,4 +1111,65 @@ fn a_sound_with_no_device_says_so(cx: &mut TestAppContext) {
         label(cx, window, ids::sound_status(&sound)).as_deref(),
         Some(jg_app::words::NO_AUDIO_DEVICE)
     );
+}
+
+#[gpui_kit::test]
+fn the_director_sees_what_a_goblin_does(cx: &mut TestAppContext) {
+    let (window, state, sent) =
+        listens(cx, common::with_work(project("studio-busy")), Screen::Play);
+    click(cx, window, ids::TAB_GOBLINS);
+    assert_eq!(screen(cx, &state), Screen::Goblins);
+    // What Pec asked for is row 0.
+    let step = |cx: &mut TestAppContext, index| label(cx, window, ids::step(index));
+    assert_eq!(step(cx, 2).as_deref(), Some("Reads game/src/play.rs"));
+    assert!(!there(cx, window, ids::step_detail(3)));
+    click(cx, window, ids::step(3));
+    let detail = label(cx, window, ids::step_detail(3)).unwrap();
+    assert!(detail.starts_with("cargo test --features dev_tools glide"));
+    assert!(detail.contains("left: 4.8"));
+    click(cx, window, ids::step(3));
+    assert!(!there(cx, window, ids::step_detail(3)));
+
+    click(cx, window, ids::STOP_WORK);
+    assert_eq!(*sent.borrow(), ["stop r-cod"]);
+}
+
+#[gpui_kit::test]
+fn a_click_on_who_works_opens_the_log_of_the_work(cx: &mut TestAppContext) {
+    let (window, state) = open(cx, "studio-busy");
+    show(cx, window, &state, Screen::Play);
+    click(cx, window, ids::WHO_WORKS);
+    assert_eq!(screen(cx, &state), Screen::Goblins);
+    let open = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let project = state.read(cx).project.clone().unwrap();
+            let open = project.read(cx).open_log.clone().unwrap();
+            (
+                open.log.clone(),
+                open.loaded,
+                open.steps(UtcOffset::UTC).len(),
+            )
+        })
+    };
+    let (log, loaded, steps) = open(cx);
+    assert!(matches!(log, LogRef::Run(_)) && loaded && steps > 0);
+
+    // The newest job is the chat of the day.
+    click(cx, window, ids::job(0));
+    let (log, loaded, steps) = open(cx);
+    assert!(matches!(log, LogRef::Chat(_)) && loaded && steps > 0);
+
+    // A line that comes now is there at once.
+    let line = parse_line(
+        &RelPath::new("test.jsonl"),
+        1,
+        r#"{"v":0,"ts":"2026-12-16T11:00:00Z","run":"r-new","seq":1,"kind":"message","role":"director","text":"Hello"}"#,
+    );
+    cx.update(|cx| {
+        let project = state.read(cx).project.clone().unwrap();
+        project.update(cx, |model, _| {
+            model.apply_run_event(&log, Some(99), &line.unwrap());
+        });
+    });
+    assert_eq!(open(cx).2, steps + 1);
 }

@@ -9,6 +9,7 @@ use jg_protocol::Glance;
 use jg_protocol::jg_domain::card::{GAME_CARD, GameCard};
 use jg_protocol::jg_domain::common::{Entry, RelPath};
 use jg_protocol::jg_domain::decision::{Decision, DecisionId, DecisionKind, DecisionOption};
+use jg_protocol::jg_domain::event::{Event, EventLine};
 use jg_protocol::jg_domain::snapshot::{LogCursor, LogRef, RunState};
 use jg_protocol::jg_domain::task::{Department, TaskId};
 use jg_protocol::jg_domain::version::{Version, VersionState, version_path};
@@ -162,4 +163,69 @@ pub fn shelf() -> (ShelfModel, Vec<PathBuf>) {
         shelf.set(path, Some(glance), &games);
     }
     (shelf, games)
+}
+
+/// The code goblin at work: it says things, runs commands, and one of them breaks.
+pub fn with_work(mut project: ProjectModel) -> ProjectModel {
+    let call = |id: &str, tool: &str, summary: &str, detail: Option<&str>| Event::ToolCall {
+        tool: tool.to_owned(),
+        summary: summary.to_owned(),
+        call_id: id.to_owned(),
+        detail: detail.map(str::to_owned),
+    };
+    let result = |id: &str, ok: bool, summary: &str| Event::ToolResult {
+        call_id: id.to_owned(),
+        ok,
+        summary: summary.to_owned(),
+        detail: None,
+    };
+    let said = |text: &str| Event::Message {
+        role: "agent".to_owned(),
+        text: text.to_owned(),
+        note: None,
+    };
+    let events = [
+        said("I read the movement first. Then I make the glide, and I play it with a **replay**."),
+        call("c1", "Read", "game/src/play.rs", None),
+        result("c1", true, "214 lines"),
+        call(
+            "c2",
+            "Bash",
+            "Test the glide",
+            Some("cargo test --features dev_tools glide -- --nocapture"),
+        ),
+        result(
+            "c2",
+            false,
+            "test glide_is_slow ... FAILED\n\nassertion failed: fall < 2.0\n  left: 4.8\n right: 2.0",
+        ),
+        said(
+            "The knight falls too fast. The glide adds to the gravity, but it must replace it:\n\n\
+             - `fall_speed` has a limit while you hold jump\n- the limit ends when he lands",
+        ),
+        call(
+            "c3",
+            "Edit",
+            "game/src/play.rs",
+            Some("- gravity + glide\n+ glide"),
+        ),
+        result("c3", true, ""),
+        call("c4", "checkpoint", "The glide holds the knight", None),
+        result("c4", true, "Saved."),
+        call("c5", "Bash", "Play the replay of the first level", None),
+    ];
+    let run = project.run(&"r-cod".parse().unwrap()).unwrap();
+    let log = run.summary.cursor.log.clone();
+    project.open_job(Some(log));
+    let open = project.open_log.as_mut().unwrap();
+    let ts = time::macros::datetime!(2026-12-16 10:02 UTC);
+    let lines = (1..).zip(events).map(|(seq, event)| EventLine {
+        v: 0,
+        ts: ts + time::Duration::seconds(20) * i32::try_from(seq).unwrap(),
+        run: "r-cod".parse().unwrap(),
+        seq,
+        event,
+    });
+    open.set_lines(lines.collect());
+    project
 }

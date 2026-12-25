@@ -10,7 +10,7 @@ use jg_domain::event::{Event, Outcome, Role};
 use jg_sandbox::SandboxSpec;
 use serde_json::{Value, json};
 
-use crate::session::{self, Start, about, inside, short, text, write_temp};
+use crate::session::{self, Start, about, inside, more, short, text, whole, write_temp};
 use crate::{CLAUDE_CODE, SessionSpec};
 
 /// Where the CLI keeps its login, when the user moved it.
@@ -222,7 +222,7 @@ impl Reader {
             "system" if value["subtype"] == "init" => self.init(&value),
             "stream_event" => text_piece(&value["event"]),
             "assistant" => self.assistant(&value),
-            "user" => tool_results(&value),
+            "user" => tool_results(&value, &self.folder),
             "rate_limit_event" => self.rate_limit(&value["rate_limit_info"]),
             "result" => self.result(&value),
             "system" | "control_response" | "tool_progress" | "keep_alive" => Vec::new(),
@@ -265,9 +265,16 @@ impl Reader {
                 "tool_use" => {
                     let name = text(&block["name"]);
                     let tool = name.strip_prefix(JG_PREFIX).unwrap_or(&name);
+                    let input = &block["input"];
+                    // The agent says in plain words what a command is for.
+                    let about = input["description"]
+                        .as_str()
+                        .map_or_else(|| about(input), str::to_owned);
+                    let summary = short(&inside(&about, &self.folder));
                     Some(Event::ToolCall {
                         tool: tool.to_owned(),
-                        summary: short(&inside(&about(&block["input"]), &self.folder)),
+                        detail: more(&inside(&whole(input), &self.folder), &summary),
+                        summary,
                         call_id: text(&block["id"]),
                     })
                 }
@@ -331,7 +338,7 @@ fn text_piece(event: &Value) -> Vec<Event> {
     }
 }
 
-fn tool_results(value: &Value) -> Vec<Event> {
+fn tool_results(value: &Value, folder: &str) -> Vec<Event> {
     blocks(value)
         .filter(|block| block["type"] == "tool_result")
         .map(|block| {
@@ -339,10 +346,13 @@ fn tool_results(value: &Value) -> Vec<Event> {
             let said = content
                 .as_str()
                 .or_else(|| content.as_array()?.iter().find_map(|c| c["text"].as_str()));
+            let said = inside(said.unwrap_or_default(), folder);
+            let summary = short(&said);
             Event::ToolResult {
                 call_id: text(&block["tool_use_id"]),
                 ok: block["is_error"] != true,
-                summary: short(said.unwrap_or_default()),
+                detail: more(&said, &summary),
+                summary,
             }
         })
         .collect()
@@ -397,14 +407,6 @@ mod tests {
         (events, pieces)
     }
 
-    fn call(tool: &str, summary: &str, call_id: &str) -> Event {
-        Event::ToolCall {
-            tool: tool.into(),
-            summary: summary.into(),
-            call_id: call_id.into(),
-        }
-    }
-
     #[test]
     fn a_producer_turn() {
         let transcript = include_str!("../../../fixtures/_transcripts/claude/producer.jsonl");
@@ -418,12 +420,13 @@ mod tests {
             "{started:?}"
         );
         let id = "toolu_03";
-        assert_eq!(
-            called,
-            &call("create_task", "The knight blinks when idle", id)
+        assert!(
+            matches!(called, Event::ToolCall { tool, summary, call_id, .. }
+                if tool == "create_task" && summary == "The knight blinks when idle" && call_id == id),
+            "{called:?}"
         );
         assert!(
-            matches!(result, Event::ToolResult { call_id, ok: true, summary }
+            matches!(result, Event::ToolResult { call_id, ok: true, summary, .. }
                 if call_id == id && summary.starts_with("Made task 0001")),
             "{result:?}"
         );
@@ -454,12 +457,26 @@ mod tests {
         let calls: Vec<_> = events
             .iter()
             .filter_map(|event| match event {
-                Event::ToolCall { tool, summary, .. } => Some((tool.as_str(), summary.as_str())),
+                Event::ToolCall {
+                    tool,
+                    summary,
+                    detail,
+                    ..
+                } => Some((tool.as_str(), summary.as_str(), detail.as_deref())),
                 _ => None,
             })
             .collect();
-        assert!(calls.contains(&("Edit", "note.txt")), "{calls:?}");
-        assert!(calls.contains(&("Bash", "cat missing.txt")), "{calls:?}");
+        let change = |call: &(&str, &str, Option<&str>)| {
+            (call.0, call.1) == ("Edit", "note.txt") && call.2.is_some_and(|d| d.contains("\n+ "))
+        };
+        assert!(calls.iter().any(change), "{calls:?}");
+        let command = Some("cat missing.txt");
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.0 == "Bash" && call.2 == command),
+            "{calls:?}"
+        );
         let failed = events
             .iter()
             .filter(|event| matches!(event, Event::ToolResult { ok: false, .. }))

@@ -14,7 +14,7 @@ use jg_domain::event::{Event, Outcome, Role};
 use serde_json::{Map, Value, json};
 use tokio::process::Command;
 
-use crate::session::{Reader, Start, inside, short, text};
+use crate::session::{Reader, Start, about, inside, more, short, text, whole};
 use crate::{CODEX, SessionSpec};
 
 const HOME: &str = "CODEX_HOME";
@@ -359,7 +359,7 @@ impl Codex {
     fn item(&mut self, item: &Value, done: bool, line: &str) -> Vec<Event> {
         let kind = item["type"].as_str().unwrap_or_default();
         // The names that the app has words for.
-        let (tool, about) = match kind {
+        let (tool, about, whole) = match kind {
             "agentMessage" => {
                 let text = text(&item["text"]);
                 if !done || text.is_empty() {
@@ -377,21 +377,28 @@ impl Codex {
                     Some([only]) => &only["command"],
                     _ => &item["command"],
                 };
-                ("Bash".to_owned(), text(command))
+                let command = text(command);
+                ("Bash".to_owned(), command.clone(), command)
             }
             "fileChange" => {
-                let changes = item["changes"].as_array().into_iter().flatten();
-                let paths: Vec<_> = changes
-                    .filter_map(|change| change["path"].as_str())
-                    .collect();
-                ("Edit".to_owned(), paths.join(", "))
+                let all = |field: &str| -> Vec<&str> {
+                    let changes = item["changes"].as_array().into_iter().flatten();
+                    changes
+                        .filter_map(|change| change[field].as_str())
+                        .collect()
+                };
+                (
+                    "Edit".to_owned(),
+                    all("path").join(", "),
+                    all("diff").join("\n"),
+                )
             }
             "mcpToolCall" => {
                 let arguments = &item["arguments"];
-                (text(&item["tool"]), crate::session::about(arguments))
+                (text(&item["tool"]), about(arguments), whole(arguments))
             }
-            "webSearch" => ("WebSearch".to_owned(), text(&item["query"])),
-            "imageView" => ("Read".to_owned(), text(&item["path"])),
+            "webSearch" => ("WebSearch".to_owned(), text(&item["query"]), String::new()),
+            "imageView" => ("Read".to_owned(), text(&item["path"]), String::new()),
             "userMessage" | "hookPrompt" | "reasoning" | "plan" | "contextCompaction" | "sleep" => {
                 return Vec::new();
             }
@@ -399,9 +406,11 @@ impl Codex {
         };
         let call_id = text(&item["id"]);
         if !done {
+            let summary = short(&inside(&about, &self.folder));
             return vec![Event::ToolCall {
                 tool,
-                summary: short(&inside(&about, &self.folder)),
+                detail: more(&inside(&whole, &self.folder), &summary),
+                summary,
                 call_id,
             }];
         }
@@ -409,11 +418,14 @@ impl Codex {
             .as_str()
             .or(item["result"]["content"][0]["text"].as_str())
             .or(item["aggregatedOutput"].as_str());
+        let said = inside(said.unwrap_or_default(), &self.folder);
+        let summary = short(&said);
         vec![Event::ToolResult {
             call_id,
             // Only some kinds have a status.
             ok: item["status"].as_str().unwrap_or("completed") == "completed",
-            summary: short(said.unwrap_or_default()),
+            detail: more(&said, &summary),
+            summary,
         }]
     }
 

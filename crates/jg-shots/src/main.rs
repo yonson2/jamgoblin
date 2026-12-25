@@ -169,6 +169,7 @@ fn project_screens() -> Vec<(String, Vec<String>)> {
     [
         ("play", [].as_slice()),
         ("parts", &["tab-parts"]),
+        ("goblins", &["tab-goblins"]),
         ("settings", &["play-settings"]),
         ("shelf", &["settings-back", "to-shelf"]),
         ("new-game", &["new-jar"]),

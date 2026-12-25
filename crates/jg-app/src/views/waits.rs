@@ -113,6 +113,7 @@ fn makes(run: &RunSummary, project: &ProjectModel) -> Option<String> {
 pub(super) fn works(
     run: &RunSummary,
     project: &ProjectModel,
+    state: &Entity<AppState>,
     controls: &Controls,
     look: &Look,
 ) -> Option<Div> {
@@ -126,7 +127,14 @@ pub(super) fn works(
             .icon(Ink::Pause)
             .on_click(move |_, _, cx| stop(id.clone(), cx))
     });
-    let buttons = stop.into_iter().collect();
+    let (state, log) = (state.clone(), run.cursor.log.clone());
+    let see = InkButton::new(ids::SEE_WORK, words::SEE_WORK)
+        .icon(Ink::Eye)
+        .on_click(move |_, _, cx| {
+            let log = Some(log.clone());
+            state.update(cx, |state, cx| state.show_job(log, cx));
+        });
+    let buttons = [see].into_iter().chain(stop).collect();
     Some(item(ids::WORK, &text, "", buttons, look))
 }
 

@@ -91,6 +91,7 @@ pub fn coming(index: usize) -> String {
 // The Play screen.
 pub const TAB_PLAY: &str = "tab-play";
 pub const TAB_PARTS: &str = "tab-parts";
+pub const TAB_GOBLINS: &str = "tab-goblins";
 pub const LET_CODE_LOOK: &str = "let-code-look";
 pub const VERSION_BEFORE: &str = "version-before";
 pub const QUESTION: &str = "question";
@@ -100,6 +101,7 @@ pub const LEAVE_OUT: &str = "leave-out";
 pub const ASLEEP: &str = "asleep";
 pub const WORK: &str = "work";
 pub const STOP_WORK: &str = "stop-work";
+pub const SEE_WORK: &str = "see-work";
 pub const START_NOW: &str = "start-now";
 pub const WAKE: &str = "wake";
 pub const BROKEN_FILES: &str = "broken-files";
@@ -146,6 +148,24 @@ pub fn away(action: &str, version: u32) -> String {
 /// One name of a thing in the game, counted from 0.
 pub fn thing(index: usize) -> String {
     format!("thing-{index}")
+}
+
+// Behind the scenes.
+pub const JOBS: &str = "jobs";
+
+/// A job, the newest is 0.
+pub fn job(index: usize) -> String {
+    format!("job-{index}")
+}
+
+/// One row of a conversation.
+pub fn step(index: usize) -> String {
+    format!("step-{index}")
+}
+
+/// What an open row shows.
+pub fn step_detail(index: usize) -> String {
+    format!("step-{index}-detail")
 }
 
 // Parts.

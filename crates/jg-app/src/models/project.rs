@@ -1,6 +1,7 @@
 //! One open project: the latest snapshot, its runs, the producer chat, and what the views derive.
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
 
 use jg_protocol::jg_domain::asset::{AssetEntry, export_blockers};
 use jg_protocol::jg_domain::card::GameCard;
@@ -20,6 +21,7 @@ use jg_protocol::{PlayBuild, WebBuild};
 use time::{OffsetDateTime, UtcOffset};
 
 use crate::models::chat::ChatModel;
+use crate::models::log::OpenLog;
 use crate::models::run::RunModel;
 use crate::words;
 
@@ -47,6 +49,8 @@ pub struct ProjectModel {
     pub snapshot: ProjectSnapshot,
     pub runs: Vec<RunModel>,
     pub chat: Option<ChatModel>,
+    /// The job that the director looks at, behind the scenes.
+    pub open_log: Option<OpenLog>,
     /// `None`: there is no build of the current `main`. `AppState::build_web` makes one.
     pub web_build: Option<WebBuild>,
     /// The program of `main`.
@@ -66,6 +70,7 @@ impl ProjectModel {
             },
             runs: Vec::new(),
             chat: None,
+            open_log: None,
             web_build: None,
             play_build: None,
             old_builds: BTreeMap::new(),
@@ -209,6 +214,7 @@ impl ProjectModel {
     /// Replay restarts from time 0, so the run models go.
     pub fn restart(&mut self) {
         self.runs.clear();
+        self.open_log = None;
     }
 
     pub fn apply_run_event(&mut self, log: &LogRef, index: Option<u32>, line: &EventLine) {
@@ -229,6 +235,9 @@ impl ProjectModel {
                 chat.apply(index, line);
             }
         }
+        if let Some(open) = self.open_log.as_mut().filter(|open| open.log == *log) {
+            open.apply(index, line);
+        }
         if matches!(line.event, Event::TextDelta { .. })
             && index.is_none()
             && self.run(&line.run).is_none()
@@ -246,6 +255,41 @@ impl ProjectModel {
         if run.apply(index, line) {
             run.summary.department =
                 department(run.summary.role, run.summary.task, &self.snapshot.tasks);
+        }
+    }
+
+    /// Who works now: the same goblin as on the stage, and Pec only when no goblin works.
+    pub fn at_work(&self) -> Option<&RunSummary> {
+        let runs = self.runs.iter().map(|run| &run.summary);
+        runs.filter(|run| run.state == RunState::Working)
+            .min_by_key(|run| match run.role {
+                Role::Worker => 0,
+                Role::Reviewer => 1,
+                Role::Producer => 2,
+            })
+    }
+
+    /// The newest run of each log, the newest first. A day with Pec is one job.
+    pub fn jobs(&self) -> Vec<&RunSummary> {
+        let mut jobs: Vec<_> = self.runs.iter().map(|run| &run.summary).collect();
+        jobs.sort_by_key(|run| Reverse(run.started));
+        let mut seen = HashSet::new();
+        jobs.retain(|run| seen.insert(&run.cursor.log));
+        jobs
+    }
+
+    pub fn job(&self, log: &LogRef) -> Option<&RunSummary> {
+        self.jobs().into_iter().find(|run| run.cursor.log == *log)
+    }
+
+    /// Looks at a job. `None`: at the goblin that works now, or at the newest job.
+    pub fn open_job(&mut self, log: Option<LogRef>) {
+        let log = log.or_else(|| {
+            let run = self.at_work().or_else(|| self.jobs().first().copied())?;
+            Some(run.cursor.log.clone())
+        });
+        if self.open_log.as_ref().map(|open| &open.log) != log.as_ref() {
+            self.open_log = log.map(OpenLog::new);
         }
     }
 

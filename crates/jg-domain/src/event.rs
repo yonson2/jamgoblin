@@ -73,11 +73,17 @@ pub enum Event {
         tool: String,
         summary: String,
         call_id: String,
+        /// The whole command or change, when it says more than `summary`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     ToolResult {
         call_id: String,
         ok: bool,
         summary: String,
+        /// The whole answer, when it says more than `summary`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     Usage {
         input_tokens: u64,

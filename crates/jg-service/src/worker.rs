@@ -366,11 +366,13 @@ impl Worker<'_> {
             tool: runs::CHECK.to_owned(),
             summary: "Jam Goblin checks the work".to_owned(),
             call_id: call_id.clone(),
+            detail: None,
         })?;
         let result = |ok: bool, summary: String| Event::ToolResult {
             call_id: call_id.clone(),
             ok,
             summary,
+            detail: None,
         };
         let project = self.project;
         let main = project.work.main.lock().await;

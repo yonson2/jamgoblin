@@ -1,10 +1,11 @@
-//! The bar on top of a game: its name, who works now, Play and Parts, what waits for the director,
+//! The bar on top of a game: its name, who works now, Play, Parts and Goblins, what waits for the director,
 //! and the ways out.
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div, px,
+    App, ClickEvent, Div, Entity, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    Window, div, px,
 };
 
 use jg_protocol::PlayBuild;
@@ -74,7 +75,7 @@ pub fn bar(
             div()
                 .flex_1()
                 .min_w_0()
-                .children(project.map(|project| name(project.read(cx), app, look))),
+                .children(project.map(|project| name(project.read(cx), state, look, cx))),
         )
         .child(
             div()
@@ -83,6 +84,7 @@ pub fn bar(
                     [
                         word(ids::TAB_PLAY, words::PLAY, Screen::Play),
                         word(ids::TAB_PARTS, words::PARTS, Screen::Parts),
+                        word(ids::TAB_GOBLINS, words::GOBLINS, Screen::Goblins),
                     ],
                     look,
                 ))
@@ -131,15 +133,29 @@ pub fn bar(
         )
 }
 
-/// The name of the game, and who works on it now.
-fn name(project: &ProjectModel, app: &AppState, look: &Look) -> impl IntoElement + use<> {
-    let works = status::works(project, &app.clock);
+/// The name of the game, and who works on it now. A click shows what they do.
+fn name(
+    project: &ProjectModel,
+    state: &Entity<AppState>,
+    look: &Look,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let works = status::works(project, &state.read(cx).clock);
+    let (state, field) = (state.clone(), look.field);
     let says = works.as_deref().unwrap_or(words::NOBODY_WORKS_NOW);
     div()
         .id(ids::WHO_WORKS)
         .role(Role::Status)
         .test_support()
         .aria_label(says.to_owned())
+        .max_w_full()
+        .px(px(8.))
+        .rounded(px(11.))
+        .cursor_pointer()
+        .hover(move |style| style.bg(field))
+        // The bar is the title bar, which moves the window.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_click(move |_, _, cx| state.update(cx, |state, cx| state.show_job(None, cx)))
         .child(
             title(project.title().to_owned(), 22.)
                 .line_height(px(27.))

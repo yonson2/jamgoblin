@@ -327,11 +327,13 @@ impl DataSource for Files {
     fn read_log(
         &self,
         _: &ProjectId,
-        _: &LogRef,
-        _: u32,
-        _: u32,
+        log: &LogRef,
+        from: u32,
+        max: u32,
     ) -> LocalFuture<Result<Vec<EventLine>, String>> {
-        Box::pin(async { Ok(Vec::new()) })
+        let path = jg_store::log_path(&self.0, log);
+        let lines = path.map(|path| jg_store::read_lines(&path, from, max).unwrap_or_default());
+        Box::pin(async { Ok(lines.unwrap_or_default()) })
     }
 }
 
@@ -460,6 +462,19 @@ fn the_rest() {
         });
         picture("work", &["version-1"], &|cx| {
             connected(project("studio-busy"), Screen::Play, cx, |_| {})
+        });
+        picture("goblins", &["step-3"], &|cx| {
+            let (game, root) = project("studio-busy");
+            connected((common::with_work(game), root), Screen::Goblins, cx, |_| {})
+        });
+        picture("goblins-pec", &[], &|cx| {
+            let (mut game, root) = project("studio-busy");
+            let chat = game.chat.as_ref().map(|chat| chat.cursor.log.clone());
+            game.open_job(chat);
+            connected((game, root), Screen::Goblins, cx, |_| {})
+        });
+        picture("no-goblins", &[], &|cx| {
+            connected(project("new-project"), Screen::Goblins, cx, |_| {})
         });
         picture("asleep", &[], &|cx| {
             connected(project("rate-limited"), Screen::Play, cx, |_| {})
@@ -729,6 +744,7 @@ fn films() {
                 state.notice = None;
                 state.show(Screen::Parts, cx);
             }),
+            Box::new(|state, cx| state.show(Screen::Goblins, cx)),
         ],
     );
 }

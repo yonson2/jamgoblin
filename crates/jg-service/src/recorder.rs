@@ -22,6 +22,8 @@ use tokio::sync::broadcast;
 const REMOVED: &str = "[removed]";
 /// The role of a message joined from an agent's text pieces.
 const AGENT: &str = "agent";
+/// How much of a command or an answer a log keeps.
+const DETAIL_CHARS: usize = 6000;
 
 /// Known key formats, in order: private key blocks, `sk-` (Anthropic, `OpenAI`, `OpenRouter`),
 /// GitHub, AWS access key ids, Google, `ElevenLabs` and fal. Keys with no known format
@@ -101,6 +103,17 @@ impl Secrets {
             _ => {}
         }
     }
+}
+
+/// The start and the end of a long text: an error is often at the end.
+fn cut(text: &str) -> String {
+    let count = text.chars().count();
+    if count <= DETAIL_CHARS {
+        return text.to_owned();
+    }
+    let start: String = text.chars().take(DETAIL_CHARS / 3).collect();
+    let end: String = text.chars().skip(count - DETAIL_CHARS * 2 / 3).collect();
+    format!("{start}\n[…]\n{end}")
 }
 
 fn holds_key(name: &str) -> bool {
@@ -252,7 +265,12 @@ impl Recorder {
     }
 
     fn write(&mut self, event: Event) -> Result<(), StoreError> {
-        let line = self.line(self.secrets.scrub(event));
+        let mut event = self.secrets.scrub(event);
+        // After the scrub: half a key looks like no key.
+        if let Event::ToolCall { detail, .. } | Event::ToolResult { detail, .. } = &mut event {
+            *detail = detail.take().map(|detail| cut(&detail));
+        }
+        let line = self.line(event);
         let index = self.own_writes.append(&self.path, &line)?;
         self.push(Some(index), line);
         self.next_seq += 1;
@@ -369,6 +387,7 @@ mod tests {
                 tool: "Bash".into(),
                 summary: "ls".into(),
                 call_id: "c1".into(),
+                detail: None,
             })
             .unwrap();
         rig.recorder.record(delta("Done.")).unwrap();
@@ -489,6 +508,8 @@ mod tests {
                     call_id: "c1".into(),
                     ok: true,
                     summary: format!("key: {key} end"),
+                    // The cut would leave half of the key.
+                    detail: Some(format!("{} {key} {}", "a".repeat(1989), "b".repeat(9000))),
                 })
                 .unwrap();
         }
@@ -503,7 +524,7 @@ mod tests {
         for key in &keys {
             assert!(!text.contains(key.lines().next().unwrap()), "{key}");
         }
-        assert_eq!(text.matches("[removed]").count(), keys.len() + 1);
+        assert_eq!(text.matches("[removed]").count(), 2 * keys.len() + 1);
         for (_, _, event) in pushed(&mut rig.events) {
             assert!(!format!("{event:?}").contains("sk-ant"), "{event:?}");
         }

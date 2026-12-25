@@ -315,7 +315,7 @@ impl NotesView {
             items.push((format!("asks-{}", decision.id), question));
         }
         let work = self.work.as_ref().and_then(|run| project.run(run));
-        let work = work.and_then(|run| works(&run.summary, project, controls, &look));
+        let work = work.and_then(|run| works(&run.summary, project, &self.state, controls, &look));
         items.extend(work.map(|work| ("work".to_owned(), work)));
         items
     }

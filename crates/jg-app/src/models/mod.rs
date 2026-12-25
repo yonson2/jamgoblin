@@ -2,6 +2,7 @@
 
 pub mod chat;
 pub mod compare;
+pub mod log;
 pub mod project;
 pub mod run;
 pub mod shelf;
@@ -18,6 +19,7 @@ use jg_protocol::jg_domain::card::CardLine;
 use jg_protocol::jg_domain::common::{DecisionId, ProjectId, RelPath, RunId, TaskId};
 use jg_protocol::jg_domain::event::AskAnswer;
 use jg_protocol::jg_domain::project::Target;
+use jg_protocol::jg_domain::snapshot::LogRef;
 use jg_protocol::{CommandBody, GAME_IN_USE, NewNote, PlayBuild, PushEvent, ReplyBody, WebBuild};
 
 use crate::app_settings::AppSettings;
@@ -35,6 +37,8 @@ use crate::words;
 const IN_USE_GAP: Duration = Duration::from_secs(2);
 /// The run of Pec starts in this time.
 const START_GAP: Duration = Duration::from_secs(8);
+/// The lines of a log in one answer of the service. A frame holds them all.
+const PAGE: u32 = 400;
 /// How often the shelf asks what is new.
 const LOOK_GAP: Duration = Duration::from_secs(5);
 
@@ -174,11 +178,21 @@ impl AppState {
         }
     }
 
-    /// Reads the part of the chat that the snapshot does not hold.
+    /// Reads the part of the logs that the snapshot does not hold.
     fn load_for_screen(&self, cx: &mut Context<Self>) {
-        if matches!(self.screen, Screen::Play | Screen::NewGame) {
-            self.load_chat_history(cx);
+        match self.screen {
+            Screen::Play | Screen::NewGame => self.load_chat_history(cx),
+            Screen::Goblins => self.load_job(cx),
+            _ => {}
         }
+    }
+
+    /// Shows the conversation of a job. `None`: of who works now.
+    pub fn show_job(&mut self, log: Option<LogRef>, cx: &mut Context<Self>) {
+        if let Some(project) = &self.project {
+            project.update(cx, |project, _| project.open_job(log));
+        }
+        self.show(Screen::Goblins, cx);
     }
 
     /// For tests and screens that start from a loaded project.
@@ -200,6 +214,10 @@ impl AppState {
                         project.web_build = None;
                         project.play_build = None;
                         project.old_builds.clear();
+                        // The lines of this time are only in the file.
+                        if let Some(open) = &mut project.open_log {
+                            open.loaded = false;
+                        }
                     });
                 }
             }
@@ -763,6 +781,43 @@ impl AppState {
         {
             eprintln!("jamgoblin: cannot save the settings: {error}");
         }
+    }
+
+    /// Reads the whole log of the open job, once.
+    fn load_job(&self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let job = project.update(cx, |project, _| {
+            if project.open_log.is_none() {
+                project.open_job(None);
+            }
+            let open = project.open_log.as_ref().filter(|open| !open.loaded)?;
+            let end = project.job(&open.log)?.cursor.lines;
+            Some((project.id.clone(), open.log.clone(), end))
+        });
+        let Some((id, log, end)) = job else {
+            return;
+        };
+        let source = Rc::clone(&self.source);
+        cx.spawn(async move |this, cx| {
+            let mut lines = Vec::new();
+            for from in (0..end).step_by(PAGE as usize) {
+                match source.read_log(&id, &log, from, PAGE.min(end - from)).await {
+                    Ok(page) => lines.extend(page),
+                    // The next snapshot tries again.
+                    Err(_) => return,
+                }
+            }
+            project.update(cx, |project, _| {
+                let open = project.open_log.as_mut();
+                if let Some(open) = open.filter(|open| open.log == log && !open.loaded) {
+                    open.set_lines(lines);
+                }
+            });
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     /// Loads the producer chat's history once, with `ReadLog`: the newest day and the one before.

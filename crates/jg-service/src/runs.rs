@@ -151,6 +151,7 @@ impl Past {
                 call_id,
                 ok: false,
                 summary,
+                ..
             } if call_id.starts_with(CHECK_CALL) => {
                 self.failures += 1;
                 self.next = Next::Tell(summary.clone());
@@ -272,6 +273,7 @@ mod tests {
             tool: CHECK.into(),
             summary: String::new(),
             call_id: check_call(1),
+            detail: None,
         }
     }
 
@@ -280,6 +282,7 @@ mod tests {
             call_id: check_call(1),
             ok: false,
             summary: "it broke".into(),
+            detail: None,
         }
     }
 

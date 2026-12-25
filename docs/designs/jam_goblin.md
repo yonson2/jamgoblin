@@ -367,8 +367,8 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
 | `run_started` | `task` (none for producer runs), `role` (worker, reviewer, producer), `runtime`, `runtime_version`, `model`, `effort` |
 | `text_delta` | `text` (a streamed piece of the agent's reply). Live only: it is sent over the protocol but never written to a log. At the end of each turn the recorder writes one `message` with the joined text. |
 | `message` | `role` (agent, director, system), `text` |
-| `tool_call` | `tool`, `summary` (short, human-readable), `call_id` |
-| `tool_result` | `call_id`, `ok`, `summary` |
+| `tool_call` | `tool`, `summary` (short, human-readable), `call_id`, optional `detail` (the whole command or change, when it says more than `summary`) |
+| `tool_result` | `call_id`, `ok`, `summary`, optional `detail` (the whole answer). The recorder cuts a long `detail` in the middle |
 | `usage` | `input_tokens`, `output_tokens`, `cost` (when known), `plan_window` (when the CLI reports it) |
 | `state` | `state` (working, waiting, paused, done, failed), `reason`, `decision` (the decision it waits for, when the state is waiting) |
 | `rate_limited` | `until` (when known), `source` |

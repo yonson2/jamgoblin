@@ -327,6 +327,7 @@ async fn a_task_becomes_a_new_version_of_the_game() {
                 call_id,
                 ok,
                 summary,
+                ..
             } if call_id.starts_with("check-") => Some((ok, summary)),
             _ => None,
         })

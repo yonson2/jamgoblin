@@ -24,7 +24,7 @@ use crate::agent_socket::AgentSocket;
 use crate::projects::{LoadedProject, rejected};
 use crate::recorder::Recorder;
 use crate::tools::{Run, find};
-use crate::{Service, agents, notes, runs, scheduler, versions, worker};
+use crate::{Service, agents, awake, notes, runs, scheduler, versions, worker};
 
 /// The role and its rules, in the order of `pack.toml`.
 const INSTRUCTIONS: &[&str] = &[
@@ -513,6 +513,7 @@ async fn session(service: &Service, project: &Arc<LoadedProject>, turn: &mut Tur
         },
         temp: folder,
     };
+    let _awake = awake::hold();
     let mut session = Session::start(&spec)?;
     let recorded = record(service, &mut session, &mut turn.recorder).await;
     session.end().await;

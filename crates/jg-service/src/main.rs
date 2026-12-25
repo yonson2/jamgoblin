@@ -2,6 +2,7 @@
 
 mod agent_socket;
 mod agents;
+mod awake;
 mod builds;
 mod git;
 mod lifecycle;
