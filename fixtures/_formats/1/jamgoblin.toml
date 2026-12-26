@@ -1,0 +1,7 @@
+schema_version = 1
+engine = "bevy"
+engine_version = "0.20.1"
+targets = ["macos", "web"]
+shape = "wide"
+title = "Moss \"Tower\" Knight"
+created = 2026-12-24

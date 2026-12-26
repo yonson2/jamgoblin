@@ -702,6 +702,7 @@ impl Worker<'_> {
             model: String::new(),
             effort: None,
             session: None,
+            pack: None,
         }
     }
 
@@ -927,7 +928,6 @@ mod tests {
             department: Department::Code,
             milestone: "First playable".into(),
             depends_on: Vec::new(),
-            reviews: Vec::new(),
             thing: None,
             note: None,
             created: today,

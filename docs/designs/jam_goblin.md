@@ -298,12 +298,14 @@ The app and the service ship together in one installer, with the same version. I
 *   The app holds no project state that the service did not send.
 *   **One writer of project state.** Only the service writes `jamgoblin.toml` and `.jamgoblin/`. Agents write game files and source media in their worktrees. The app asks for changes through commands. Agents ask through the MCP tools. From M2, when the service writes files, it records the content hash of each write, and the watcher ignores a change whose file still has that hash, so it recognises the service's own writes by content, not by timing. Any other change (for example a hand edit or `git pull`) is re-read and re-validated, and a new snapshot is pushed to every subscribed app.
 
-### The game repository: project format v0
+### The game repository: the project format
+
+The format is fixed from version 1 (M3). One number, `SCHEMA_VERSION`, counts for every file here and for the lines of the logs. Each change of a file raises it by one and adds a step to `jg-domain/src/migrate.rs`. `fixtures/_formats/<version>/` holds one small game of each version for ever, and a test opens and moves each one.
 
 ```text
 my-game/
-├── jamgoblin.toml          # schema_version, process_pack_version, engine, engine_version,
-│                           # targets, title, created, artwork (optional)
+├── jamgoblin.toml          # schema_version, engine, engine_version, targets, shape,
+│                           # title, created
 ├── .jamgoblin/
 │   ├── game-card.toml     # the game in a few lines, from the director's idea
 │   ├── tasks/
@@ -341,12 +343,11 @@ my-game/
       - `department`: producer, art, audio, story, code or qa. Audio covers music, sound effects and voice. Qa is the second-opinion desk;
       - `milestone`: a milestone of the director's game, not of Jam Goblin;
       - `depends_on`: a list of item references, written `"task:0005"` or `"decision:0003"`. Tasks and decisions have separate number sequences;
-      - `reviews`: which review points apply;
       - `created`, `updated`.
     - Body sections: Goal, Approach, Notes. Notes holds the dated decision lines and costs.
     - The path never changes. The status is only the header field, so a status change is a one-line edit that git merges cleanly.
 *   **Decision file.** Header fields: `id`, `title`, `kind` (taste, scope, money, shipping), `options` (a list of label and description, and an optional `choice`: the value of `GAME_CHOICE` that makes the game play this way), `after` (optional: the task that puts these ways in the game), `recommendation` (optional; the very first "the game" decision has none, as in the owner's Bevy template), `decided_at`, `choice`. There is no status field: a decision is waiting until `choice` is set. The body holds the context. When the decision is made, the director's own words are added under "Director".
-*   **Review record.** Header: `task`, `point` (pitch, task, milestone start, milestone end, style), `reviewer_role`, `runtime`, `model`, `verdict` (pass, findings, unfinished), and one `[[findings]]` for each finding with its `weight` (must, could) and `text`. Body: what the reviewer did not look at, or why it did not finish.
+*   **Review record.** Header: `task`, `point` (task), `runtime`, `model`, `verdict` (pass, findings, unfinished), and one `[[findings]]` for each finding with its `weight` (must, could) and `text`. Body: what the reviewer did not look at, or why it did not finish.
 *   **Asset sidecar (provenance).** One JSON file, `<media file>.json`, next to each generated or imported source file in `art-src/` or `audio-src/`. It holds `provider`, `model`, `prompt`, `cost`, `created`, `task` and `sources` (the paths of the files it was made from, if any). It holds no rights. An agent may write it.
 *   **Rights record (usage rights).** One TOML file per stamped file, at `.jamgoblin/rights/<content hash>.toml`. This is the shape of the owner's template ledger.
     - Fields: `path`, `content_hash`, `sources` (the paths of the source files), `plan`, `commercial` (yes, no, unknown), `evidence` (how the plan was found), `terms_url`, `stamped_by` (service or director) and `stamped_at`.
@@ -358,9 +359,9 @@ my-game/
 *   **Run logs on their own branch.** `.jamgoblin/runs/` and `.jamgoblin/chat/` are ignored by the main branch. The service commits them to the orphan branch `jamgoblin/runs` with git plumbing commands, with no checkout. A push of the main branch does not publish them. When a clone has no log files, the service restores them from that branch. (M2. In M1 the fixtures hold the files directly.)
 *   **Validation.** A file that does not parse, or that breaks a rule (unknown status, missing dependency, two tasks with the same id), becomes a **failed check** that names the file and the problem. The project still opens, the broken item is shown as broken, and the tasks that depend on it stay blocked.
 
-### Event log v0
+### The event log
 
-One JSON object per line. Every line has `v` (schema version, 0 until it is frozen as 1), `ts` (UTC time), `run` (run id) and `seq` (counter within the run).
+One JSON object per line. Every line has `v` (the version of the format when the line was written; old lines are never written again), `ts` (UTC time), `run` (run id) and `seq` (counter within the run).
 
 | `kind` | Extra fields |
 |---|---|
@@ -469,7 +470,7 @@ The owner asked for asks on package installs and on deleting important files. Th
 3. **Deleted files (at the merge).** Inside its worktree, an agent can delete any file, because the service's commits keep the earlier version. Before the merge, the service lists deleted files with rename detection on, and leaves out files that the build generates. Deleted media files (under `art-src/`, `audio-src/` and the media files in `game/`) and files that the director added go to "Needs you" as one check. Other deletions show in the task summary.
 
 *   **Asks are events.** The log gets two new event kinds: `ask` (`ask` id, `ask_kind`, `summary`, `paths`) and `ask_answered` (`ask` id, `answer`). All three asks use them: `ask_kind` is `write_access`, `new_dependencies` or `deleted_files`, and the two merge asks go to the log of the run that made the task branch. The snapshot lists open asks from the log. A paused run holds no process, so a drained service, an idle exit or a crash does not lose an ask. The next service shows it in "Needs you", and answering it resumes the run.
-*   **Rejected at the merge, with no ask:** a commit that touches `.jamgoblin/` (as before) or `jamgoblin.toml` (a process pack upgrade needs the director), and a symbolic link that points outside the repository. The service opens project files without following symbolic links.
+*   **Rejected at the merge, with no ask:** a commit that touches `.jamgoblin/` (as before) or `jamgoblin.toml`, and a symbolic link that points outside the repository. The service opens project files without following symbolic links.
 *   Changes under `.github/` go to "Needs you" with the new dependencies, because CI workflows can publish and use secrets.
 
 #### Director actions
@@ -729,8 +730,8 @@ For each OS and each driver, a probe session tries each of these. Each try must 
     *   The studio clips are decoded while they play, a few frames ahead, so their length costs no memory (owner, 2026-12-22; there was a budget of 72 MiB for decoded frames).
 *   **Compatibility, rollout and rollback**
     *   The app and the service ship together with the same version. The socket name carries the build version, and from M2 each build's service runs from its own versioned folder, so an update starts a new service next to the old one. The old service is drained, not killed.
-    *   `jamgoblin.toml` carries `schema_version`. Version 0 (M1) is unstable and has no migration. From version 1, a newer app migrates a project forward only in its own commit, so a rollback is `git revert`. An older app refuses to open a newer project and names the version it needs.
-    *   The process pack version is pinned per project in `jamgoblin.toml`. A new pack applies only when the director accepts the upgrade.
+    *   `jamgoblin.toml` carries `schema_version`. A newer app migrates a project forward when it opens it, only in its own commit, so a rollback is `git revert`. An older app refuses to open a newer project and names the version it needs.
+    *   The process pack follows the app, because its rules, its tools and the code belong together. The start of each run records the version of the pack.
     *   Agent CLIs run only inside their supported version ranges (Q5). Output a driver does not understand becomes an `unknown` event and never a crash.
 *   **Licensing**
     *   Every crate in the dependency tree must have a licence compatible with GPL-3.0-or-later. `cargo-deny` allows a fixed list of SPDX licences and denies everything else, AGPL included (item 8). Q10 covers the remaining licence questions.
@@ -1158,7 +1159,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 *   **Type / Scope**: Rust module, event log v0.
 *   **Proposed Changes**:
     - `EventLine { v: u32, ts: DateTime, run: RunId, seq: u64, event: Event }`.
-    - `Event` is a tagged enum on `kind`, with exactly the kinds and fields of the "Event log v0" table in the Technical Plan.
+    - `Event` is a tagged enum on `kind`, with exactly the kinds and fields of the "The event log" table in the Technical Plan.
     - **Field types:** `task: Option<TaskId>`, `decision: Option<DecisionId>`, `cost: Option<Cost>`, `until: Option<DateTime>`, `input_tokens` and `output_tokens: u64`, `ok: bool`, `state` and `outcome` as enums, `effort` and `plan_window` as `Option<String>`. Every other field is `String`.
     - **`fn parse_line(path: &RelPath, line_no: u32, text: &str) -> Result<EventLine, CheckFailure>`:**
       - valid JSON with a higher `v`, or with an unknown `kind`, gives `Ok` with `Event::Unknown { raw }`;

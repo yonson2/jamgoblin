@@ -255,6 +255,7 @@ impl Reader {
             effort: self.effort.clone(),
             // Only a worker's sessions are saved.
             session: (self.role == Role::Worker).then(|| text(&value["session_id"])),
+            pack: None,
         }]
     }
 

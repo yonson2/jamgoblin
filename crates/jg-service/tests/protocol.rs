@@ -595,6 +595,20 @@ fn copy_folder(from: &Path, to: &Path) {
 }
 
 #[tokio::test]
+async fn an_older_game_moves_when_it_opens() {
+    let service = start().await;
+    let mut client = Client::ready(&service).await;
+    let copy = tempfile::tempdir().unwrap();
+    copy_folder(&fixture("_formats/0"), copy.path());
+    let root = copy.path().canonicalize().unwrap();
+    let project = client.open(&root).await;
+    let snapshot = client.subscribe(&project).await;
+    assert_eq!(snapshot.checks, []);
+    assert!(jg_store::moved_files(&root).unwrap().is_none());
+    assert_eq!(jg_store::load_project(&root).unwrap(), snapshot);
+}
+
+#[tokio::test]
 async fn a_file_change_pushes_a_new_snapshot() {
     let service = start().await;
     let mut client = Client::ready(&service).await;
@@ -653,7 +667,7 @@ async fn studio_images_are_read_blobs_and_a_replaced_preview_pushes_its_hash() {
     let project = client.open(&root).await;
     let snapshot = client.subscribe(&project).await;
 
-    let artwork = snapshot.config.ok().unwrap().artwork.clone().unwrap();
+    let artwork = RelPath::new("art-src/hero.png");
     let asset = snapshot.assets.iter().find(|a| a.media == artwork).unwrap();
     assert_eq!(
         blob_hash(&mut client, &project, artwork.as_str()).await,
@@ -673,49 +687,6 @@ async fn studio_images_are_read_blobs_and_a_replaced_preview_pushes_its_hash() {
         }
     }
     assert_eq!(blob_hash(&mut client, &project, GAME_PREVIEW).await, new);
-}
-
-#[tokio::test]
-async fn set_artwork_writes_the_config_and_pushes_the_snapshot() {
-    let service = start().await;
-    let mut client = Client::ready(&service).await;
-    let copy = tempfile::tempdir().unwrap();
-    copy_folder(&fixture("export-blocked"), copy.path());
-    let root = copy.path().canonicalize().unwrap();
-    let project = client.open(&root).await;
-    client.subscribe(&project).await;
-
-    for artwork in [Some(RelPath::new("art-src/tiles.png")), None] {
-        let mut pushed = Vec::new();
-        let reply = client
-            .command_with(
-                CommandBody::SetArtwork {
-                    project: project.clone(),
-                    artwork: artwork.clone(),
-                },
-                &mut pushed,
-            )
-            .await;
-        assert_eq!(reply, ReplyResult::Ok(ReplyBody::Done));
-        let on_disk = jg_store::load_project(&root).unwrap();
-        assert_eq!(on_disk.config.ok().unwrap().artwork, artwork);
-        let shows = |event: &PushEvent| matches!(event, PushEvent::Snapshot { snapshot, .. } if **snapshot == on_disk);
-        if !pushed.iter().any(shows) {
-            while !shows(&client.push().await) {}
-        }
-    }
-
-    for wrong in ["audio-src/theme.wav", "art-src/missing.png", "../hero.png"] {
-        let reply = client
-            .command(CommandBody::SetArtwork {
-                project: project.clone(),
-                artwork: Some(RelPath::new(wrong)),
-            })
-            .await;
-        assert!(is_rejected(&reply), "{wrong}: {reply:?}");
-    }
-    let config = jg_store::load_project(&root).unwrap().config;
-    assert_eq!(config.ok().unwrap().artwork, None);
 }
 
 /// `(log, index)` of every line of every log, in replay order.

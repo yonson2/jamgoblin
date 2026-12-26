@@ -1,6 +1,6 @@
 # The process pack: the rules, the roles and the starter items of every game.
-# `jamgoblin.toml` records the version that a game uses.
-version = "0.1.0"
+# The start of each run records this version in its log.
+version = "0.2.0"
 
 # The review points. `task`: another goblin looks at the work of a planned task that changes the code.
 review_points = ["task"]

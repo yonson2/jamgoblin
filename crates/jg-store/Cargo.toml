@@ -13,6 +13,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+time.workspace = true
 # Reads each fixture's expect.toml.
 toml.workspace = true
 

@@ -1,0 +1,7 @@
+name = "Moss Knight"
+you_are = "A knight made of moss"
+you_do = "Jump from stone to stone"
+you_win = "You reach the top of the tower"
+it_feels = "Calm and green"
+you_play_it = "On a computer, with the arrow keys"
+colours = ["#1d1b4c", "#ff8a5c"]

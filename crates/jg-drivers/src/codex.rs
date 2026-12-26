@@ -296,6 +296,7 @@ impl Codex {
             model: text(&result["model"]),
             effort: self.effort.clone(),
             session: (self.role == Role::Worker).then_some(thread),
+            pack: None,
         }]
     }
 

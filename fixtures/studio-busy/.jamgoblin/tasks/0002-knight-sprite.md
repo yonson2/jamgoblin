@@ -4,7 +4,6 @@ title = "Knight sprite"
 status = "active"
 department = "art"
 milestone = "First playable"
-reviews = ["task"]
 created = 2026-12-12
 updated = 2026-12-16
 +++

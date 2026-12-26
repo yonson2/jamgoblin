@@ -1,0 +1,9 @@
+name = "The tower"
+what = "A tower of stones"
+task = "0001"
+run = "r-0123456789ab"
+tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+before = 0
+state = "kept"
+made = 2026-12-24T18:10:00Z
+decided = 2026-12-24T18:20:00Z

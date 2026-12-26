@@ -92,7 +92,6 @@ pub fn with_versions(mut project: ProjectModel) -> ProjectModel {
         parsed: Ok(Review {
             task: TaskId(task),
             point: ReviewPoint::Task,
-            reviewer_role: "second-opinion".to_owned(),
             runtime: "claude-code".to_owned(),
             model: "m".to_owned(),
             verdict,

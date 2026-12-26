@@ -38,7 +38,7 @@ fn each_kind_parses_and_writes_back() {
 
 #[test]
 fn newer_version_is_unknown() {
-    let text = r#"{"v":1,"ts":"2026-12-16T10:42:07Z","run":"r-art","seq":3,"kind":"message","role":"agent","text":"Hi"}"#;
+    let text = r#"{"v":99,"ts":"2026-12-16T10:42:07Z","run":"r-art","seq":3,"kind":"message","role":"agent","text":"Hi"}"#;
     let line = parse_line(&path(), 1, text).unwrap();
     assert_eq!(
         line.event,

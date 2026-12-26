@@ -1,0 +1,9 @@
+schema_version = 0
+process_pack_version = "0.1.0"
+engine = "bevy"
+engine_version = "0.20.1"
+targets = ["macos", "web"]
+shape = "wide"
+title = "Moss \"Tower\" Knight"
+created = 2026-12-24
+artwork = "art-src/moss.png"

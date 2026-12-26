@@ -287,6 +287,7 @@ mod tests {
             model: "m".into(),
             effort: None,
             session: Some("s-1".into()),
+            pack: None,
         }
     }
 

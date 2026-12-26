@@ -8,6 +8,8 @@ use crate::common::{
     Date, RelPath, TomlWriter, date_from_toml, field_error, format_date, parse_toml,
 };
 
+pub const CONFIG: &str = "jamgoblin.toml";
+
 word_enum!(Engine { Bevy = "bevy" });
 
 word_enum!(Target {
@@ -46,7 +48,6 @@ impl Shape {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
     pub schema_version: u32,
-    pub process_pack_version: String,
     pub engine: Engine,
     pub engine_version: String,
     pub targets: Vec<Target>,
@@ -54,15 +55,12 @@ pub struct ProjectConfig {
     pub shape: Shape,
     pub title: String,
     pub created: Date,
-    /// The image the director selected for the studio easel.
-    pub artwork: Option<RelPath>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfig {
     schema_version: u32,
-    process_pack_version: String,
     engine: Engine,
     engine_version: String,
     #[serde(default)]
@@ -70,14 +68,17 @@ struct RawConfig {
     shape: Option<Shape>,
     title: String,
     created: toml::value::Datetime,
-    artwork: Option<String>,
+}
+
+/// The format version of a project.
+pub fn schema(text: &str) -> Option<u32> {
+    let table: toml::Table = text.parse().ok()?;
+    u32::try_from(table.get("schema_version")?.as_integer()?).ok()
 }
 
 /// The schema version a project needs, when it is newer than this build can read.
 pub fn needed_schema(text: &str) -> Option<u32> {
-    let table: toml::Table = text.parse().ok()?;
-    let version = u32::try_from(table.get("schema_version")?.as_integer()?).ok()?;
-    (version > SCHEMA_VERSION).then_some(version)
+    schema(text).filter(|version| *version > SCHEMA_VERSION)
 }
 
 pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig, CheckFailure> {
@@ -103,21 +104,18 @@ pub fn parse_project_config(path: &RelPath, text: &str) -> Result<ProjectConfig,
     let raw: RawConfig = parse_toml(path, text, 1)?;
     Ok(ProjectConfig {
         schema_version: raw.schema_version,
-        process_pack_version: raw.process_pack_version,
         engine: raw.engine,
         engine_version: raw.engine_version,
         targets: raw.targets,
         shape: raw.shape.unwrap_or(Shape::Upright),
         title: raw.title,
         created: date_from_toml(&raw.created).map_err(|e| field_error(path, "created", e))?,
-        artwork: raw.artwork.map(RelPath::new),
     })
 }
 
 pub fn write_project_config(config: &ProjectConfig) -> String {
     TomlWriter::default()
         .raw("schema_version", config.schema_version)
-        .str("process_pack_version", &config.process_pack_version)
         .str("engine", config.engine.as_str())
         .str("engine_version", &config.engine_version)
         .list("targets", &config.targets)
@@ -127,6 +125,5 @@ pub fn write_project_config(config: &ProjectConfig) -> String {
         )
         .str("title", &config.title)
         .raw("created", format_date(config.created))
-        .opt_str("artwork", config.artwork.as_ref().map(RelPath::as_str))
         .finish()
 }

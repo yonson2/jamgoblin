@@ -1,10 +1,10 @@
-//! Event log v0: one JSON object per line.
+//! The event log: one JSON object per line.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 
-use crate::EVENT_VERSION;
+use crate::SCHEMA_VERSION;
 use crate::check::CheckFailure;
 use crate::common::{Cost, DateTime, DecisionId, RelPath, RunId, TaskId};
 use crate::note::Note;
@@ -42,7 +42,7 @@ word_enum!(Outcome {
     Paused = "paused",
 });
 
-/// The kinds and fields of the "Event log v0" table in the design, in that order.
+/// The kinds and fields of the table "The event log" in the design, in that order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
@@ -58,6 +58,9 @@ pub enum Event {
         /// The vendor's session or thread id, so a paused run can resume.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
+        /// The version of the process pack: the rules that the agent got.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pack: Option<String>,
     },
     TextDelta {
         text: String,
@@ -186,7 +189,7 @@ pub fn parse_line(path: &RelPath, line_no: u32, text: &str) -> Result<EventLine,
         .get("kind")
         .and_then(Value::as_str)
         .is_some_and(|kind| KNOWN_KINDS.contains(&kind));
-    let event = if v > EVENT_VERSION || !known {
+    let event = if v > SCHEMA_VERSION || !known {
         Event::Unknown {
             raw: text.to_owned(),
         }

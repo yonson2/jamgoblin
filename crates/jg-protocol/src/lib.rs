@@ -72,11 +72,6 @@ pub enum CommandBody {
         offset: u64,
         len: u32,
     },
-    /// Selects the studio artwork, a PNG file in the project. `None` clears it.
-    SetArtwork {
-        project: ProjectId,
-        artwork: Option<RelPath>,
-    },
     Decide {
         project: ProjectId,
         decision: DecisionId,
@@ -210,6 +205,10 @@ pub enum CommandBody {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a message is sent at once, never kept"
+)]
 pub enum ServiceMessage {
     Welcome {
         protocol_version: u32,

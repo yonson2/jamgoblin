@@ -145,7 +145,6 @@ impl Studio {
             department: Department::Code,
             milestone: "First playable".to_owned(),
             depends_on: Vec::new(),
-            reviews: Vec::new(),
             thing: None,
             note: None,
             created: date!(2026 - 12 - 22),

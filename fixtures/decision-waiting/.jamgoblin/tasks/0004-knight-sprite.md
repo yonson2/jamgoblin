@@ -5,7 +5,6 @@ status = "open"
 department = "art"
 milestone = "First playable"
 depends_on = ["decision:0003"]
-reviews = ["task"]
 created = 2026-12-12
 updated = 2026-12-12
 +++

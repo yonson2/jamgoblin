@@ -96,7 +96,6 @@ impl Worker<'_> {
         self.write(Review {
             task: self.task,
             point: ReviewPoint::Task,
-            reviewer_role: "second-opinion".to_owned(),
             runtime,
             model,
             verdict,

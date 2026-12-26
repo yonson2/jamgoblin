@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, PoisonError, RwLock};
 
 use anyhow::{Context as _, anyhow};
-use jg_domain::asset::{artwork_asset, parse_rights, write_rights};
+use jg_domain::SCHEMA_VERSION;
+use jg_domain::asset::{parse_rights, write_rights};
 use jg_domain::common::{Entry, ProjectId, RelPath};
 use jg_domain::event::Role;
-use jg_domain::project::{ProjectConfig, Target};
+use jg_domain::project::Target;
 use jg_domain::snapshot::{GAME_PREVIEW, LogRef, ProjectSnapshot, RunState, replay_start};
 use jg_protocol::{
     GAME_IN_USE, Glance, MAX_BLOB_CHUNK, PlayBuild, PushEvent, ReplyBody, ReplyResult, WebBuild,
@@ -197,6 +198,11 @@ impl Projects {
                 Ok(lock) => lock,
                 Err(result) => return result,
             };
+            if self.replay.is_none()
+                && let Err(error) = move_files(&root)
+            {
+                tracing::warn!(%error, "cannot move the game to the new format");
+            }
             tracing::info!(project = id.as_str(), root = %root.display(), "project opened");
             let draft = self
                 .drafts()
@@ -457,17 +463,6 @@ impl LoadedProject {
 }
 
 impl LoadedProject {
-    pub async fn set_artwork(self: &Arc<Self>, artwork: Option<RelPath>) -> ReplyResult {
-        if self.replay.is_some() {
-            return rejected("a replayed project is read-only");
-        }
-        let project = Arc::clone(self);
-        match tokio::task::spawn_blocking(move || project.write_artwork(artwork)).await {
-            Ok(result) => result,
-            Err(error) => internal(&error),
-        }
-    }
-
     /// Changes one task or decision file (blocking). `change` gets the files on disk now, and
     /// returns the path, the new text and the answer.
     pub fn write_item(
@@ -532,32 +527,6 @@ impl LoadedProject {
         self.reload();
         Ok(())
     }
-
-    /// Checks the choice against the files on disk now, writes `jamgoblin.toml`, and reloads.
-    fn write_artwork(&self, artwork: Option<RelPath>) -> ReplyResult {
-        let _writes = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
-        let snapshot = match jg_store::load_project(&self.root) {
-            Ok(snapshot) => snapshot,
-            Err(error) => return store_error(&error),
-        };
-        let Some(config) = snapshot.config.ok() else {
-            return rejected("jamgoblin.toml has an error; fix it first");
-        };
-        if let Some(path) = &artwork
-            && artwork_asset(&snapshot.assets, path).is_none()
-        {
-            return rejected("the artwork must be a PNG file in the project");
-        }
-        let config = ProjectConfig {
-            artwork,
-            ..config.clone()
-        };
-        if let Err(error) = jg_store::write_config(&self.root, &config) {
-            return store_error(&error);
-        }
-        self.reload();
-        ReplyResult::Ok(ReplyBody::Done)
-    }
 }
 
 fn glance(snapshot: &ProjectSnapshot, picture: Vec<u8>, live: bool) -> Glance {
@@ -598,6 +567,28 @@ fn restore_logs(root: &Path) {
     }
 }
 
+/// Gives the files of an older game the format of this Jam Goblin, in a commit of its own.
+fn move_files(root: &Path) -> anyhow::Result<()> {
+    let Some(files) = jg_store::moved_files(root)? else {
+        return Ok(());
+    };
+    // A draft has no Git.
+    let repo = root.join(".git").exists().then(|| Repo::open(root));
+    let repo = repo.transpose()?;
+    let commit = |message: &str| {
+        repo.as_ref()
+            .map_or(Ok(false), |r| r.commit_records(message))
+    };
+    commit("Save the project files")?;
+    for (path, text) in &files {
+        jg_store::write_file(root, path, text)?;
+    }
+    commit(&format!(
+        "Move the project files to format {SCHEMA_VERSION}"
+    ))?;
+    Ok(())
+}
+
 async fn blocking(
     work: impl FnOnce() -> Result<ReplyBody, StoreError> + Send + 'static,
 ) -> ReplyResult {
@@ -631,5 +622,38 @@ fn store_error(error: &StoreError) -> ReplyResult {
             message: error.to_string(),
         },
         other => rejected(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::new_game::tests::moss_knight;
+
+    #[test]
+    fn an_older_game_moves_in_a_commit_of_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        let root = moss_knight(home.path());
+        let repo = Repo::open(&root).unwrap();
+        let config = root.join("jamgoblin.toml");
+        let new = fs::read_to_string(&config).unwrap();
+        let old = new.replace("schema_version = 1\n", "schema_version = 0\n");
+        let old = old.replace("engine =", "process_pack_version = \"0.1.0\"\nengine =");
+        fs::write(&config, old).unwrap();
+        repo.commit_records("An older game").unwrap();
+        let task = ".jamgoblin/tasks/0001-a.md";
+        jg_store::write_file(&root, &RelPath::new(task), "+++\nreviews = []\n+++\n").unwrap();
+
+        move_files(&root).unwrap();
+        let moved = repo.main_commit().unwrap();
+        // This game has only the browser, which no director chose.
+        let new = new.replace("targets = [\"web\"]\n", "");
+        assert_eq!(fs::read_to_string(&config).unwrap(), new);
+        assert_eq!(fs::read_to_string(root.join(task)).unwrap(), "+++\n+++\n");
+        assert_ne!(repo.added_in(task).unwrap(), Some(moved.clone()));
+        assert!(!repo.commit_records("Nothing is left").unwrap());
+
+        move_files(&root).unwrap();
+        assert_eq!(repo.main_commit().unwrap(), moved);
     }
 }

@@ -21,7 +21,7 @@ Keep one source of truth for task status in the app model.
 
 | Crate | Kind | Job |
 | :--- | :--- | :--- |
-| `jg-domain` | library | Project format v0 and the event log. Types, parse, write, rules. No I/O. |
+| `jg-domain` | library | The project format and the event log. Types, parse, write, rules. No I/O. |
 | `jg-store` | library | Reads a project folder into a `ProjectSnapshot`. Reads and appends logs. |
 | `jg-protocol` | library | Messages between the app and the service. Uses only `jg-domain` types. |
 | `jg-service` | binary `jamgoblind` | Opens projects, watches files, records runs, serves the protocol. |
@@ -86,6 +86,7 @@ The app starts `jamgoblind` from its own folder when no service answers, so buil
 - Behind the scenes (`views/goblins.rs`, `models/log.rs`): the Goblins screen shows every job and its whole log, with `ReadLog` and then the live lines. `tool_call` and `tool_result` have a `detail` with the whole command and answer, without secrets and cut at 6000 characters.
 - Awake (`awake.rs`): while a goblin works, a Mac on its charger does not sleep. Not on the battery.
 - Stuck work: `ResumeRun` tries again, `LeaveOut` closes the task without its work. `Rest` stops the goblins of every game until the director lets them work again (`<data>/rest`).
+- Format (`jg-domain/src/migrate.rs`): one number, `SCHEMA_VERSION`, for every file of a game and for the lines of its logs. **Each** change of a file, also a new optional field, needs a new number, a step, and the game of the new version in `fixtures/_formats/`. `crates/jg-store/tests/formats.rs` fails without them. Never change a stored game. An older game is read in the new format at once, and its files move in one commit when it opens.
 - Usage rights (`rights.rs`): `AnswerRights` is the director's own answer about a file that nobody knows the rights of. It never changes the terms of a provider.
 - Files in `templates/` are MIT-0, with no GPL header. `jg-engine-bevy` embeds them.
 - Git (`git.rs`): every command has `--git-dir` and `--work-tree`, hooks and fsmonitor off, no system config, no inherited `GIT_*` variables, and the director as author and committer.

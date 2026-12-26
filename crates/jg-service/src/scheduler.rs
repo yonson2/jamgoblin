@@ -474,7 +474,6 @@ mod tests {
                 department: Department::Code,
                 milestone: "M".into(),
                 depends_on: depends_on.to_vec(),
-                reviews: Vec::new(),
                 thing: None,
                 note: None,
                 created: date!(2026 - 12 - 22),

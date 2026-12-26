@@ -1,0 +1,14 @@
+{
+  "provider": "hand",
+  "model": "none",
+  "prompt": "A knight made of moss",
+  "cost": "0.053",
+  "created": "2026-12-24T17:00:00Z",
+  "task": "0001",
+  "sources": [
+    "art-src/moss.png"
+  ],
+  "seed": "7",
+  "url": "https://example.com/moss",
+  "content_hash": "833e817aac13997f234d1274c1d715cdd396f5a6ef21a0344aaf534ca14d6f21"
+}

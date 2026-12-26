@@ -1,7 +1,6 @@
 +++
 task = "0004"
 point = "task"
-reviewer_role = "second-opinion"
 runtime = "codex"
 model = "gpt-6.3"
 verdict = "findings"

@@ -19,7 +19,7 @@ use crate::git::{self, Repo};
 use crate::tokens;
 
 /// The version in `templates/process/pack.toml`.
-const PACK_VERSION: &str = "0.1.0";
+pub const PACK_VERSION: &str = "0.2.0";
 /// The talk with the producer.
 const CHAT: &str = ".jamgoblin/chat";
 
@@ -61,14 +61,12 @@ pub fn create(
 fn config(title: &str, targets: Vec<Target>, now: DateTime) -> ProjectConfig {
     ProjectConfig {
         schema_version: SCHEMA_VERSION,
-        process_pack_version: PACK_VERSION.to_owned(),
         engine: Engine::Bevy,
         engine_version: BEVY_VERSION.to_owned(),
         shape: Shape::of(&targets),
         targets,
         title: title.to_owned(),
         created: now.date(),
-        artwork: None,
     }
 }
 

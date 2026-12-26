@@ -26,7 +26,7 @@ fn decision(id: &str, extra: &str) -> String {
     )
 }
 
-const CONFIG: &str = "schema_version = 0\nprocess_pack_version = \"0.1.0\"\nengine = \"bevy\"\n\
+const CONFIG: &str = "schema_version = 1\nengine = \"bevy\"\n\
     engine_version = \"0.20.1\"\ntitle = \"T\"\ncreated = 2026-12-16\n";
 
 fn data(tasks: &[String], decisions: &[String]) -> ProjectData {

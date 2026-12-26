@@ -1,0 +1,9 @@
+path = "art-src/moss.png"
+content_hash = "833e817aac13997f234d1274c1d715cdd396f5a6ef21a0344aaf534ca14d6f21"
+sources = ["art-src/moss.png"]
+plan = "Hand made"
+commercial = "yes"
+evidence = "The director drew it"
+terms_url = "https://example.com/terms"
+stamped_by = "director"
+stamped_at = 2026-12-24T18:00:00Z

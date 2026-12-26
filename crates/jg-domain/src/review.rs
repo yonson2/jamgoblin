@@ -8,11 +8,7 @@ use crate::frontmatter;
 use crate::task::Task;
 
 word_enum!(ReviewPoint {
-    Pitch = "pitch",
     Task = "task",
-    MilestoneStart = "milestone_start",
-    MilestoneEnd = "milestone_end",
-    Style = "style",
 });
 
 word_enum!(
@@ -44,7 +40,6 @@ pub struct Finding {
 pub struct Review {
     pub task: TaskId,
     pub point: ReviewPoint,
-    pub reviewer_role: String,
     pub runtime: String,
     pub model: String,
     pub verdict: Verdict,
@@ -64,7 +59,6 @@ pub fn needs_review(task: &Task, changed: &[RelPath]) -> bool {
 struct RawReview {
     task: TaskId,
     point: ReviewPoint,
-    reviewer_role: String,
     runtime: String,
     model: String,
     verdict: Verdict,
@@ -77,7 +71,6 @@ pub fn parse_review(path: &RelPath, text: &str) -> Result<Review, CheckFailure> 
     Ok(Review {
         task: raw.task,
         point: raw.point,
-        reviewer_role: raw.reviewer_role,
         runtime: raw.runtime,
         model: raw.model,
         verdict: raw.verdict,
@@ -91,7 +84,6 @@ pub fn write_review(review: &Review) -> String {
     header
         .str("task", &review.task.to_string())
         .str("point", review.point.as_str())
-        .str("reviewer_role", &review.reviewer_role)
         .str("runtime", &review.runtime)
         .str("model", &review.model)
         .str("verdict", review.verdict.as_str());
@@ -121,7 +113,6 @@ mod tests {
             department: Department::Code,
             milestone: "M".into(),
             depends_on: Vec::new(),
-            reviews: Vec::new(),
             thing: None,
             note: None,
             created: date!(2026 - 12 - 26),

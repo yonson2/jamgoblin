@@ -413,7 +413,6 @@ impl Run {
                 department: args.department,
                 milestone,
                 depends_on: args.depends_on,
-                reviews: Vec::new(),
                 thing: args.thing.as_deref().and_then(notes::thing).or(pointed),
                 note: args.note,
                 created: today,

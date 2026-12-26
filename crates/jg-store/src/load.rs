@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
+use jg_domain::SCHEMA_VERSION;
 use jg_domain::asset::{assets, parse_rights, parse_sidecar};
 use jg_domain::card::{GAME_CARD, GameCard, parse_card};
 use jg_domain::check::CheckFailure;
@@ -11,7 +12,8 @@ use jg_domain::common::{
 };
 use jg_domain::decision::parse_decision;
 use jg_domain::event::EventLine;
-use jg_domain::project::{needed_schema, parse_project_config};
+use jg_domain::migrate::migrate;
+use jg_domain::project::{CONFIG, needed_schema, parse_project_config, schema};
 use jg_domain::review::parse_review;
 use jg_domain::rules;
 use jg_domain::snapshot::{
@@ -25,9 +27,10 @@ use crate::logs::parse_log;
 
 type Parser<T> = fn(&RelPath, &str) -> Result<T, CheckFailure>;
 
-/// Reads a project folder. A broken file adds a failed check; it never stops the load.
+/// Reads a project folder. A broken file adds a failed check; it never stops the load. An older
+/// game is read as if its files had the format of this Jam Goblin already.
 pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
-    let config_text = match fs::read_to_string(root.join("jamgoblin.toml")) {
+    let config_text = match fs::read_to_string(root.join(CONFIG)) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(StoreError::NotAProject);
@@ -37,11 +40,8 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     if let Some(needed) = needed_schema(&config_text) {
         return Err(StoreError::NewerSchema { needed });
     }
-    let config_path = RelPath::new("jamgoblin.toml");
-    let config = Entry {
-        parsed: parse_project_config(&config_path, &config_text),
-        path: config_path,
-    };
+    let from = schema(&config_text).unwrap_or(SCHEMA_VERSION);
+    let config = read_entry(root, from, RelPath::new(CONFIG), parse_project_config)?;
 
     let mut files = BTreeMap::new();
     let mut sidecars = Vec::new();
@@ -51,24 +51,24 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
                 let bytes = fs::read(root.join(path.as_str()))?;
                 files.insert(path, ContentHash::of(&bytes));
             } else if dir != "game" && is_sidecar(&path) {
-                sidecars.push(read_entry(root, path, parse_sidecar)?);
+                sidecars.push(read_entry(root, from, path, parse_sidecar)?);
             }
         }
     }
 
     let data = ProjectData {
         config,
-        tasks: read_entries(root, ".jamgoblin/tasks", "md", parse_task)?,
-        decisions: read_entries(root, ".jamgoblin/decisions", "md", parse_decision)?,
-        reviews: read_entries(root, ".jamgoblin/reviews", "md", parse_review)?,
+        tasks: read_entries(root, from, ".jamgoblin/tasks", "md", parse_task)?,
+        decisions: read_entries(root, from, ".jamgoblin/decisions", "md", parse_decision)?,
+        reviews: read_entries(root, from, ".jamgoblin/reviews", "md", parse_review)?,
         sidecars,
-        rights: read_entries(root, ".jamgoblin/rights", "toml", parse_rights)?,
+        rights: read_entries(root, from, ".jamgoblin/rights", "toml", parse_rights)?,
         files,
     };
     let mut checks = rules::check(&data);
-    let card = read_card(root)?;
+    let card = read_card(root, from)?;
     checks.extend(card.iter().filter_map(|card| card.parsed.clone().err()));
-    let versions = read_entries(root, ".jamgoblin/versions", "toml", parse_version)?;
+    let versions = read_entries(root, from, ".jamgoblin/versions", "toml", parse_version)?;
     checks.extend(versions.iter().filter_map(|v| v.parsed.clone().err()));
 
     let mut runs = Vec::new();
@@ -130,11 +130,43 @@ pub fn load_project(root: &Path) -> Result<ProjectSnapshot, StoreError> {
     })
 }
 
-fn read_card(root: &Path) -> Result<Option<Entry<GameCard>>, StoreError> {
+/// The new texts of the files of an older game. `None` when the game has the format of this Jam
+/// Goblin, or when a file does not parse: then no file must change.
+pub fn moved_files(root: &Path) -> Result<Option<Vec<(RelPath, String)>>, StoreError> {
+    let config = RelPath::new(CONFIG);
+    let from = schema(&fs::read_to_string(root.join(CONFIG))?);
+    let Some(from) = from.filter(|from| *from < SCHEMA_VERSION) else {
+        return Ok(None);
+    };
+    let mut paths = walk(root, ".jamgoblin")?;
+    paths.retain(|path| matches!(path.extension(), Some("toml" | "md")));
+    // The last one: it says that the move is complete.
+    paths.push(config);
+    let mut files = Vec::new();
+    for path in paths {
+        let Ok(old) = String::from_utf8(fs::read(root.join(path.as_str()))?) else {
+            return Ok(None);
+        };
+        let Some(new) = migrate(from, &path, &old) else {
+            return Ok(None);
+        };
+        if new != old {
+            files.push((path, new));
+        }
+    }
+    Ok(Some(files))
+}
+
+fn read_card(root: &Path, from: u32) -> Result<Option<Entry<GameCard>>, StoreError> {
     if !root.join(GAME_CARD).exists() {
         return Ok(None);
     }
-    Ok(Some(read_entry(root, RelPath::new(GAME_CARD), parse_card)?))
+    Ok(Some(read_entry(
+        root,
+        from,
+        RelPath::new(GAME_CARD),
+        parse_card,
+    )?))
 }
 
 /// Reads `len` bytes at `offset` of a file in the project. Refuses a path outside the project root.
@@ -230,9 +262,13 @@ fn is_sidecar(path: &RelPath) -> bool {
         .is_some_and(|media| is_media(&RelPath::new(media)))
 }
 
-fn read_entry<T>(root: &Path, path: RelPath, parse: Parser<T>) -> io::Result<Entry<T>> {
+/// Reads a file of a game of version `from`.
+fn read_entry<T>(root: &Path, from: u32, path: RelPath, parse: Parser<T>) -> io::Result<Entry<T>> {
     let bytes = fs::read(root.join(path.as_str()))?;
     let parsed = match String::from_utf8(bytes) {
+        Ok(text) if from < SCHEMA_VERSION => {
+            parse(&path, &migrate(from, &path, &text).unwrap_or(text))
+        }
         Ok(text) => parse(&path, &text),
         Err(_) => Err(CheckFailure::new(&path, None, "the file is not UTF-8 text")),
     };
@@ -241,13 +277,14 @@ fn read_entry<T>(root: &Path, path: RelPath, parse: Parser<T>) -> io::Result<Ent
 
 fn read_entries<T>(
     root: &Path,
+    from: u32,
     dir: &str,
     ext: &str,
     parse: Parser<T>,
 ) -> io::Result<Vec<Entry<T>>> {
     walk_ext(root, dir, ext)?
         .into_iter()
-        .map(|path| read_entry(root, path, parse))
+        .map(|path| read_entry(root, from, path, parse))
         .collect()
 }
 

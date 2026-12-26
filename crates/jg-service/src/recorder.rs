@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use jg_domain::EVENT_VERSION;
+use jg_domain::SCHEMA_VERSION;
 use jg_domain::common::{ContentHash, DateTime, ProjectId, RunId, format_date};
 use jg_domain::event::{Event, EventLine};
 use jg_domain::snapshot::LogRef;
@@ -18,6 +18,8 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::macros::format_description;
 use tokio::sync::broadcast;
+
+use crate::new_game::PACK_VERSION;
 
 const REMOVED: &str = "[removed]";
 /// The role of a message joined from an agent's text pieces.
@@ -270,6 +272,9 @@ impl Recorder {
         if let Event::ToolCall { detail, .. } | Event::ToolResult { detail, .. } = &mut event {
             *detail = detail.take().map(|detail| cut(&detail));
         }
+        if let Event::RunStarted { pack, .. } = &mut event {
+            *pack = Some(PACK_VERSION.to_owned());
+        }
         let line = self.line(event);
         let index = self.own_writes.append(&self.path, &line)?;
         self.push(Some(index), line);
@@ -280,7 +285,7 @@ impl Recorder {
     /// A text piece has the `seq` of the message that will hold it.
     fn line(&self, event: Event) -> EventLine {
         EventLine {
-            v: EVENT_VERSION,
+            v: SCHEMA_VERSION,
             ts: OffsetDateTime::now_utc()
                 .replace_nanosecond(0)
                 .unwrap_or(OffsetDateTime::UNIX_EPOCH),
@@ -350,6 +355,7 @@ mod tests {
             model: "m".into(),
             effort: None,
             session: None,
+            pack: Some(PACK_VERSION.into()),
         }
     }
 
