@@ -205,7 +205,8 @@ pub enum CommandBody {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[expect(
+// Not `expect`: on Windows the variants are small enough.
+#[allow(
     clippy::large_enum_variant,
     reason = "a message is sent at once, never kept"
 )]

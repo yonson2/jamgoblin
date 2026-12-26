@@ -755,8 +755,10 @@ async fn a_stopped_review_begins_again() {
     studio.until_done(1).await;
     assert_eq!(studio.worker(1).unwrap().run, run);
     assert_eq!(studio.reviews()[0].verdict, Verdict::Pass);
-    let ends = [Some(Outcome::Cancelled), Some(Outcome::Done)];
-    assert_eq!(outcomes(&studio), ends);
+    // Both can start in the same second, so their order is open.
+    let ends = outcomes(&studio);
+    assert_eq!(ends.len(), 2);
+    assert!(ends.contains(&Some(Outcome::Cancelled)) && ends.contains(&Some(Outcome::Done)));
 }
 
 #[tokio::test]
