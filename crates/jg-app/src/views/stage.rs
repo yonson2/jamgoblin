@@ -18,7 +18,6 @@ use gpui_kit::{
 use jg_protocol::PlayBuild;
 use jg_protocol::jg_domain::event::Role as RunRole;
 use jg_protocol::jg_domain::note::{STEPS, time_text};
-use jg_protocol::jg_domain::snapshot::RunState;
 use jg_protocol::jg_domain::task::Department;
 use jg_stage::Phase;
 
@@ -845,7 +844,8 @@ impl StageView {
             }));
         let said = format!("{heading}. {}\n\n```\n{log}\n```", words::LET_CODE_LOOK);
         notice(
-            crew(pose, GOBLIN, false),
+            // The card must fit between the bar and the shelf of a small window.
+            crew(pose, 100., false),
             heading,
             text,
             log.to_owned(),
@@ -999,10 +999,8 @@ struct Work {
 
 fn at_work(project: &ProjectModel) -> Option<Work> {
     let run = project
-        .runs
-        .iter()
-        .map(|run| &run.summary)
-        .find(|run| run.role == RunRole::Worker && run.state == RunState::Working)?;
+        .at_work()
+        .filter(|run| run.role != RunRole::Producer)?;
     let task = project.tasks().find(|task| Some(task.id) == run.task)?;
     let what = short_title(run.department, &task.title);
     let who = super::department_name(run.department);

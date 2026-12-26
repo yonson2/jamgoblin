@@ -2,8 +2,8 @@
 # `jamgoblin.toml` records the version that a game uses.
 version = "0.1.0"
 
-# The review points. None yet: reviewers arrive in a later version.
-review_points = []
+# The review points. `task`: another goblin looks at the work of a planned task that changes the code.
+review_points = ["task"]
 
 # What each department makes. A worker gets the line of its task's department.
 [departments]
@@ -43,3 +43,9 @@ tools = [
     "checkpoint",
     "report_check",
 ]
+
+# It can change nothing: the work folder is read-only for it.
+[roles.reviewer]
+instructions = "roles/reviewer.md"
+rules = ["rules/work.md", "rules/code.md"]
+tools = ["record_review"]

@@ -139,13 +139,6 @@ async fn every_client_message_round_trips() {
             },
         },
         ClientMessage::Command {
-            id: 8,
-            body: CommandBody::Approve {
-                project: p.clone(),
-                task: TaskId(5),
-            },
-        },
-        ClientMessage::Command {
             id: 9,
             body: CommandBody::MakeGame {
                 draft: p.clone(),

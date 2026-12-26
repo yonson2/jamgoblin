@@ -19,7 +19,7 @@ use jg_app::views::director::{Bindings, Controls};
 use jg_app::views::play::{Jar, jars};
 use jg_app::views::root::RootView;
 use jg_protocol::jg_domain::common::{Entry, ProjectId, RelPath, RunId};
-use jg_protocol::jg_domain::event::{EventLine, Outcome, parse_line};
+use jg_protocol::jg_domain::event::{EventLine, Outcome, Role as RunRole, parse_line};
 use jg_protocol::jg_domain::snapshot::{LogRef, RunState, replay_start};
 use jg_protocol::jg_domain::task::Department;
 use jg_protocol::jg_domain::version::{VersionState, version_path};
@@ -1184,4 +1184,20 @@ fn a_click_on_who_works_opens_the_log_of_the_work(cx: &mut TestAppContext) {
         });
     });
     assert_eq!(open(cx).2, steps + 1);
+}
+
+#[test]
+fn the_second_goblin_says_what_it_found() {
+    let found = project("review-findings");
+    let busy = common::with_review(project("studio-busy"));
+    let who = busy.at_work().map(|run| run.role);
+    assert_eq!(who, Some(RunRole::Reviewer), "the worker waits for it");
+    let said = |number| found.second_opinion(found.version(number).unwrap());
+    assert_eq!(said(1), None);
+    assert_eq!(
+        said(2).as_deref(),
+        Some(
+            "A second goblin found 2 problems. They went back for repair. 1 small thing is for later."
+        )
+    );
 }

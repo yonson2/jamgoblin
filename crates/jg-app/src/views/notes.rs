@@ -216,7 +216,12 @@ impl NotesView {
         let version = compared.or_else(|| project.new_versions().pop())?;
         let number = version.number;
         let what = version.what.as_deref().unwrap_or_default();
-        let text = format!("**{}** {} {what}", version_title(version), words::IS_READY);
+        let second = project.second_opinion(version).unwrap_or_default();
+        let text = format!(
+            "**{}** {} {what}\n\n{second}",
+            version_title(version),
+            words::IS_READY
+        );
         let buttons = div().flex().flex_wrap().gap(px(8.));
         let buttons = if self.compares == Some(number) {
             buttons.child(

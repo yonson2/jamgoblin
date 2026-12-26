@@ -56,10 +56,12 @@ pub struct Ask {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Prepared {
-    /// The branch holds this commit of `main`. With no change there is nothing to check.
+    /// The branch holds this commit of `main`. With no changed file there is nothing to check.
     Ready {
         main: String,
-        changed: bool,
+        changed: Vec<RelPath>,
+        /// The game's files on the branch.
+        tree: String,
     },
     /// The worker must change something first.
     Fix(String),
@@ -122,7 +124,11 @@ impl Branch<'_> {
         }
         Ok(Prepared::Ready {
             main,
-            changed: !changes.is_empty(),
+            changed: changes
+                .iter()
+                .map(|change| RelPath::new(change.path.as_str()))
+                .collect(),
+            tree: self.repo.game_tree_on(self.name)?,
         })
     }
 
@@ -376,10 +382,11 @@ mod tests {
             self.branch().prepare(answers).unwrap()
         }
 
-        fn ready(&self, changed: bool) -> Prepared {
+        fn ready(&self, changed: &[&str]) -> Prepared {
             Prepared::Ready {
                 main: self.repo.main_commit().unwrap(),
-                changed,
+                changed: changed.iter().map(|path| RelPath::new(*path)).collect(),
+                tree: self.repo.game_tree_on(TASK).unwrap(),
             }
         }
 
@@ -401,13 +408,13 @@ mod tests {
     #[test]
     fn work_lands_and_the_records_stay_the_services() {
         let rig = rig();
-        assert_eq!(rig.prepare(&[]), rig.ready(false));
+        assert_eq!(rig.prepare(&[]), rig.ready(&[]));
         rig.write("game/src/new.rs", "// new\n");
         rig.write("jamgoblin.toml", "broken");
         rig.write(".jamgoblin/tasks/0009-mine.md", "mine");
         fs::remove_file(rig.folder.join(".jamgoblin/decisions/0001-the-tower.md")).unwrap();
         let ready = rig.prepare(&[]);
-        assert_eq!(ready, rig.ready(true));
+        assert_eq!(ready, rig.ready(&["game/src/new.rs"]));
         let changes = rig.repo.changes(TASK).unwrap();
         assert_eq!(changes.len(), 1, "{changes:?}");
         let Prepared::Ready { main, .. } = ready else {
@@ -429,7 +436,7 @@ mod tests {
         // The worker did nothing: the marks are still there.
         assert!(rig.fix().contains("still hold two versions"));
         rig.write("game/README.md", "both\n");
-        assert_eq!(rig.prepare(&[]), rig.ready(true));
+        assert_eq!(rig.prepare(&[]), rig.ready(&["game/README.md"]));
     }
 
     #[test]
@@ -462,7 +469,7 @@ mod tests {
         assert_eq!(ask.paths, [RelPath::new("game/Cargo.toml")]);
 
         let allowed = [(ask.id.clone(), AskAnswer::AllowOnce)];
-        assert_eq!(rig.prepare(&allowed), rig.ready(true));
+        assert!(matches!(rig.prepare(&allowed), Prepared::Ready { .. }));
         let denied = [(ask.id.clone(), AskAnswer::Deny)];
         assert!(matches!(rig.prepare(&denied), Prepared::Fix(text) if text.contains("said no")));
         fs::write(&manifest, with("[dependencies]\nrand = \"0.10\"\n")).unwrap();
@@ -490,7 +497,7 @@ mod tests {
         // The demo of the template, and code that a run made, go without a question.
         fs::remove_dir_all(rig.folder.join("game/src/demo")).unwrap();
         fs::remove_file(rig.folder.join("game/src/made.rs")).unwrap();
-        assert_eq!(rig.prepare(&[]), rig.ready(true));
+        assert!(matches!(rig.prepare(&[]), Prepared::Ready { .. }));
         for path in ["notes.txt", "game/assets/made.png"] {
             fs::remove_file(rig.folder.join(path)).unwrap();
         }

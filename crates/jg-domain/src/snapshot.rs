@@ -215,6 +215,7 @@ pub struct OpenAsk {
 pub fn department(role: Role, task: Option<TaskId>, tasks: &[Entry<Task>]) -> Department {
     match (role, task) {
         (Role::Producer, _) | (_, None) => Department::Producer,
+        (Role::Reviewer, _) => Department::Qa,
         (_, Some(id)) => tasks
             .iter()
             .filter_map(Entry::ok)

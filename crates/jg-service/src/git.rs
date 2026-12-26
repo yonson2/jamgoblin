@@ -161,7 +161,11 @@ impl Repo {
     /// The files of the game on `main`. Unlike the commit, this stays the same when only tasks and
     /// decisions change.
     pub fn game_tree(&self) -> Result<String> {
-        self.main.rev(&format!("refs/heads/{MAIN}:game"))
+        self.game_tree_on(MAIN)
+    }
+
+    pub fn game_tree_on(&self, branch: &str) -> Result<String> {
+        self.main.rev(&format!("refs/heads/{branch}:game"))
     }
 
     /// The run that changed the game last, when a run did.
@@ -543,6 +547,18 @@ impl Git {
         }
         self.git(["checkout", "--quiet", "--force", branch])?;
         self.git(["clean", "-ffdxq"])?;
+        Ok(())
+    }
+
+    /// The commit that is checked out.
+    pub fn commit(&self) -> Result<String> {
+        self.rev("HEAD")
+    }
+
+    /// Goes back to a commit of the same branch. Files that git ignores stay.
+    pub fn put_back(&self, commit: &str) -> Result<()> {
+        self.git(["reset", "--quiet", "--hard", commit])?;
+        self.git(["clean", "-ffdq"])?;
         Ok(())
     }
 

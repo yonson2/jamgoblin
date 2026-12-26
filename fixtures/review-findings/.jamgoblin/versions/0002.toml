@@ -1,0 +1,8 @@
+name = "Shadow swap"
+what = "Press the button, and the knight changes places with his shadow."
+task = "0004"
+run = "r-swap"
+tree = "0000000000000000000000000000000000000002"
+before = 1
+state = "new"
+made = 2026-12-16T09:30:00Z

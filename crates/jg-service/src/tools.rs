@@ -12,6 +12,7 @@ use jg_domain::decision::{
 };
 use jg_domain::event::Role;
 use jg_domain::note::NoteId;
+use jg_domain::review::Finding;
 use jg_domain::snapshot::ProjectSnapshot;
 use jg_domain::task::{Department, Task, TaskStatus, waits_for_itself, write_task};
 use jg_protocol::{ReplyBody, ReplyResult, Tool};
@@ -60,6 +61,11 @@ pub enum Request {
     Question { text: String },
     /// The worker is finished. The service's own check decides if the work goes into the game.
     TaskClosed,
+    /// What the reviewer found, and what it did not look at.
+    Review {
+        findings: Vec<Finding>,
+        not_checked: String,
+    },
 }
 
 /// The tools of a run, with their JSON schemas. A draft has only its card, so the producer has no
@@ -221,7 +227,26 @@ fn of_role(role: Role) -> Vec<Tool> {
                     it on the card of the new version") }),
             ),
         ],
-        Role::Reviewer => Vec::new(),
+        Role::Reviewer => vec![tool(
+            "record_review",
+            "Records your review. Call it one time, at the end. No findings is an empty list.",
+            &["findings", "not_checked"],
+            &json!({
+                "findings": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["weight", "text"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "weight": { "type": "string", "enum": ["must", "could"] },
+                            "text": text("What goes wrong, where, and how you know it"),
+                        },
+                    },
+                },
+                "not_checked": text("What you did not look at"),
+            }),
+        )],
     }
 }
 
@@ -252,6 +277,7 @@ pub fn call(run: &Run, tool: &str, args: Value) -> ReplyResult {
         (Role::Worker, "report_check") => run.report_check(args),
         (Role::Worker, "request_director") => run.request_director(args),
         (Role::Worker, "close_task") => run.finish_task(args),
+        (Role::Reviewer, "record_review") => run.record_review(args),
         _ => Err(format!("there is no tool \"{tool}\" for this role")),
     };
     match result {
@@ -345,6 +371,13 @@ enum RequestKind {
 #[serde(deny_unknown_fields)]
 struct FinishTask {
     summary: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordReview {
+    findings: Vec<Finding>,
+    not_checked: String,
 }
 
 type Answer = Result<String, String>;
@@ -589,6 +622,21 @@ impl Run {
         Ok("Closed. End your turn: Jam Goblin checks the work now.".to_owned())
     }
 
+    fn record_review(&self, args: Value) -> Answer {
+        let mut args: RecordReview = self.args(args)?;
+        for finding in &mut args.findings {
+            finding.text = finding.text.trim().to_owned();
+            if finding.text.is_empty() {
+                return Err("say what goes wrong in each finding".to_owned());
+            }
+        }
+        self.send(Request::Review {
+            findings: args.findings,
+            not_checked: args.not_checked.trim().to_owned(),
+        })?;
+        Ok("The review is recorded. End your turn.".to_owned())
+    }
+
     fn send(&self, request: Request) -> Result<(), String> {
         self.requests
             .send(request)
@@ -761,6 +809,8 @@ fn log(body: &mut String, text: &str) {
 pub mod tests {
     use tempfile::TempDir;
 
+    use jg_domain::review::Weight;
+
     use super::*;
     use crate::projects::Projects;
 
@@ -787,6 +837,9 @@ pub mod tests {
             secrets: Arc::new(Secrets::new(["pixellab-0123456789".to_owned()])),
             requests,
         };
+        if role == Role::Reviewer {
+            run.role = role;
+        }
         if role == Role::Worker {
             ok(
                 &run,
@@ -932,7 +985,12 @@ pub mod tests {
             json!({ "task": "0001", "thing": "Cape\n" }),
         );
         assert_eq!(task(run, 1).thing.as_deref(), Some("Cape"));
-        let text = crate::worker::instructions(root, &task(run, 1), &run.project.full_snapshot());
+        let text = crate::worker::instructions(
+            Role::Worker,
+            root,
+            &task(run, 1),
+            &run.project.full_snapshot(),
+        );
         assert!(text.contains("The cape opens too late\n\nThe director points at \"Knight\""));
     }
 
@@ -1056,6 +1114,27 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn a_reviewer_only_records_what_it_found() {
+        let mut rig = rig(Role::Reviewer).await;
+        let run = &rig.run;
+        for tool in ["create_task", "update_task", "close_task", "checkpoint"] {
+            assert!(refused(run, tool, json!({})).contains("no tool"));
+        }
+        let found = |weight: &str, text: &str| json!({ "findings": [{ "weight": weight, "text": text }], "not_checked": " The boss " });
+        refused(run, "record_review", found("maybe", "It falls"));
+        refused(run, "record_review", found("must", " "));
+        ok(run, "record_review", found("must", " It falls\n"));
+        let review = Request::Review {
+            findings: vec![Finding {
+                weight: Weight::Must,
+                text: "It falls".into(),
+            }],
+            not_checked: "The boss".into(),
+        };
+        assert_eq!(rig.requests.try_recv(), Ok(review));
+    }
+
+    #[tokio::test]
     async fn an_idea_gives_one_card_and_nothing_else() {
         let home = tempfile::tempdir().unwrap();
         let projects = Projects::new(None, home.path().to_path_buf());
@@ -1096,6 +1175,7 @@ pub mod tests {
             (Role::Producer, true, "idea"),
             (Role::Producer, false, "producer"),
             (Role::Worker, false, "worker"),
+            (Role::Reviewer, false, "reviewer"),
         ] {
             let section = format!("[roles.{name}]");
             let (_, section) = pack.split_once(&section).unwrap();

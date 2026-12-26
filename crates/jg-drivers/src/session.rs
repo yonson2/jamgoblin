@@ -247,7 +247,22 @@ pub(crate) fn about(input: &Value) -> String {
         "path",
     ];
     let about = fields.iter().find_map(|field| input[*field].as_str());
-    about.unwrap_or_default().to_owned()
+    about.map_or_else(|| found(input).unwrap_or_default(), str::to_owned)
+}
+
+/// The findings of a review, one in a line.
+fn found(input: &Value) -> Option<String> {
+    let findings = input["findings"].as_array()?;
+    let lines = findings.iter().map(|finding| {
+        let [weight, what] = ["weight", "text"].map(|field| text(&finding[field]));
+        format!("{weight}: {what}")
+    });
+    let lines = lines.collect::<Vec<_>>().join("\n");
+    Some(if lines.is_empty() {
+        "Found no problem".to_owned()
+    } else {
+        lines
+    })
 }
 
 /// All that a tool call does: a command, a change of a file, or the text fields of another tool.
@@ -259,6 +274,9 @@ pub(crate) fn whole(input: &Value) -> String {
         let old = old.lines().map(|line| format!("- {line}"));
         let new = new.lines().map(|line| format!("+ {line}"));
         return old.chain(new).collect::<Vec<_>>().join("\n");
+    }
+    if let Some(found) = found(input) {
+        return format!("{found}\n\nNot checked: {}", text(&input["not_checked"]));
     }
     let fields: Vec<_> = input
         .as_object()
@@ -297,4 +315,21 @@ pub(crate) fn short(text: &str) -> String {
     let mut line: String = line.chars().take(SUMMARY_CHARS).collect();
     line.push('…');
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_review_says_what_it_found() {
+        let finding = json!({ "weight": "must", "text": "It falls" });
+        let review = json!({ "findings": [finding], "not_checked": "The boss" });
+        assert_eq!(about(&review), "must: It falls");
+        assert_eq!(whole(&review), "must: It falls\n\nNot checked: The boss");
+        let review = json!({ "findings": [], "not_checked": "The boss" });
+        assert_eq!(about(&review), "Found no problem");
+    }
 }

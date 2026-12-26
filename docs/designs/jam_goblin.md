@@ -56,7 +56,7 @@ Later parts of this document tag a component with its stage when it does not arr
 |---|---|
 | M1 | The project format v0, a read-only service and its protocol, every UI screen on seed data, the screenshot loop, and the studio art (this plan). |
 | M2 | The Claude Code and Codex drivers; the run sandbox on macOS and Linux; the producer chat (owner, 2026-12-21: it is how a game starts); the run recorder (secret removal, logs on `jamgoblin/runs`); the minimal `jg` MCP tools; the Bevy `EnginePack` (scaffold from the template, check, web export); the scheduler with one worker; the starter tasks from the process pack; the project lock, drain and versioned service folders. Result: the first playable web build, made from the app. |
-| M3 | Reviewers in disposable worktrees; format v1, frozen with migrations; desktop and phone export (iOS and Android, from the owner's template). |
+| M3 | A second opinion on each planned task that changes code ([M3 plan](m3_plan.md)); format v1, frozen with migrations; desktop and phone export (iOS and Android, from the owner's template). |
 | M4 | Paid media through the service (PixelLab, ElevenLabs); usage-rights records and stamping; budgets; the commercial export block. |
 
 **Product goals (R1 to R4)**
@@ -70,7 +70,7 @@ Later parts of this document tag a component with its stage when it does not arr
 2.  **The director decides only what is theirs.** The director is asked only about taste, scope, money and shipping. Every other check runs on its own and reaches the director only through the "needs you" queue.
 3.  **Subscriptions without touching logins.** Agents run through the vendor's unmodified CLI, which holds the login. Jam Goblin never reads, stores or forwards a subscription token. API keys (stored in the OS keychain) and OpenRouter are the other path.
 4.  **Usage rights for every asset.** Every generated or imported file has a usage-rights record: provider, plan, evidence and date. A commercial export is blocked while any asset has unknown rights or rights for non-commercial use only. The director sees a "sellable" or "placeholder" badge when the asset is made, not at export.
-5.  **Independent review.** At fixed points (pitch, start and end of each milestone, each task, each style guide), a reviewer with no conversation history and read-only tools checks the work. The reviewer works in a disposable copy of the project at the reviewed commit, so it cannot change the project. The app, not the agent, enforces this.
+5.  **Independent review.** At fixed points (pitch, start and end of each milestone, each task, each style guide), a reviewer with no conversation history and read-only tools checks the work. The reviewer works in the folder of the worker, which the run sandbox makes read-only for it, so it cannot change the project. The app, not the agent, enforces this. Only the point "each task" exists today (M3 plan).
 6.  **The repository is the truth.** All project state lives as files in the game's git repository: decisions, tasks, usage rights, sidecars, event logs and `jamgoblin.toml`. Any app database is a cache that can be deleted and rebuilt.
 7.  **Survives limits and crashes.** When a subscription limit is reached, a CLI crashes or the app quits, work pauses with its state saved. It resumes later from the repository. No work is silently lost or silently downgraded to a weaker model.
 8.  **Native-feeling, fast, light desktop app.** These targets are proposed, for the author to confirm:
@@ -346,7 +346,7 @@ my-game/
     - Body sections: Goal, Approach, Notes. Notes holds the dated decision lines and costs.
     - The path never changes. The status is only the header field, so a status change is a one-line edit that git merges cleanly.
 *   **Decision file.** Header fields: `id`, `title`, `kind` (taste, scope, money, shipping), `options` (a list of label and description, and an optional `choice`: the value of `GAME_CHOICE` that makes the game play this way), `after` (optional: the task that puts these ways in the game), `recommendation` (optional; the very first "the game" decision has none, as in the owner's Bevy template), `decided_at`, `choice`. There is no status field: a decision is waiting until `choice` is set. The body holds the context. When the decision is made, the director's own words are added under "Director".
-*   **Review record.** Header: `task`, `point` (pitch, task, milestone start, milestone end, style), `reviewer_role`, `runtime`, `model`, `verdict` (pass, findings, blocked). Body: the findings, and what the author changed in reply.
+*   **Review record.** Header: `task`, `point` (pitch, task, milestone start, milestone end, style), `reviewer_role`, `runtime`, `model`, `verdict` (pass, findings, unfinished), and one `[[findings]]` for each finding with its `weight` (must, could) and `text`. Body: what the reviewer did not look at, or why it did not finish.
 *   **Asset sidecar (provenance).** One JSON file, `<media file>.json`, next to each generated or imported source file in `art-src/` or `audio-src/`. It holds `provider`, `model`, `prompt`, `cost`, `created`, `task` and `sources` (the paths of the files it was made from, if any). It holds no rights. An agent may write it.
 *   **Rights record (usage rights).** One TOML file per stamped file, at `.jamgoblin/rights/<content hash>.toml`. This is the shape of the owner's template ledger.
     - Fields: `path`, `content_hash`, `sources` (the paths of the source files), `plan`, `commercial` (yes, no, unknown), `evidence` (how the plan was found), `terms_url`, `stamped_by` (service or director) and `stamped_at`.
@@ -389,7 +389,7 @@ One JSON object per line. Every line has `v` (schema version, 0 until it is froz
     - Each driver is tested by replaying recorded transcripts.
 *   **The producer (M2).** Each director chat message starts one short session in the producer role. The service builds its context from the repository: open decisions, active tasks, recent run summaries and the chat so far. It keeps this as a prepared producer brief, a cache file outside git that it refreshes after each state change, so each session starts from one short file instead of a cold rebuild. The producer answers, changes state only through the `jg` MCP tools, and ends. Nothing stays alive between messages.
 *   **Scheduler (M2).** It picks tasks whose dependencies are done and whose decisions are made. In R1 it runs one worker at a time, followed by that task's reviewer (from M3). Several workers at once is an R4 feature. It runs each task in its own git worktree and merges finished worktrees one at a time. A merge that touches `.jamgoblin/` or `jamgoblin.toml` is rejected, and some merges first go to "Needs you" (see "Asks").
-*   **Review points (M3).** The process pack defines them. At each point it starts a reviewer session with no file edit tools, enforced by the driver's settings and the run sandbox, not by asking the agent. The session runs in a disposable worktree checked out at the reviewed commit. The worktree is deleted after the session, so there is nothing to revert, and any change the reviewer tried to make is logged.
+*   **Review points (M3).** The process pack defines them. At each point it starts a reviewer session with no file edit tools, enforced by the driver's settings and the run sandbox, not by asking the agent. The only point today is `task`: after the check of a planned task that changes code, and before the work goes into the game. The session runs in the folder of the worker, which is read-only for it. After the session the service puts the folder back to the reviewed commit, which matters only on Windows. The worker repairs each `must` one time. An opinion never blocks the work.
 *   **Quota guard.** It limits how many agents run at once (default: open question Q2). On a `rate_limited` event it pauses every run on that subscription, saves state, and resumes after `until`. It never switches model or vendor without a decision from the director.
 *   **Process pack.** It ships with the app and has a version. Decisions, task states, review points and reviewer roles live in TOML, and the prose rules live in Markdown with stable ids. The service generates each session's instructions from the pack. `jamgoblin.toml` records which pack version a project uses.
 *   **`jg` MCP tools.** `create_task`, `update_task`, `close_task`, `propose_decision`, `record_review`, `record_asset` (declares a shipped file in `game/` and its sources; the service writes its rights record), `report_check`, `request_director` (also asks for more write scope, see "Asks"), `checkpoint` (the service commits the worktree). Each call is validated by `jg-domain` rules and then written by the service. `jamgoblin-mcp` reads its session token from an environment variable that the driver sets, so the service knows which run made each call.
@@ -431,7 +431,7 @@ So the service starts each agent session inside its own OS sandbox, the **run sa
 | Role | Writes | Network | Shell | Tools |
 |---|---|---|---|---|
 | Worker | Its task worktree (never its `.git` folder), the run's temp folder and the run's tool home | Any host | Yes | All the CLI's tools, the `jg` tools, and the MCP servers the process pack names for its department |
-| Reviewer (M3) | As a worker, in a disposable worktree that is deleted after the session | Any host | Yes | No file edit tools. Read tools, the shell (to run checks) and `record_review` |
+| Reviewer (M3) | The build folder, its own temporary folder and the cargo cache. The folder of the worker is read-only | Any host | Yes | No file edit tools. Read tools, the shell (to run checks) and `record_review` |
 | Producer (M2) | Nothing | The model API only (through the CLI) | No | Read tools and the `jg` tools |
 | Blender worker (R3) | As a worker, after a restore point | Any host | Yes | As a worker, plus the Blender MCP |
 
@@ -717,7 +717,7 @@ For each OS and each driver, a probe session tries each of these. Each try must 
     *   Subscription logins stay inside the vendor CLIs. The app never reads, stores or forwards them.
     *   API keys are stored in the OS keychain. They are never written to the repository, the event log or a debug bundle.
     *   The service socket is open only to the current user. There is no network port. Each agent session gets its own token, and the service ties every MCP call to that session. Director actions also need the director token.
-    *   Reviewer sessions are started with no file edit tools, in a disposable worktree at the reviewed commit that is deleted after the session.
+    *   Reviewer sessions are started with no file edit tools, in the folder of the worker, which the run sandbox makes read-only.
     *   What each agent role can write, read and reach, the asks, and the accepted risks are in "Threat model and agent permissions".
     *   **Accepted risk: public transcripts.** Run logs are committed (author decision) to the `jamgoblin/runs` branch. A push of the main branch does not publish them. If the director pushes that branch too, a public repository publishes prompt text and local paths. The service removes known secrets, but it cannot remove everything private. The app asks the director before it pushes that branch for the first time.
     *   The Blender MCP can run Python that deletes data. Blender work runs in its own worktree, after a restore point.
@@ -1125,7 +1125,7 @@ M1 is done when steps 1 to 7 are done and the owner approves the M1 screens with
 
 *   **Type / Scope**: Rust module.
 *   **Proposed Changes**:
-    - `Review { task: TaskId, point: ReviewPoint { Pitch, Task, MilestoneStart, MilestoneEnd, Style }, reviewer_role: String, runtime: String, model: String, verdict: Verdict { Pass, Findings, Blocked }, body: String }`.
+    - `Review { task: TaskId, point: ReviewPoint { Pitch, Task, MilestoneStart, MilestoneEnd, Style }, reviewer_role: String, runtime: String, model: String, verdict: Verdict { Pass, Findings, Unfinished }, findings: Vec<Finding { weight: Must or Could, text }>, body: String }` (changed in M3).
     - Files live at `.jamgoblin/reviews/NNNN/NN-<role>.md`.
 
 #### 19. `./crates/jg-domain/src/asset.rs` (Create)

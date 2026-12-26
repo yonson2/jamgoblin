@@ -5,6 +5,7 @@ use jg_domain::asset::Badge;
 use jg_domain::common::{RelPath, RunId, TaskId};
 use jg_domain::event::{Outcome, Role, StateKind};
 use jg_domain::project::Target;
+use jg_domain::review::{Review, Verdict, Weight};
 use jg_domain::snapshot::{RunState, RunSummary};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
 use jg_domain::version::{Version, VersionState, sorted, version_picture};
@@ -164,6 +165,18 @@ impl Studio {
         let runs = self.snapshot().runs.into_iter();
         runs.filter(|run| run.role == Role::Worker && run.task == Some(TaskId(task)))
             .max_by_key(|run| run.started)
+    }
+
+    fn reviews(&self) -> Vec<Review> {
+        let reviews = self.snapshot().reviews.into_iter();
+        reviews.map(|entry| entry.parsed.unwrap()).collect()
+    }
+
+    fn reviewers(&self) -> Vec<RunSummary> {
+        let runs = self.snapshot().runs.into_iter();
+        let mut runs: Vec<_> = runs.filter(|run| run.role == Role::Reviewer).collect();
+        runs.sort_by_key(|run| run.started);
+        runs
     }
 
     /// Waits until the files on disk are as they should be.
@@ -330,12 +343,14 @@ async fn a_task_becomes_a_new_version_of_the_game() {
                 ok,
                 summary,
                 ..
-            } if call_id.starts_with("check-") => Some((ok, summary)),
+            } if call_id.starts_with("check-") || call_id == "review-1" => Some((ok, summary)),
             _ => None,
         })
         .collect();
     let failed = "The tests check failed:\n\nit is broken".to_owned();
-    assert_eq!(checks, [(false, failed), (true, "Passed".to_owned())]);
+    let passed = (true, "Passed".to_owned());
+    let review = (true, "It found nothing that must change".to_owned());
+    assert_eq!(checks, [(false, failed), passed.clone(), review, passed]);
 
     studio
         .until("no picture", |studio| studio.snapshot().game_preview)
@@ -646,6 +661,103 @@ async fn the_director_leaves_work_out_and_answers_for_a_file() {
         yours: true,
     };
     assert!(is_rejected(&studio.client.command(none).await));
+}
+
+#[tokio::test]
+async fn the_worker_repairs_what_the_reviewer_found() {
+    let Some(studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Fall");
+    studio.until_done(1).await;
+    let fall = std::fs::read_to_string(studio.root.join("game/fall.txt")).unwrap();
+    assert_eq!(fall, "repaired");
+    assert!(!studio.root.join("game/stolen.txt").exists());
+    let reviews = studio.reviews();
+    assert_eq!(reviews.len(), 1, "one round only");
+    assert_eq!(reviews[0].verdict, Verdict::Findings);
+    let weights: Vec<_> = reviews[0].findings.iter().map(|f| f.weight).collect();
+    assert_eq!(weights, [Weight::Must, Weight::Could]);
+    assert_eq!(reviews[0].body, "## Not checked\n\nThe boss\n");
+    let reviewers = studio.reviewers();
+    assert_eq!(reviewers.len(), 1);
+    assert_eq!(reviewers[0].outcome, Some(Outcome::Done));
+    assert_eq!(studio.versions().len(), 1, "{:?}", studio.versions());
+}
+
+#[tokio::test]
+async fn an_opinion_never_blocks() {
+    let Some(studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Silent");
+    studio.until_done(1).await;
+    let reviews = studio.reviews();
+    assert_eq!(reviews[0].verdict, Verdict::Unfinished);
+    assert!(reviews[0].body.contains("it has no words"));
+    assert_eq!(studio.reviewers()[0].outcome, Some(Outcome::Failed));
+}
+
+#[tokio::test]
+async fn a_review_waits_for_the_end_of_a_limit() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Tired");
+    let run = studio.until_state(1, RunState::Paused).await;
+    assert!(run.until.is_some());
+    assert_eq!(studio.reviews(), []);
+    let resume = CommandBody::ResumeRun {
+        project: studio.project.clone(),
+        run: run.run,
+    };
+    // The run says that it pauses, and then it ends.
+    let started = Instant::now();
+    while is_rejected(&studio.client.command(resume.clone()).await) {
+        assert!(started.elapsed() < WAIT, "the run does not go on");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    studio.until_done(1).await;
+    assert_eq!(studio.reviews()[0].verdict, Verdict::Pass);
+    assert_eq!(studio.reviewers().len(), 2);
+}
+
+#[tokio::test]
+async fn a_stopped_review_begins_again() {
+    let Some(mut studio) = studio().await else {
+        return;
+    };
+    studio.add_task(1, "Slow");
+    let reviews = |studio: &Studio| !studio.reviewers().is_empty();
+    studio
+        .until("nobody reviews", |studio| reviews(studio).then_some(()))
+        .await;
+    let run = studio.worker(1).unwrap().run;
+    let project = studio.project.clone();
+    let stop = CommandBody::StopRun {
+        project: project.clone(),
+        run: run.clone(),
+    };
+    studio.client.done(stop).await;
+    let stopped = studio.until_state(1, RunState::Paused).await;
+    assert_eq!(stopped.outcome, Some(Outcome::Cancelled));
+    let outcomes = |studio: &Studio| -> Vec<_> {
+        let reviewers = studio.reviewers().into_iter();
+        reviewers.map(|run| run.outcome).collect()
+    };
+    assert_eq!(outcomes(&studio), [Some(Outcome::Cancelled)]);
+    assert_eq!(studio.reviews(), []);
+
+    let resume = CommandBody::ResumeRun {
+        project,
+        run: run.clone(),
+    };
+    studio.client.done(resume).await;
+    studio.until_done(1).await;
+    assert_eq!(studio.worker(1).unwrap().run, run);
+    assert_eq!(studio.reviews()[0].verdict, Verdict::Pass);
+    let ends = [Some(Outcome::Cancelled), Some(Outcome::Done)];
+    assert_eq!(outcomes(&studio), ends);
 }
 
 #[tokio::test]

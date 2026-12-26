@@ -22,8 +22,9 @@ pub fn works(project: &ProjectModel, clock: &AnimationClock) -> Option<String> {
         return builds.then(|| words::GAME_BUILDS.to_owned());
     };
     let who = match run.role {
-        RunRole::Producer => words::PEC,
-        _ => department_name(run.department),
+        RunRole::Producer => format!("{} {}", words::PEC, words::WORKS),
+        RunRole::Reviewer => words::SECOND_TRIES.to_owned(),
+        RunRole::Worker => format!("{} {}", department_name(run.department), words::WORKS),
     };
     let minutes = (OffsetDateTime::now_utc() - run.started).whole_minutes();
     let long = (1..LONG).contains(&minutes) && !clock.is_pinned();
@@ -32,7 +33,7 @@ pub fn works(project: &ProjectModel, clock: &AnimationClock) -> Option<String> {
     } else {
         String::new()
     };
-    Some(format!("{who} {}{time}", words::WORKS))
+    Some(format!("{who}{time}"))
 }
 
 /// A dot that lives while somebody works, and who it is.

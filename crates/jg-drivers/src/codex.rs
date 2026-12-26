@@ -145,6 +145,7 @@ pub(crate) fn start(spec: &SessionSpec, home: &Path) -> Result<Start> {
 /// not in a file, so two runs can use the same home.
 fn thread(spec: &SessionSpec) -> Value {
     let producer = spec.role == Role::Producer;
+    let worker = spec.role == Role::Worker;
     // Without an entry, Codex trusts the folder by itself, and then loads the game's own settings,
     // hooks and rules.
     let mut trust = Map::new();
@@ -155,7 +156,7 @@ fn thread(spec: &SessionSpec) -> Value {
     }
     let config = json!({
         "projects": trust,
-        "web_search": if producer { "disabled" } else { "live" },
+        "web_search": if worker { "live" } else { "disabled" },
         "features": { "shell_tool": !producer },
         "mcp_servers": { "jg": {
             "command": spec.tools.program,
@@ -187,8 +188,8 @@ fn thread(spec: &SessionSpec) -> Value {
         params["threadId"] = json!(session);
         "thread/resume"
     } else {
-        // The producer's sessions are not saved.
-        params["ephemeral"] = json!(producer);
+        // Only a worker's sessions are saved.
+        params["ephemeral"] = json!(!worker);
         "thread/start"
     };
     json!({ "id": THREAD, "method": method, "params": params })
@@ -196,8 +197,8 @@ fn thread(spec: &SessionSpec) -> Value {
 
 /// The request that starts the turn, without its thread.
 fn turn(spec: &SessionSpec) -> Value {
-    // The run sandbox holds the worker. Codex's own policy also keeps the producer from its patch
-    // tool, which no setting turns off.
+    // The run sandbox holds the worker and the reviewer. Codex's own policy also keeps the producer
+    // from its patch tool, which no setting turns off.
     let policy = if spec.role == Role::Producer {
         json!({ "type": "readOnly", "networkAccess": true })
     } else {
@@ -294,7 +295,7 @@ impl Codex {
             runtime_version: text(&result["thread"]["cliVersion"]),
             model: text(&result["model"]),
             effort: self.effort.clone(),
-            session: (self.role != Role::Producer).then_some(thread),
+            session: (self.role == Role::Worker).then_some(thread),
         }]
     }
 
@@ -672,12 +673,13 @@ mod tests {
 
     #[test]
     fn the_game_is_not_trusted_and_the_producer_has_no_shell() {
-        for role in [Role::Producer, Role::Worker] {
+        for role in [Role::Producer, Role::Worker, Role::Reviewer] {
             let mut spec = spec(role);
             let params = thread(&spec)["params"].take();
             let config = &params["config"];
             assert_eq!(config["projects"]["/game"]["trust_level"], "untrusted");
-            assert_eq!(config["features"]["shell_tool"], role == Role::Worker);
+            assert_eq!(config["features"]["shell_tool"], role != Role::Producer);
+            assert_eq!(params["ephemeral"], role != Role::Worker);
             assert_eq!(params["approvalPolicy"], "never");
             assert_eq!(params["sandbox"] == "read-only", role == Role::Producer);
             spec.resume = Some("a".into());

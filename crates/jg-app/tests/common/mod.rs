@@ -9,7 +9,8 @@ use jg_protocol::Glance;
 use jg_protocol::jg_domain::card::{GAME_CARD, GameCard};
 use jg_protocol::jg_domain::common::{Entry, RelPath};
 use jg_protocol::jg_domain::decision::{Decision, DecisionId, DecisionKind, DecisionOption};
-use jg_protocol::jg_domain::event::{Event, EventLine};
+use jg_protocol::jg_domain::event::{Event, EventLine, Role};
+use jg_protocol::jg_domain::review::{Finding, Review, ReviewPoint, Verdict, Weight};
 use jg_protocol::jg_domain::snapshot::{LogCursor, LogRef, RunState};
 use jg_protocol::jg_domain::task::{Department, TaskId};
 use jg_protocol::jg_domain::version::{Version, VersionState, version_path};
@@ -82,6 +83,32 @@ pub fn with_versions(mut project: ProjectModel) -> ProjectModel {
             .then_some(time::macros::datetime!(2026-12-24 11:30 UTC)),
     };
     let versions = (1..).zip(all).map(version);
+    let find = |weight, text: &str| Finding {
+        weight,
+        text: text.to_owned(),
+    };
+    let review = |task: u32, verdict, findings| Entry {
+        path: RelPath::new(format!(".jamgoblin/reviews/{task:04}/01-second-opinion.md")),
+        parsed: Ok(Review {
+            task: TaskId(task),
+            point: ReviewPoint::Task,
+            reviewer_role: "second-opinion".to_owned(),
+            runtime: "claude-code".to_owned(),
+            model: "m".to_owned(),
+            verdict,
+            findings,
+            body: String::new(),
+        }),
+    };
+    let glide = vec![
+        find(Weight::Must, "He glides through the floor."),
+        find(Weight::Must, "He never lands."),
+        find(Weight::Could, "The cape has no sound."),
+    ];
+    project.snapshot.reviews = vec![
+        review(3, Verdict::Pass, Vec::new()),
+        review(4, Verdict::Findings, glide),
+    ];
     project.snapshot.versions = versions
         .map(|version| Entry {
             path: version_path(version.number),
@@ -117,6 +144,21 @@ pub fn with_ways(mut project: ProjectModel) -> ProjectModel {
         path: RelPath::new(".jamgoblin/decisions/0090-cape.md"),
         parsed: Ok(question),
     }];
+    project
+}
+
+/// A second goblin looks at the work of the code goblin.
+pub fn with_review(mut project: ProjectModel) -> ProjectModel {
+    let works = project.run(&"r-cod".parse().unwrap()).unwrap();
+    let mut review = works.clone();
+    review.summary.run = "r-rev".parse().unwrap();
+    review.summary.cursor.log = LogRef::Run(review.summary.run.clone());
+    review.summary.role = Role::Reviewer;
+    review.summary.department = Department::Qa;
+    review.summary.started += time::Duration::minutes(9);
+    let log = review.summary.cursor.log.clone();
+    project.runs.push(review);
+    project.open_job(Some(log));
     project
 }
 

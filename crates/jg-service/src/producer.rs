@@ -14,6 +14,7 @@ use jg_domain::decision::{DecisionStatus, write_decision};
 use jg_domain::event::{Event, Outcome, Role, StateKind};
 use jg_domain::note::{Note, picture_path};
 use jg_domain::project::{Shape, Target, write_project_config};
+use jg_domain::review::Weight;
 use jg_domain::snapshot::{LogRef, ProjectSnapshot, RunState};
 use jg_drivers::{Session, SessionSpec, Tools};
 use jg_protocol::{NewNote, PushEvent, ReplyBody, ReplyResult};
@@ -46,6 +47,7 @@ const DIRECTOR: &str = "director";
 const NO_AGENT: &str = "Jam Goblin needs an agent tool first, in Settings";
 const BRIEF_MESSAGES: usize = 20;
 const BRIEF_RUNS: usize = 10;
+const BRIEF_REVIEWS: usize = 5;
 
 /// The producer of one open project. One turn runs at a time.
 #[derive(Default)]
@@ -617,6 +619,7 @@ fn brief(root: &Path, draft: bool) -> Result<String> {
         write_decisions(&mut text, &snapshot);
         write_tasks(&mut text, &snapshot);
         write_versions(&mut text, &snapshot);
+        write_findings(&mut text, &snapshot);
         write_runs(&mut text, &snapshot);
     }
     write_chat(&mut text, root, &snapshot)?;
@@ -692,11 +695,30 @@ fn write_versions(text: &mut String, snapshot: &ProjectSnapshot) {
     }
 }
 
+/// What the last reviewers saw and nobody repaired.
+fn write_findings(text: &mut String, snapshot: &ProjectSnapshot) {
+    let reviews: Vec<_> = snapshot.reviews.iter().filter_map(Entry::ok).collect();
+    let last = reviews.len().saturating_sub(BRIEF_REVIEWS);
+    let mut lines = String::new();
+    for review in &reviews[last..] {
+        let could = review.findings.iter().filter(|f| f.weight == Weight::Could);
+        for finding in could {
+            let _ = writeln!(lines, "- after task {}: {}", review.task, finding.text);
+        }
+    }
+    if !lines.is_empty() {
+        let _ = write!(
+            text,
+            "\n## Small things that the second goblin saw\n\n{lines}"
+        );
+    }
+}
+
 fn write_runs(text: &mut String, snapshot: &ProjectSnapshot) {
     let mut runs: Vec<_> = snapshot
         .runs
         .iter()
-        .filter(|run| run.role != Role::Producer)
+        .filter(|run| run.role == Role::Worker)
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.started));
     text.push_str("\n## The last runs, newest first\n\n");

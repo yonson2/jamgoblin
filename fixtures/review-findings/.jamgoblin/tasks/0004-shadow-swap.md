@@ -1,7 +1,7 @@
 +++
 id = "0004"
 title = "Shadow swap"
-status = "active"
+status = "done"
 department = "code"
 milestone = "First playable"
 reviews = ["task"]

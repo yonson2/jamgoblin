@@ -1,6 +1,8 @@
 //! One worker run: the agent's sessions on one task, the service's check after them, and the way
 //! into the game. Everything that decides how it goes on is in its run log.
 
+mod review;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,10 +10,11 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use jg_domain::card::write_card;
-use jg_domain::common::{Entry, RunId, TaskId};
+use jg_domain::common::{Entry, RelPath, RunId, TaskId};
 use jg_domain::event::{AskKind, Event, Outcome, Role, StateKind};
 use jg_domain::note::picture_path;
 use jg_domain::project::Shape;
+use jg_domain::review::needs_review;
 use jg_domain::snapshot::{GAME_PREVIEW, ProjectSnapshot, RunState};
 use jg_domain::task::{Department, Task, TaskStatus, write_task};
 use jg_domain::version::version_picture;
@@ -41,6 +44,14 @@ const INSTRUCTIONS: &[&str] = &[
     include_str!("../../../templates/process/bevy/0.20/api.md"),
 ];
 const PACK: &str = include_str!("../../../templates/process/pack.toml");
+
+/// The same for a reviewer.
+const REVIEWER: &[&str] = &[
+    include_str!("../../../templates/process/roles/reviewer.md"),
+    include_str!("../../../templates/process/rules/work.md"),
+    include_str!("../../../templates/process/rules/code.md"),
+    include_str!("../../../templates/process/bevy/0.20/rules.md"),
+];
 
 /// When the vendor does not say when a limit ends.
 pub const LIMIT_WAIT: Duration = Duration::from_mins(15);
@@ -80,6 +91,8 @@ struct Worker<'a> {
     branch: String,
     recorder: Recorder,
     past: Past,
+    /// The game's files that passed the check.
+    checked: Option<String>,
     /// The log names the task already.
     begun: bool,
     /// The log says that the run works.
@@ -122,6 +135,7 @@ pub async fn run(
         run: id,
         recorder,
         past,
+        checked: None,
         begun: known.is_some(),
         working,
         lost: 0,
@@ -163,10 +177,10 @@ impl Worker<'_> {
         self.set_up().await?;
         loop {
             let next = std::mem::replace(&mut self.past.next, Next::Work);
-            let goes_on = if next == Next::Check {
-                self.check().await?
-            } else {
-                self.session(next).await?
+            let goes_on = match next {
+                Next::Check => self.check().await?,
+                Next::Review => self.review().await?,
+                next => self.session(next).await?,
             };
             if !goes_on {
                 return Ok(());
@@ -254,6 +268,7 @@ impl Worker<'_> {
                     }
                     Request::Question { text } => questions.push(text),
                     Request::TaskClosed => closed = true,
+                    Request::Review { .. } => {}
                 },
                 stop = self.stopped(), if stopped.is_none() => {
                     stopped = Some(stop);
@@ -332,17 +347,22 @@ impl Worker<'_> {
                 self.begun = true;
                 event
             }
-            Event::RateLimited { until, source } => {
-                let until = until.unwrap_or_else(|| OffsetDateTime::now_utc() + LIMIT_WAIT);
-                self.service.set_limit(Some(until));
-                Event::RateLimited {
-                    until: Some(until),
-                    source,
-                }
-            }
-            event => event,
+            event => self.limited(event),
         };
         Ok(self.recorder.record(event)?)
+    }
+
+    /// Every goblin rests until the end of a limit.
+    fn limited(&self, event: Event) -> Event {
+        let Event::RateLimited { until, source } = event else {
+            return event;
+        };
+        let until = until.unwrap_or_else(|| OffsetDateTime::now_utc() + LIMIT_WAIT);
+        self.service.set_limit(Some(until));
+        Event::RateLimited {
+            until: Some(until),
+            source,
+        }
     }
 
     /// Returns when the director stops this run, lets the goblins rest, or quits the app.
@@ -384,15 +404,19 @@ impl Worker<'_> {
                 let _head = project.work.head();
                 branch.prepare(&answers)
             });
-            let (at, changed) = match prepared.await? {
-                Prepared::Ready { main, changed } => (main, changed),
+            let (at, changed, tree) = match prepared.await? {
+                Prepared::Ready {
+                    main,
+                    changed,
+                    tree,
+                } => (main, changed, tree),
                 Prepared::Ask(ask) => return self.ask(ask),
                 Prepared::Fix(problem) => {
                     self.recorder.record(result(false, problem.clone()))?;
                     return self.checked(problem);
                 }
             };
-            if changed {
+            if !changed.is_empty() && self.checked.as_ref() != Some(&tree) {
                 let temp = tempfile::tempdir()?;
                 let engine = engine(self.service, self.project, temp.path().to_path_buf());
                 let checked = tokio::select! {
@@ -408,6 +432,12 @@ impl Worker<'_> {
                     }
                     Err(Failure::Engine(error)) => return Err(error),
                 }
+                self.checked = Some(tree);
+            }
+            if !self.past.reviewed && self.needs_review(&changed).await? {
+                self.recorder.record(result(true, "Passed".to_owned()))?;
+                self.past.next = Next::Review;
+                return Ok(true);
             }
             match self.land(at).await? {
                 (Landed::Moved, _) => {}
@@ -419,12 +449,18 @@ impl Worker<'_> {
                 (Landed::Done, made) => {
                     self.recorder.record(result(true, "Passed".to_owned()))?;
                     self.end(Outcome::Done, None)?;
-                    self.finish(changed, made, main).await?;
+                    self.finish(!changed.is_empty(), made, main).await?;
                     return Ok(false);
                 }
             }
         }
         anyhow::bail!("the game changed again and again during the check")
+    }
+
+    async fn needs_review(&self, changed: &[RelPath]) -> Result<bool> {
+        let snapshot = load(self.project).await?;
+        let task = find(&snapshot.tasks, |item| item.id == self.task);
+        Ok(task.is_some_and(|(_, task)| needs_review(task, changed)))
     }
 
     /// Moves `main` to the work, and writes the version that it makes. Also returns the version
@@ -649,22 +685,28 @@ impl Worker<'_> {
 
     fn fail(&mut self, reason: String) -> Result<()> {
         if !self.begun {
-            // The run never started, but its log must name the task.
-            let agent = self.service.agents.current();
-            let (runtime, version) = agent.map(|agent| (agent.id, agent.version)).unzip();
-            self.recorder.record(Event::RunStarted {
-                task: Some(self.task),
-                role: Role::Worker,
-                runtime: runtime.unwrap_or_default().to_owned(),
-                runtime_version: version.flatten().unwrap_or_default(),
-                model: String::new(),
-                effort: None,
-                session: None,
-            })?;
+            self.recorder.record(self.not_started(Role::Worker))?;
         }
         self.end(Outcome::Failed, Some(reason)).map(drop)
     }
 
+    /// For the log of an agent that never started: the log must name the task.
+    fn not_started(&self, role: Role) -> Event {
+        let agent = self.service.agents.current();
+        let (runtime, version) = agent.map(|agent| (agent.id, agent.version)).unzip();
+        Event::RunStarted {
+            task: Some(self.task),
+            role,
+            runtime: runtime.unwrap_or_default().to_owned(),
+            runtime_version: version.flatten().unwrap_or_default(),
+            model: String::new(),
+            effort: None,
+            session: None,
+        }
+    }
+
+    /// The session of the worker, or of its reviewer for `Next::Review`. A reviewer begins with an
+    /// empty session, and can write only to the build folder.
     fn spec(
         &mut self,
         snapshot: &ProjectSnapshot,
@@ -684,14 +726,21 @@ impl Worker<'_> {
         let (_, task) =
             find(&snapshot.tasks, |item| item.id == self.task).context("the task file is gone")?;
 
+        let role = if *next == Next::Review {
+            Role::Reviewer
+        } else {
+            Role::Worker
+        };
         let mut writable = vec![
-            work.folder.clone(),
             work.build.clone(),
             temp.clone(),
             tools.cargo_home.join("registry"),
             tools.cargo_home.join("git"),
         ];
-        writable.extend(self.past.allowed.iter().map(|p| PathBuf::from(p.as_str())));
+        if role == Role::Worker {
+            writable.push(work.folder.clone());
+            writable.extend(self.past.allowed.iter().map(|p| PathBuf::from(p.as_str())));
+        }
         let mut denied = self.service.secret_paths.clone();
         denied.extend([".env", "game/.env"].map(|name| project.root.join(name)));
         let mut path = vec![tools.cargo_home.join("bin")];
@@ -717,14 +766,14 @@ impl Worker<'_> {
         Ok(SessionSpec {
             runtime: agent.runtime,
             program: agent.program,
-            role: Role::Worker,
+            role,
             task: Some(self.task),
             folder: work.folder.clone(),
-            instructions: instructions(&project.root, task, snapshot),
+            instructions: instructions(role, &project.root, task, snapshot),
             prompt: self.prompt(next, snapshot),
             model: None,
             effort: Some(agents::EFFORT.into()),
-            resume: self.past.session.clone(),
+            resume: self.past.session.clone().filter(|_| role == Role::Worker),
             tools: Tools {
                 program: producer::shim()?,
                 socket: socket.name.to_string(),
@@ -753,6 +802,7 @@ impl Worker<'_> {
         let said = match next {
             Next::Tell(text) => format!("{text}\n\nCall `close_task` when the task is done."),
             Next::Decided(id) => runs::decided(snapshot, *id),
+            Next::Review => return "Review the task at the end of your instructions.".to_owned(),
             Next::Work | Next::Check => String::new(),
         };
         match (&self.past.session, self.begun) {
@@ -779,9 +829,16 @@ fn open(project: &LoadedProject) -> Result<(Repo, Git)> {
 }
 
 /// The role, the rules, what the director decided, and the task.
-pub fn instructions(root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> String {
+pub fn instructions(role: Role, root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> String {
     let pack: toml::Table = PACK.parse().unwrap_or_default();
     let makes = pack["departments"][task.department.as_str()].as_str();
+    let (rules, department, your) = if role == Role::Reviewer {
+        (REVIEWER, String::new(), "The")
+    } else {
+        let (name, makes) = (department(task.department), makes.unwrap_or_default());
+        let department = format!("# Your department\n\n{name}: {makes}\n\n");
+        (INSTRUCTIONS, department, "Your")
+    };
     let decided: String = snapshot
         .decisions
         .iter()
@@ -809,11 +866,8 @@ pub fn instructions(root: &Path, task: &Task, snapshot: &ProjectSnapshot) -> Str
         )
     });
     format!(
-        "{}\n{game}{places}# Your department\n\n{}: {}\n\n# What the director decided\n\n{decided}\n\
-         {note}# Your task\n\n{}",
-        INSTRUCTIONS.join("\n"),
-        department(task.department),
-        makes.unwrap_or_default(),
+        "{}\n{game}{places}{department}# What the director decided\n\n{decided}\n{note}# {your} task\n\n{}",
+        rules.join("\n"),
         write_task(task)
     )
 }
@@ -880,7 +934,11 @@ mod tests {
             updated: today,
             body: "Jump on moss.\n".into(),
         };
-        let text = instructions(&root, &task, &snapshot);
+        let text = instructions(Role::Reviewer, &root, &task, &snapshot);
+        assert!(text.starts_with("# You are a reviewer"));
+        assert!(!text.contains("# Your department"));
+        assert!(text.contains("\n# The task\n") && text.ends_with("Jump on moss.\n"));
+        let text = instructions(Role::Worker, &root, &task, &snapshot);
         assert!(text.starts_with("# You are a worker"));
         assert!(text.contains("\nCode: Writes the game in Rust"), "{text}");
         assert!(text.contains(": Make this game. A knight of moss.\n"));

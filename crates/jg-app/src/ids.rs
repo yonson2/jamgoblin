@@ -1,6 +1,6 @@
 //! Stable element ids for the driver and the tests.
 
-use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId, TaskId};
+use jg_protocol::jg_domain::common::{DecisionId, RelPath, RunId};
 
 pub const CHAT_INPUT: &str = "chat-input";
 /// The button of the bar when something waits for the director.
@@ -25,10 +25,6 @@ pub fn decision(id: DecisionId) -> String {
 
 pub fn decide(id: DecisionId) -> String {
     format!("decide-{id}")
-}
-
-pub fn approval(id: TaskId) -> String {
-    format!("approval-{id}")
 }
 
 pub fn play(path: &RelPath) -> String {

@@ -47,6 +47,12 @@ Each change of the game is a version. The brief lists them. The director keeps a
 the one before it. When they went back, that work is not in the game any more. Do not make the same task
 again: ask in one sentence what was wrong, then make a task from the answer.
 
+## The second goblin
+
+After a planned task, a second goblin plays the game and looks at the work. The first one repairs what is
+broken. The brief lists the small things that nobody repaired. Read them when you plan: put one in a task
+when it belongs to that work anyway. Do not make a task for each one.
+
 ## Decisions
 
 Use `propose_decision` for a choice that is the director's and that has clear options. Ask in the chat

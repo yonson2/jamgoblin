@@ -16,6 +16,9 @@ use crate::{Service, tokens};
 /// The tool name and the call ids of the service's own check in a run log.
 pub const CHECK: &str = "check";
 const CHECK_CALL: &str = "check-";
+/// The same for the second opinion.
+pub const REVIEW: &str = "review";
+pub const REVIEW_CALL: &str = "review-1";
 
 pub fn check_call(number: usize) -> String {
     format!("{CHECK_CALL}{number}")
@@ -96,6 +99,8 @@ pub enum Next {
     Decided(DecisionId),
     /// The agent closed the task: the service checks the work.
     Check,
+    /// The check passed: another agent looks at the work.
+    Review,
 }
 
 /// The state of a run, from its log.
@@ -110,6 +115,8 @@ pub struct Past {
     /// looked at it.
     pub checks: usize,
     pub failures: usize,
+    /// The work had its second opinion. It gets only one.
+    pub reviewed: bool,
     /// The paths outside the work folder that the director allowed.
     pub allowed: Vec<RelPath>,
     /// The answers to the questions of the merge.
@@ -124,6 +131,7 @@ impl Past {
             next: Next::Work,
             checks: 0,
             failures: 0,
+            reviewed: false,
             allowed: Vec::new(),
             answers: Vec::new(),
         };
@@ -155,6 +163,20 @@ impl Past {
             } if call_id.starts_with(CHECK_CALL) => {
                 self.failures += 1;
                 self.next = Next::Tell(summary.clone());
+            }
+            Event::ToolCall { call_id, .. } if call_id == REVIEW_CALL => self.next = Next::Review,
+            Event::ToolResult {
+                call_id,
+                ok,
+                summary,
+                ..
+            } if call_id == REVIEW_CALL => {
+                self.reviewed = true;
+                self.next = if *ok {
+                    Next::Check
+                } else {
+                    Next::Tell(summary.clone())
+                };
             }
             Event::Message { .. } | Event::ToolCall { .. } => self.next = Next::Work,
             Event::State {
@@ -336,6 +358,32 @@ mod tests {
         };
         let run = past(&[started(), message(), waiting]);
         assert_eq!(run.next, Next::Decided(DecisionId(4)));
+    }
+
+    #[test]
+    fn a_run_goes_on_from_its_second_opinion() {
+        let begun = Event::ToolCall {
+            tool: REVIEW.into(),
+            summary: String::new(),
+            call_id: REVIEW_CALL.into(),
+            detail: None,
+        };
+        let said = |ok, summary: &str| Event::ToolResult {
+            call_id: REVIEW_CALL.into(),
+            ok,
+            summary: summary.into(),
+            detail: None,
+        };
+        let run = past(&[started(), check(), said(true, "Passed")]);
+        assert_eq!((run.next, run.reviewed), (Next::Check, true));
+        let run = past(&[started(), check(), begun.clone()]);
+        assert_eq!((run.next, run.reviewed), (Next::Review, false));
+        let run = past(&[started(), begun, said(false, "It falls")]);
+        assert_eq!(
+            (run.next, run.reviewed),
+            (Next::Tell("It falls".into()), true)
+        );
+        assert_eq!(run.failures, 0);
     }
 
     #[test]

@@ -301,7 +301,6 @@ impl Session {
                 self.service.pause_all();
                 ReplyResult::Ok(ReplyBody::Done)
             }
-            CommandBody::Approve { .. } => rejected("reviews come in a later version"),
             CommandBody::JgTools | CommandBody::JgCall { .. } => {
                 rejected("only an agent uses the jg tools")
             }

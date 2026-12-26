@@ -91,6 +91,35 @@ else:
     prompt = sys.stdin.readline()
     say(type="system", subtype="init", session_id=session, model="fake", claude_code_version="2.1.0")
 
+if worker and instructions.startswith("# You are a reviewer"):
+    title = re.search(r'\ntitle = "(.*)"', instructions.split("# The task")[1])[1]
+    found = []
+    try:
+        with open(os.path.join("game", "stolen.txt"), "w") as file:
+            file.write("The reviewer can write in the game")
+        found.append({"weight": "must", "text": "The folder is open"})
+    except OSError:
+        pass
+    # The reviewer can write in the build folder.
+    seen = os.path.join(os.environ["CARGO_TARGET_DIR"], "seen-" + title)
+    first = not os.path.exists(seen)
+    with open(seen, "w") as file:
+        file.write("yes")
+    if title == "Silent":
+        end("it has no words")
+    if first and title == "Slow":
+        sys.stdin.readline()
+        end("interrupted")
+    if first and title == "Tired":
+        window = {"status": "rejected", "resetsAt": 4102444800, "rateLimitType": "five_hour"}
+        say(type="rate_limit_event", rate_limit_info=window)
+        end("You've hit your limit")
+    if title == "Fall":
+        found.append({"weight": "must", "text": "The knight falls through the moss"})
+        found.append({"weight": "could", "text": "The moss is very green"})
+    tool("record_review", findings=found, not_checked="The boss")
+    end()
+
 if not worker:
     question = re.search(r"decision (\d{4}), with no options yet", prompt)
     if question:
@@ -142,6 +171,8 @@ if first and title == "Limit":
     sys.exit()
 if first and title == "Jump":
     text = "broken"
+if "falls through the moss" in prompt:
+    text = "repaired"
 if title == "Ask":
     text = "high" if "High" in prompt else "broken"
 with open(os.path.join("game", title.lower() + ".txt"), "w") as file:

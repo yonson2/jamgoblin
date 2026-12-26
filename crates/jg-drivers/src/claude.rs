@@ -38,6 +38,8 @@ const PRODUCER_TOOLS: &str = "Read,Glob,Grep";
 /// Not the CLI's default list: that holds tools that act on the user's account, outside the run
 /// sandbox (cloud agents, schedules, messages to other sessions).
 const WORKER_TOOLS: &str = "Read,Glob,Grep,Edit,Write,Bash,WebFetch,WebSearch";
+/// The shell plays the game. The run sandbox keeps it from changing the game.
+const REVIEWER_TOOLS: &str = "Read,Glob,Grep,Bash";
 /// The name of the MCP server. The CLI calls its tools `mcp__jg__<tool>`.
 const JG: &str = "jg";
 const JG_PREFIX: &str = "mcp__jg__";
@@ -107,7 +109,13 @@ fn args(spec: &SessionSpec) -> Result<Vec<OsString>> {
         args.extend(["--system-prompt-file".into(), instructions]);
     } else {
         args.extend(["--permission-mode", "bypassPermissions"].map(OsString::from));
-        args.extend(["--tools", WORKER_TOOLS].map(OsString::from));
+        let tools = if spec.role == Role::Reviewer {
+            args.push("--no-session-persistence".into());
+            REVIEWER_TOOLS
+        } else {
+            WORKER_TOOLS
+        };
+        args.extend(["--tools", tools].map(OsString::from));
         args.extend(["--append-system-prompt-file".into(), instructions]);
     }
     for (flag, value) in [
@@ -153,7 +161,7 @@ fn sandbox(spec: &SessionSpec) -> SandboxSpec {
             .map(|name| config.join(name)),
         );
     }
-    if spec.role != Role::Producer {
+    if spec.role == Role::Worker {
         let sessions = config.join("projects").join(session_folder(spec));
         // The sandbox leaves out a folder that does not exist.
         let _ = std::fs::create_dir_all(&sessions);
@@ -245,8 +253,8 @@ impl Reader {
             runtime_version: text(&value["claude_code_version"]),
             model: text(&value["model"]),
             effort: self.effort.clone(),
-            // The producer's sessions are not saved.
-            session: (self.role != Role::Producer).then(|| text(&value["session_id"])),
+            // Only a worker's sessions are saved.
+            session: (self.role == Role::Worker).then(|| text(&value["session_id"])),
         }]
     }
 
@@ -537,7 +545,7 @@ mod tests {
     #[test]
     fn no_secret_and_no_user_setting_on_the_command_line() {
         let temp = tempfile::tempdir().unwrap();
-        for role in [Role::Producer, Role::Worker] {
+        for role in [Role::Producer, Role::Worker, Role::Reviewer] {
             let args = args(&spec(role, temp.path())).unwrap();
             let line: Vec<_> = args.iter().map(|arg| arg.to_string_lossy()).collect();
             let line = line.join(" ");
@@ -545,8 +553,9 @@ mod tests {
             for flag in ["--setting-sources= ", "--strict-mcp-config"] {
                 assert!(line.contains(flag), "{line}");
             }
-            assert_eq!(line.contains("Bash"), role == Role::Worker);
-            assert_eq!(line.contains("bypassPermissions"), role == Role::Worker);
+            assert_eq!(line.contains("Bash"), role != Role::Producer);
+            assert_eq!(line.contains("bypassPermissions"), role != Role::Producer);
+            assert_eq!(line.contains("Edit,Write"), role == Role::Worker);
         }
         let servers = std::fs::read_to_string(temp.path().join("mcp.json")).unwrap();
         assert!(servers.contains("run-token"));

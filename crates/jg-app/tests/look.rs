@@ -525,6 +525,29 @@ fn ready_tools() -> ToolchainStatus {
     }
 }
 
+/// A second goblin at work, and what it found.
+fn second_opinions() {
+    let sizes = [
+        (ThemeMode::Light, (1280., 800.), "large"),
+        (ThemeMode::Dark, (1000., 640.), "small"),
+    ];
+    for (mode, size, name) in sizes {
+        for (id, screen) in [("review", Screen::Goblins), ("review-play", Screen::Play)] {
+            draw(&format!("{id}-{name}"), mode, size, &[], |cx| {
+                let (game, root) = project("studio-busy");
+                connected((common::with_review(game), root), screen, cx, |_| {})
+            });
+        }
+        draw(
+            &format!("found-{name}"),
+            mode,
+            size,
+            &["play-the-game"],
+            |cx| connected(project("review-findings"), Screen::Play, cx, |_| {}),
+        );
+    }
+}
+
 /// A chat where the director points at a thing, in a folder with the picture of the note.
 fn with_note(project: ProjectModel) -> (ProjectModel, PathBuf) {
     let point = Point {
@@ -854,6 +877,7 @@ fn main() {
         );
     }
     the_rest();
+    second_opinions();
     wide_games();
     films();
     if game().is_some() {

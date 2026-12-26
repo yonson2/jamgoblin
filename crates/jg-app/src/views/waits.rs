@@ -32,7 +32,6 @@ pub fn waits(
 ) -> Vec<Div> {
     let app = state.read(cx);
     let mut waits = Vec::new();
-    waits.extend(approvals(project, look));
     waits.extend(broken_files(project, controls, look));
     if let WebBuild::Failed(reason) = &controls.build {
         let state = state.clone();
@@ -237,32 +236,6 @@ fn broken_files(project: &ProjectModel, controls: &Controls, look: &Look) -> Opt
         fix.into_iter().collect(),
         look,
     ))
-}
-
-/// The second opinion on work that is not in the game yet.
-fn approvals(project: &ProjectModel, look: &Look) -> Vec<Div> {
-    let items = project.needs_you();
-    let items = items.iter().filter_map(|item| match item {
-        NeedsYou::Approval(task) => Some(*task),
-        _ => None,
-    });
-    items
-        .map(|task| {
-            let findings = project.findings(task.id);
-            let verdict = project
-                .verdict(task.id)
-                .map(|verdict| crate::models::project::verdict_line(verdict, findings.len()));
-            let name = short_title(task.department, &task.title);
-            let text = format!("**{name}.** {}.", verdict.unwrap_or_default());
-            item(
-                &ids::approval(task.id),
-                &text,
-                &findings.join(" "),
-                Vec::new(),
-                look,
-            )
-        })
-        .collect()
 }
 
 fn ask_words(kind: AskKind) -> (&'static str, &'static str) {

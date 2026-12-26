@@ -169,7 +169,7 @@ default of the director's account.
 2. **`templates/process/roles/reviewer.md`, `pack.toml` (create, modify).** The role: what to look for, `must` and `could`, "say what you did not look at". The pack gets `[roles.reviewer]` and the review point `task`.
 3. **`crates/jg-domain/src/review.rs`, `task.rs` (modify).** A finding has a text and a weight. The verdict is `pass`, `findings` or `unfinished`, and the service writes it. A task can say if it needs a review.
 4. **`crates/jg-service/src/tools.rs` (modify).** `record_review { findings, not_checked }` for the reviewer, one time for each session.
-5. **`crates/jg-service/src/review.rs` (create).** One review: the read-only sandbox, the session, the record.
+5. **`crates/jg-service/src/worker/review.rs` (create).** One review: the read-only sandbox, the session, the record.
 6. **`crates/jg-service/src/worker.rs`, `runs.rs` (modify).** `Next::Review` between the check and the way into the game. The lock on `main` is free during a review. When neither the branch nor `main` changed after it, the check does not run again.
 7. **`crates/jg-drivers/src/claude.rs`, `codex.rs`, `crates/jg-protocol/src/lib.rs` (modify).** The reviewer's tools for each vendor. `Approve` goes away.
 8. **`crates/jg-app/src/views/bar.rs`, `goblins.rs`, `status.rs` (modify).** "A second goblin tests the knight" in the bar, and its log in the Goblins screen.
@@ -198,7 +198,7 @@ default of the director's account.
 
 The design file changes with the step that does the work:
 - a reviewer works in the worker's folder, read-only, not in a disposable worktree;
-- the review points are only `task` for now, and `Approve` is gone;
+- the review points are only `task` for now, and `Approve` is gone (both done with step 2);
 - version 0 has a step to version 1;
 - the process pack follows the app, not the game;
 - the wrappers for the phones belong to Jam Goblin, not to the game;
@@ -217,7 +217,7 @@ The design file changes with the step that does the work:
 ## Verification plan
 
 *   **Tests:** as in M2. `migrate.rs` and `review.rs` get 85% coverage.
-*   **Safety:** the probe test gets a reviewer: a write in the work folder must fail on macOS and Linux.
+*   **Safety:** the fake reviewer of the worker tests tries to write in the work folder each time. It must fail on macOS and Linux.
 *   **Quiet:** each test runs without a window and without sound. A test that needs a window or a phone asks the owner first.
 *   **Acceptance (owner, macOS):**
     1. The owner's old game opens, and still plays.

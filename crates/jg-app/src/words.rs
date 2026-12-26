@@ -42,12 +42,14 @@ pub const RIGHTS_RECORD_NAME: &str = "Usage-rights record";
 pub const WORK_LOG: &str = "A work log";
 
 // The second opinion.
-pub const NO_FINDINGS: &str = "Second opinion found no problems";
-pub const HAS_FINDINGS: &str = "Second opinion found problems";
-pub const FOUND: &str = "Second opinion found";
-pub const PROBLEM: &str = "problem";
-pub const PROBLEMS: &str = "problems";
-pub const REVIEW_BLOCKED: &str = "Second opinion could not finish";
+pub const SECOND_TRIES: &str = "A second goblin tries it";
+pub const NOTHING_BROKEN: &str = "A second goblin found nothing broken.";
+pub const ONE_PROBLEM: &str = "A second goblin found 1 problem. It went back for repair.";
+pub const FOUND: &str = "A second goblin found";
+pub const PROBLEMS: &str = "problems. They went back for repair.";
+pub const ONE_SMALL_THING: &str = "1 small thing is for later.";
+pub const SMALL_THINGS: &str = "small things are for later.";
+pub const REVIEW_UNFINISHED: &str = "A second goblin looked at it, but could not finish.";
 
 // Sounds.
 pub const SOUNDS: &str = "Sounds";
@@ -67,7 +69,7 @@ pub const CHECKING: &str = "Checking…";
 pub const NO_AGENT_TOOL: &str = "No agent tool installed";
 pub const NEEDS_AGENT_TOOL: &str = "Install one, then open Jam Goblin again.";
 
-/// Shown on every action that needs agents (Decide, Approve, Send).
+/// Shown on every action that needs agents (Decide, Send).
 pub const NEEDS_AGENTS: &str = "Available when agents are connected";
 
 // Game setup and web builds.

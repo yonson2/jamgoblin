@@ -13,6 +13,7 @@ use gpui_kit::{
     div, list, px,
 };
 use jg_protocol::jg_domain::common::{DateTime, RunId};
+use jg_protocol::jg_domain::event::Role as RunRole;
 use jg_protocol::jg_domain::snapshot::{LogRef, RunState, RunSummary};
 use jg_protocol::jg_domain::task::Department;
 
@@ -287,7 +288,10 @@ impl GoblinsView {
             let log = run.cursor.log.clone();
             let picked = shown == Some(&log);
             let name = job_name(run, project);
-            let line = job_line(run);
+            let line = match run.role {
+                RunRole::Reviewer => format!("{} · {}", words::SECOND_OPINION, job_line(run)),
+                _ => job_line(run),
+            };
             let label = format!("{name}. {line}");
             let state = self.state.clone();
             let words = div()
@@ -354,7 +358,14 @@ impl GoblinsView {
             .stop
             .clone()
             .filter(|_| works && matches!(run.cursor.log, LogRef::Run(_)));
-        let id = run.run.clone();
+        // To stop a second opinion is to stop the work that waits for it.
+        let mut runs = project.runs.iter().map(|run| &run.summary);
+        let work = runs.find(|other| {
+            other.role == RunRole::Worker
+                && other.task == run.task
+                && other.state == RunState::Working
+        });
+        let id = work.unwrap_or(run).run.clone();
         let stop = stop.map(|stop| {
             InkButton::new(ids::STOP_WORK, words::STOP_IT)
                 .icon(Ink::Pause)
@@ -459,6 +470,7 @@ fn verb(tool: &str) -> (String, Ink) {
         "update_task" => (words::DID_NOTE, Ink::Pencil),
         "propose_decision" | "request_director" => (words::DID_ASK, Ink::Eye),
         "close_task" => (words::DID_FINISH, Ink::Check),
+        "review" | "record_review" => (words::SECOND_OPINION, Ink::Eye),
         "describe_game" => (words::DID_CARD, Ink::Pencil),
         other => {
             let mut word = other.replace('_', " ");

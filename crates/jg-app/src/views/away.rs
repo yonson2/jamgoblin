@@ -205,6 +205,16 @@ impl AwayView {
                             .clone()
                             .map(|what| div().line_clamp(4).child(what)),
                     )
+                    .children(project.second_opinion(version).map(|said| {
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .text_size(px(14.))
+                            .line_height(px(19.))
+                            .text_color(look.soft)
+                            .child(icon(Ink::Eye, 17., look.soft))
+                            .child(div().flex_1().min_w_0().child(said))
+                    }))
                     .child(div().flex_1())
                     .child(enter(
                         SharedString::from(format!("{:?}", version.state)),

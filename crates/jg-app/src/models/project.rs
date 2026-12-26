@@ -6,13 +6,11 @@ use std::collections::{BTreeMap, HashSet};
 use jg_protocol::jg_domain::asset::{AssetEntry, export_blockers};
 use jg_protocol::jg_domain::card::GameCard;
 use jg_protocol::jg_domain::check::CheckFailure;
-use jg_protocol::jg_domain::common::{
-    ContentHash, DateTime, Entry, ProjectId, RelPath, RunId, TaskId,
-};
+use jg_protocol::jg_domain::common::{ContentHash, DateTime, Entry, ProjectId, RelPath, RunId};
 use jg_protocol::jg_domain::decision::Decision;
 use jg_protocol::jg_domain::event::{Event, EventLine, Role};
 use jg_protocol::jg_domain::project::{Shape, Target};
-use jg_protocol::jg_domain::review::Verdict;
+use jg_protocol::jg_domain::review::{Verdict, Weight};
 use jg_protocol::jg_domain::snapshot::{
     GAME_PREVIEW, LogCursor, LogRef, ProjectSnapshot, RunState, RunSummary, department,
 };
@@ -41,7 +39,6 @@ pub enum NeedsYou<'a> {
     Decision(&'a Decision),
     Check(&'a CheckFailure),
     Blocked(&'a AssetEntry),
-    Approval(&'a Task),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -276,8 +273,9 @@ impl ProjectModel {
         let runs = self.runs.iter().map(|run| &run.summary);
         runs.filter(|run| run.state == RunState::Working)
             .min_by_key(|run| match run.role {
-                Role::Worker => 0,
-                Role::Reviewer => 1,
+                // The worker waits for it.
+                Role::Reviewer => 0,
+                Role::Worker => 1,
                 Role::Producer => 2,
             })
     }
@@ -398,29 +396,19 @@ impl ProjectModel {
             )
     }
 
-    /// Waiting decisions, then tasks to approve, then check failures, then export blockers. The
+    /// Waiting decisions, then check failures, then export blockers. The
     /// template's demo files are not in the list: only Usage rights shows them.
     pub fn needs_you(&self) -> Vec<NeedsYou<'_>> {
         let decisions = self
             .decisions()
             .filter(|decision| decision.is_asked(&self.snapshot.tasks))
             .map(NeedsYou::Decision);
-        let approvals = self
-            .tasks()
-            .filter(|task| {
-                self.verdict(task.id).is_some() && self.task_column(task) != Column::Done
-            })
-            .map(NeedsYou::Approval);
         let checks = self.snapshot.checks.iter().map(NeedsYou::Check);
         let blocked = export_blockers(&self.snapshot.assets)
             .into_iter()
             .filter(|asset| !asset.is_demo())
             .map(NeedsYou::Blocked);
-        decisions
-            .chain(approvals)
-            .chain(checks)
-            .chain(blocked)
-            .collect()
+        decisions.chain(checks).chain(blocked).collect()
     }
 
     /// The name of a file that Pec must repair.
@@ -454,44 +442,30 @@ impl ProjectModel {
             .max_by_key(|run| run.summary.started)
     }
 
-    /// The problems listed under "## Findings" in the latest second opinion on a task.
-    pub fn findings(&self, task: TaskId) -> Vec<String> {
-        let Some(review) = self
-            .snapshot
-            .reviews
-            .iter()
-            .filter_map(Entry::ok)
-            .rfind(|review| review.task == task)
-        else {
-            return Vec::new();
+    /// What the second goblin said about the work of a version, in one line.
+    pub fn second_opinion(&self, version: &Version) -> Option<String> {
+        let task = version.task?;
+        let mut reviews = self.snapshot.reviews.iter().filter_map(Entry::ok);
+        let review = reviews.rfind(|review| review.task == task)?;
+        let count = |weight| {
+            review
+                .findings
+                .iter()
+                .filter(|f| f.weight == weight)
+                .count()
         };
-        review
-            .body
-            .lines()
-            .skip_while(|line| line.trim() != "## Findings")
-            .skip(1)
-            .take_while(|line| !line.starts_with("## "))
-            .filter_map(|line| {
-                let line = line.trim();
-                let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
-                if rest.len() < line.len() {
-                    rest.strip_prefix(". ")
-                } else {
-                    line.strip_prefix("- ").or_else(|| line.strip_prefix("* "))
-                }
-            })
-            .map(str::to_owned)
-            .collect()
-    }
-
-    /// The latest second-opinion verdict on a task.
-    pub fn verdict(&self, task: TaskId) -> Option<Verdict> {
-        self.snapshot
-            .reviews
-            .iter()
-            .filter_map(Entry::ok)
-            .rfind(|review| review.task == task)
-            .map(|review| review.verdict)
+        let small = match count(Weight::Could) {
+            0 => String::new(),
+            1 => format!(" {}", words::ONE_SMALL_THING),
+            many => format!(" {many} {}", words::SMALL_THINGS),
+        };
+        let said = match (review.verdict, count(Weight::Must)) {
+            (Verdict::Unfinished, _) => words::REVIEW_UNFINISHED.to_owned(),
+            (_, 0) => format!("{}{small}", words::NOTHING_BROKEN),
+            (_, 1) => format!("{}{small}", words::ONE_PROBLEM),
+            (_, many) => format!("{} {many} {}{small}", words::FOUND, words::PROBLEMS),
+        };
+        Some(said)
     }
 
     /// The latest game screenshot from a passed check, and its revision. `None` before the first
@@ -530,7 +504,6 @@ impl ProjectModel {
     pub fn needs_you_name(&self, item: &NeedsYou<'_>) -> String {
         match item {
             NeedsYou::Decision(decision) => decision.title.clone(),
-            NeedsYou::Approval(task) => task.title.clone(),
             NeedsYou::Check(check) => self.check_name(check),
             NeedsYou::Blocked(asset) => asset
                 .media
@@ -603,30 +576,6 @@ pub fn media_kind(path: &str) -> Option<MediaKind> {
         "png" | "jpg" | "jpeg" | "webp" | "gif" => Some(MediaKind::Image),
         "wav" | "ogg" | "mp3" | "flac" => Some(MediaKind::Sound),
         _ => None,
-    }
-}
-
-pub fn verdict_word(verdict: Verdict) -> &'static str {
-    match verdict {
-        Verdict::Pass => words::NO_FINDINGS,
-        Verdict::Findings => words::HAS_FINDINGS,
-        Verdict::Blocked => words::REVIEW_BLOCKED,
-    }
-}
-
-/// "Second opinion found 3 problems", or the plain verdict word.
-pub fn verdict_line(verdict: Verdict, problems: usize) -> String {
-    match verdict {
-        Verdict::Findings if problems > 0 => format!(
-            "{} {problems} {}",
-            words::FOUND,
-            if problems == 1 {
-                words::PROBLEM
-            } else {
-                words::PROBLEMS
-            }
-        ),
-        _ => verdict_word(verdict).to_owned(),
     }
 }
 

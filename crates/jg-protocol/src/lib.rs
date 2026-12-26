@@ -87,10 +87,6 @@ pub enum CommandBody {
         text: String,
         note: Option<Box<NewNote>>,
     },
-    Approve {
-        project: ProjectId,
-        task: TaskId,
-    },
     /// Answers the open ask of a paused run. The run goes on with the answer.
     AnswerAsk {
         project: ProjectId,
